@@ -47,6 +47,11 @@ jobs:
           key.password=launcher123
           EOF
           sed -i 's/^ *//' luanti/android/local.properties
+          # Без «сжатия» кода: иначе ломаются связи Java <-> движок и игра вылетает при запуске
+          sed -i 's/minifyEnabled true/minifyEnabled false/' luanti/android/app/build.gradle
+          # Один APK для всех телефонов (64- и 32-битных)
+          sed -i "s/include 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'/&\n\t\t\tuniversalApk true/" luanti/android/app/build.gradle
+          grep -n 'minifyEnabled\|universalApk' luanti/android/app/build.gradle
 
       - name: Инструменты
         run: |
@@ -65,7 +70,7 @@ jobs:
       - name: Переименовать APK
         run: |
           ls luanti/android/app/build/outputs/apk/release/
-          cp luanti/android/app/build/outputs/apk/release/app-arm64-v8a-release.apk MyMinecraft.apk
+          cp luanti/android/app/build/outputs/apk/release/app-universal-release.apk MyMinecraft.apk
 
       - name: Выложить APK в релиз
         uses: softprops/action-gh-release@v2
