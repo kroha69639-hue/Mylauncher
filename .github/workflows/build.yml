@@ -1,5 +1,9 @@
 name: Собрать APK
 
+# Собирает «Мой Лаунчер» на движке Amethyst (форк PojavLauncher, LGPL-3.0):
+# Java 8 для Android + LWJGL + графический переходник — всё, чтобы
+# Minecraft Java Edition (например 1.16.5) реально запускалась на телефоне.
+
 on:
   push:
   workflow_dispatch:
@@ -7,37 +11,65 @@ on:
 permissions:
   contents: write
 
+env:
+  ENGINE_REPO: AngelAuraMC/Amethyst-Android
+  ENGINE_COMMIT: 9423d6054115767b56de7ed0b83ed18fc1eba3c2
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - name: Наш репозиторий
+        uses: actions/checkout@v4
+
+      - name: Движок лаунчера
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ENGINE_REPO }}
+          ref: ${{ env.ENGINE_COMMIT }}
+          path: engine
+          submodules: recursive
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+
+      - name: Java 8 для Android (нужна для 1.16.5)
+        uses: dawidd6/action-download-artifact@v9
+        with:
+          workflow: build.yml
+          path: engine/app_pojavlauncher/src/main/assets/components/jre
+          workflow_conclusion: completed
+          repo: AngelAuraMC/angelauramc-openjdk-build
+          branch: buildjre8
+          name: jre8-pojav
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          validate-wrappers: false
+          gradle-version: '9.6.1'
+
+      - name: Наше название и иконка
+        working-directory: engine
+        run: |
+          sed -i 's/"Amethyst (Debug)"/"Мой Лаунчер"/g' app_pojavlauncher/build.gradle
+          ./scripts/languagelist_updater.sh
 
       - name: Сборка
-        run: gradle assembleDebug --no-daemon
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MyLauncher-apk
-          path: app/build/outputs/apk/debug/*.apk
+        working-directory: engine
+        run: gradle :app_pojavlauncher:assembleDebug --no-daemon
 
       - name: Переименовать APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk MyLauncher.apk
+        run: cp engine/app_pojavlauncher/build/outputs/apk/debug/app_pojavlauncher-debug.apk MyLauncher.apk
 
       - name: Выложить APK в релиз (прямая ссылка для телефона)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: Мой Лаунчер — последняя версия
-          body: Скачай MyLauncher.apk ниже и установи на телефон.
+          body: |
+            Скачай MyLauncher.apk ниже и установи на телефон.
+            Движок: Amethyst (PojavLauncher), лицензия LGPL-3.0 — https://github.com/AngelAuraMC/Amethyst-Android
           make_latest: true
           files: MyLauncher.apk
