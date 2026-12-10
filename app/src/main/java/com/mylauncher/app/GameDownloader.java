@@ -7,6 +7,13 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Скачивает файлы выбранной версии в папку игры в том же порядке,
@@ -100,24 +107,66 @@ public class GameDownloader {
         }
 
         // 5. Качаем только то, чего нет или что повреждено
-        int total = tasks.size();
-        int done = 0;
-        int downloaded = 0;
+        l.onStatus("Проверяю уже скачанные файлы…");
+        List<Task> need = new ArrayList<>();
+        long needBytes0 = 0;
         for (Task t : tasks) {
-            if (cancelled) throw new Exception("Загрузка отменена");
             boolean ok = t.file.exists() && t.file.length() == t.size
                     && (t.size > 0 || FileUtil.isValid(t.file, t.sha1));
-            if (!ok) {
-                l.onStatus("Скачиваю " + t.file.getName() + "  (" + (done + 1) + "/" + total + ")");
-                downloadWithRetry(t);
-                downloaded++;
-            }
-            done++;
-            l.onProgress((int) (done * 100L / total));
+            if (!ok) { need.add(t); needBytes0 += Math.max(t.size, 0); }
+        }
+        if (need.isEmpty()) {
+            l.onProgress(100);
+            l.onStatus("Готово: " + v.id + " — всё уже скачано");
+            return;
         }
 
-        l.onStatus("Готово: " + v.id + " (новых файлов: " + downloaded + ")");
+        // Качаем параллельно — так в разы быстрее, чем по одному файлу
+        final long needBytes = Math.max(needBytes0, 1);
+        final int totalFiles = need.size();
+        final AtomicLong bytesDone = new AtomicLong();
+        final AtomicInteger filesDone = new AtomicInteger();
+        final AtomicReference<Exception> error = new AtomicReference<>();
+        final long start = System.currentTimeMillis();
+        final long[] lastUi = {0};
+
+        ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+        for (Task t : need) {
+            pool.execute(() -> {
+                if (cancelled || error.get() != null) return;
+                try {
+                    downloadWithRetry(t);
+                    bytesDone.addAndGet(Math.max(t.size, 0));
+                    int fd = filesDone.incrementAndGet();
+                    long now = System.currentTimeMillis();
+                    synchronized (lastUi) {
+                        if (now - lastUi[0] < 250 && fd < totalFiles) return;
+                        lastUi[0] = now;
+                    }
+                    long b = bytesDone.get();
+                    double sec = Math.max((now - start) / 1000.0, 0.1);
+                    l.onProgress((int) (b * 100 / needBytes));
+                    l.onStatus(String.format(Locale.US,
+                            "Скачано %.1f из %.1f МБ  •  %.1f МБ/с  •  файлов %d/%d",
+                            b / 1048576.0, needBytes / 1048576.0,
+                            b / 1048576.0 / sec, fd, totalFiles));
+                } catch (Exception e) {
+                    error.compareAndSet(null, e);
+                }
+            });
+        }
+        pool.shutdown();
+        while (!pool.awaitTermination(200, TimeUnit.MILLISECONDS)) {
+            if (cancelled) pool.shutdownNow();
+        }
+        if (cancelled) throw new Exception("Загрузка отменена");
+        if (error.get() != null) throw error.get();
+
+        l.onProgress(100);
+        l.onStatus("Готово: " + v.id + " (новых файлов: " + totalFiles + ")");
     }
+
+    private static final int THREADS = 16;
 
     private void downloadWithRetry(Task t) throws Exception {
         Exception last = null;
