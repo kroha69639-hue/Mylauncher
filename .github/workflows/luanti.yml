@@ -1,0 +1,80 @@
+name: Собрать Мой Майнкрафт (Luanti)
+
+# Бесплатная игра в стиле Minecraft: Luanti (LGPL-2.1) + MineClonia (GPL-3.0).
+# Без аккаунтов: вводишь ник и играешь.
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  LUANTI_TAG: '5.18.1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Наш репозиторий
+        uses: actions/checkout@v4
+
+      - name: Исходники Luanti
+        uses: actions/checkout@v4
+        with:
+          repository: luanti-org/luanti
+          ref: ${{ env.LUANTI_TAG }}
+          path: luanti
+
+      - name: Встроить игру MineClonia
+        run: |
+          git clone --depth 1 https://codeberg.org/mineclonia/mineclonia.git /tmp/mineclonia
+          rm -rf /tmp/mineclonia/.git
+          mkdir -p luanti/games
+          mv /tmp/mineclonia luanti/games/mineclonia
+          # класть игру внутрь APK вместе с остальными файлами
+          sed -i 's#from "${projRoot}/builtin" exclude "\*\*/CMakeLists.txt" into "${assetsFolder}/builtin"#&\n\t\t}\n\t\tcopy {\n\t\t\tfrom "${projRoot}/games" into "${assetsFolder}/games"#' luanti/android/app/build.gradle
+          grep -n 'games' luanti/android/app/build.gradle
+
+      - name: Наше название и подпись
+        run: |
+          sed -i 's#<string name="label">Luanti</string>#<string name="label">Мой Майнкрафт</string>#' luanti/android/app/src/main/res/values/strings.xml
+          cat > luanti/android/local.properties <<EOF
+          keystore=$GITHUB_WORKSPACE/app/launcher.keystore
+          keystore.password=launcher123
+          key=launcher
+          key.password=launcher123
+          EOF
+          sed -i 's/^ *//' luanti/android/local.properties
+
+      - name: Инструменты
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gettext
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Сборка
+        working-directory: luanti/android
+        run: ./gradlew assembleRelease
+
+      - name: Переименовать APK
+        run: |
+          ls luanti/android/app/build/outputs/apk/release/
+          cp luanti/android/app/build/outputs/apk/release/app-arm64-v8a-release.apk MyMinecraft.apk
+
+      - name: Выложить APK в релиз
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: luanti
+          name: Мой Майнкрафт — без аккаунтов
+          body: |
+            Скачай MyMinecraft.apk, установи, введи ник и играй.
+            Основа: Luanti (LGPL-2.1) https://github.com/luanti-org/luanti
+            Игра: MineClonia (GPL-3.0) https://codeberg.org/mineclonia/mineclonia
+          make_latest: false
+          files: MyMinecraft.apk
