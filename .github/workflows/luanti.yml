@@ -37,9 +37,57 @@ jobs:
           sed -i 's#from "${projRoot}/builtin" exclude "\*\*/CMakeLists.txt" into "${assetsFolder}/builtin"#&\n\t\t}\n\t\tcopy {\n\t\t\tfrom "${projRoot}/games" into "${assetsFolder}/games"#' luanti/android/app/build.gradle
           grep -n 'games' luanti/android/app/build.gradle
 
-      - name: Наше название и подпись
+      - name: X Craft — название, оформление, прорисовка, управление
         run: |
-          sed -i 's#<string name="label">Luanti</string>#<string name="label">Мой Майнкрафт</string>#' luanti/android/app/src/main/res/values/strings.xml
+          RES=luanti/android/app/src/main/res
+          ART=xcraft/art
+          # Название приложения на всех языках
+          sed -i -E 's#<string name="label">[^<]*</string>#<string name="label">X Craft</string>#' $RES/values*/strings.xml
+          sed -i 's/Luanti/X Craft/g' $RES/values/strings.xml $RES/values-ru/strings.xml
+          # Иконка
+          cp $ART/ic_launcher.png $RES/mipmap/ic_launcher.png
+          # Экран первой загрузки (распаковки)
+          mkdir -p $RES/drawable-nodpi
+          cp $ART/splash.png $RES/drawable-nodpi/xcraft_splash.png
+          printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' \
+            '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">' \
+            '  <item><color android:color="#FF4F6E8C"/></item>' \
+            '  <item><bitmap android:src="@drawable/xcraft_splash" android:gravity="center"/></item>' \
+            '</layer-list>' > $RES/drawable/bg.xml
+          # Логотип и полоса загрузки внутри игры
+          for f in menu_header.png progress_bar.png progress_bar_bg.png logo.png; do
+            cp $ART/$f luanti/textures/base/pack/$f
+          done
+          # Оформление игры в меню: заголовок, фон, иконка
+          M=luanti/games/mineclonia/menu
+          mkdir -p $M
+          rm -f $M/header*.png $M/background*.png $M/overlay*.png $M/footer*.png $M/icon*.png
+          cp $ART/header.png $ART/background.png $ART/icon.png $M/
+          sed -i -E 's/^title *=.*/title = X Craft/' luanti/games/mineclonia/game.conf
+          grep -q '^title' luanti/games/mineclonia/game.conf || echo 'title = X Craft' >> luanti/games/mineclonia/game.conf
+          # Настройки по умолчанию для телефона
+          python3 - <<'PY'
+          p = 'luanti/src/defaultsettings.cpp'
+          s = open(p, encoding='utf-8').read()
+          anchor = 'settings->setDefault("leaves_style", "simple");'
+          assert anchor in s, 'anchor not found'
+          extra = anchor + '''
+              // ---- X Craft ----
+              settings->setDefault("viewing_range", "160");              // видно в 2 раза дальше
+              settings->setDefault("max_block_generate_distance", "10");
+              settings->setDefault("max_block_send_distance", "12");
+              settings->setDefault("client_mapblock_limit", "8000");
+              settings->setDefault("client_mesh_chunk", "2");
+              settings->setDefault("fixed_virtual_joystick", "true");   // джойстик всегда на месте
+              settings->setDefault("touch_interaction_style", "tap_crosshair"); // прицел в центре
+              settings->setDefault("touchscreen_sensitivity", "0.3");
+              settings->setDefault("autojump", "true");
+              settings->setDefault("menu_last_game", "mineclonia");
+              settings->setDefault("fps_max", "60");'''
+          s = s.replace(anchor, extra, 1)
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+          grep -n 'X Craft' -A12 luanti/src/defaultsettings.cpp
           cat > luanti/android/local.properties <<EOF
           keystore=$GITHUB_WORKSPACE/app/launcher.keystore
           keystore.password=launcher123
