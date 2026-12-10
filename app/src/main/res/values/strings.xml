@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Мой Лаунчер</string>
+    <string name="play">ИГРАТЬ</string>
+    <string name="settings">Настройки</string>
+    <string name="account">Аккаунт</string>
+    <string name="version">Версия игры</string>
+    <string name="show_snapshots">Показывать снапшоты</string>
+    <string name="refresh">Обновить список</string>
+    <string name="not_logged_in">Не выполнен вход</string>
+    <string name="ram">Память для игры (ОЗУ)</string>
+    <string name="save">Сохранить</string>
+</resources>
