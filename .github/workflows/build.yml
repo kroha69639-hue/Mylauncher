@@ -6,6 +6,9 @@ name: Собрать APK
 
 on:
   push:
+    paths-ignore:
+      - 'telegaq/**'
+      - '.github/workflows/telegaq.yml'
   workflow_dispatch:
 
 permissions:

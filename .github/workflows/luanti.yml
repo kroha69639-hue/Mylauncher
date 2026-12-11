@@ -5,6 +5,9 @@ name: Собрать Мой Майнкрафт (Luanti)
 
 on:
   push:
+    paths-ignore:
+      - 'telegaq/**'
+      - '.github/workflows/telegaq.yml'
   workflow_dispatch:
 
 permissions:
