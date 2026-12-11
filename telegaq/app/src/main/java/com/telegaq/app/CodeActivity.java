@@ -35,7 +35,7 @@ public class CodeActivity extends Activity {
         body.setGravity(Gravity.CENTER_HORIZONTAL);
         body.setPadding(Ui.dp(this, 24), Ui.dp(this, 28), Ui.dp(this, 24), Ui.dp(this, 24));
 
-        TextView icon = Ui.text(this, "✉️", 56, Ui.TEXT, false);
+        android.widget.ImageView icon = Ui.avatarIcon(this, R.drawable.ic_mail, Ui.BLUE, 84);
         body.addView(icon);
 
         TextView t = Ui.text(this, "Проверь почту", 24, Ui.TEXT, true);
@@ -47,9 +47,9 @@ public class CodeActivity extends Activity {
         body.addView(h);
 
         // Пока почтовый сервер не подключён, код показываем здесь
-        demo = Ui.text(this, "", 14, 0xFF7A5B00, false);
+        demo = Ui.text(this, "", 14, Ui.GRAY, false);
         demo.setGravity(Gravity.CENTER);
-        demo.setBackground(Ui.round(0xFFFFF4CC, Ui.dp(this, 10)));
+        demo.setBackground(Ui.round(Ui.SECTION, Ui.dp(this, 10)));
         demo.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
         LinearLayout.LayoutParams dlp = Ui.lp(Ui.MATCH, Ui.WRAP);
         dlp.topMargin = Ui.dp(this, 18);

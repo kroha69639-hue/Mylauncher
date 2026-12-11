@@ -152,11 +152,18 @@ public class Store {
         } catch (Exception ignored) {}
     }
 
+    public void deleteMessage(String chatId, int index) {
+        try {
+            JSONArray a = new JSONArray(sp.getString("msg_" + chatId, "[]"));
+            if (index >= 0 && index < a.length()) a.remove(index);
+            sp.edit().putString("msg_" + chatId, a.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
     /** Чаты для главного экрана: все, где есть сообщения, новые сверху. */
     public List<String> chatIds() {
         List<String> ids = new ArrayList<>();
         ids.add(SAVED);
-        ids.add(BOT);
         for (Contact c : contacts()) if (!messages(c.id).isEmpty()) ids.add(c.id);
         Collections.sort(ids, (x, y) -> Long.compare(lastTime(y), lastTime(x)));
         return ids;

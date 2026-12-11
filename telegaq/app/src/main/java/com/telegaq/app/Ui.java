@@ -1,38 +1,48 @@
 package com.telegaq.app;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.content.res.ColorStateList;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Маленькие помощники, чтобы собирать экраны кодом в стиле telegaq. */
+/** Помощники для экранов telegaq: цвета, шрифты, иконки, общие элементы. */
 public final class Ui {
 
     public static final int BLUE = 0xFF5B6CF0;
     public static final int BLUE_DARK = 0xFF4A59D8;
-    public static final int TEXT = 0xFF000000;
-    public static final int GRAY = 0xFF8A8A8E;
-    public static final int LINE = 0xFFE7E7EA;
-    public static final int BG_CHAT = 0xFFDCE8F3;
-    public static final int BUBBLE_OUT = 0xFFE1FFC7;
+    public static final int TEXT = 0xFF111317;
+    public static final int GRAY = 0xFF8C9096;
+    public static final int ICON_GRAY = 0xFF7E848C;
+    public static final int LINE = 0xFFEBECEF;
+    public static final int SECTION = 0xFFF2F3F6;
+    public static final int BG_CHAT = 0xFFE9ECF5;
+    public static final int BUBBLE_OUT = 0xFFDDE2FF;
     public static final int BUBBLE_IN = 0xFFFFFFFF;
-    public static final int RED = 0xFFE53935;
-    public static final int GREEN = 0xFF4CAF50;
+    public static final int RED = 0xFFE5484D;
+    public static final int GREEN = 0xFF30A46C;
+
+    public static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    public static final Typeface REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
 
     private static final int[] AVATAR_COLORS = {
-            0xFFE17076, 0xFFFAA774, 0xFFA695E7, 0xFF7BC862,
-            0xFF6EC9CB, 0xFF65AADD, 0xFFEE7AAE
+            0xFFE5737A, 0xFFF0A46B, 0xFF9C8CE8, 0xFF6CBF6A,
+            0xFF5DBFC4, 0xFF5E9FE0, 0xFFE57AAE
     };
+
+    public static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+    public static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
     private Ui() {}
 
@@ -55,20 +65,37 @@ public final class Ui {
         return g;
     }
 
-    /** Эффект нажатия для строк списка. */
+    /** Эффект нажатия на белом фоне (строки списков). */
     public static void clickable(View v) {
-        v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22000000),
-                null, new android.graphics.drawable.ColorDrawable(Color.WHITE)));
+        v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x14000000),
+                new ColorDrawable(Color.WHITE), null));
         v.setClickable(true);
     }
 
-    public static TextView text(Context c, String s, float sp, int color, boolean bold) {
+    /** Круглый эффект нажатия без фона (иконки в шапке). */
+    public static void clickableRound(View v, int rippleColor) {
+        v.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), null, circle(Color.WHITE)));
+        v.setClickable(true);
+    }
+
+    public static TextView text(Context c, String s, float sp, int color, boolean medium) {
         TextView t = new TextView(c);
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        t.setTypeface(medium ? MEDIUM : REGULAR);
+        t.setIncludeFontPadding(true);
         return t;
+    }
+
+    public static ImageView icon(Context c, int res, int color, int sizeDp) {
+        ImageView i = new ImageView(c);
+        i.setImageResource(res);
+        i.setImageTintList(ColorStateList.valueOf(color));
+        i.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int s = dp(c, sizeDp);
+        i.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+        return i;
     }
 
     public static TextView button(Context c, String s) {
@@ -76,28 +103,39 @@ public final class Ui {
         b.setGravity(Gravity.CENTER);
         b.setAllCaps(false);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
-                round(BLUE, dp(c, 12)), null));
+                round(BLUE, dp(c, 10)), null));
         b.setClickable(true);
         b.setPadding(dp(c, 16), 0, dp(c, 16), 0);
         return b;
     }
 
+    public static TextView flatButton(Context c, String s, int color) {
+        TextView b = text(c, s, 15, color, true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x14000000), null,
+                round(Color.WHITE, dp(c, 8))));
+        b.setClickable(true);
+        return b;
+    }
+
+    /** Поле ввода с линией снизу, как в обычных Android-приложениях. */
     public static EditText input(Context c, String hint, int inputType) {
         EditText e = new EditText(c);
         e.setHint(hint);
         e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         e.setTextColor(TEXT);
-        e.setHintTextColor(GRAY);
+        e.setHintTextColor(0xFFA9ADB3);
+        e.setTypeface(REGULAR);
         e.setSingleLine(true);
         e.setInputType(inputType == 0 ? InputType.TYPE_CLASS_TEXT : inputType);
-        GradientDrawable g = round(0xFFF3F4F6, dp(c, 12));
-        e.setBackground(g);
-        e.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14));
+        e.setBackgroundTintList(ColorStateList.valueOf(BLUE));
+        e.setPadding(dp(c, 2), dp(c, 12), dp(c, 2), dp(c, 12));
         return e;
     }
 
     public static int avatarColor(String key) {
-        int h = key == null ? 0 : Math.abs(key.hashCode());
+        int h = key == null ? 0 : (key.hashCode() & 0x7fffffff);
         return AVATAR_COLORS[h % AVATAR_COLORS.length];
     }
 
@@ -109,14 +147,27 @@ public final class Ui {
         return r.toUpperCase();
     }
 
-    /** Круглая аватарка с инициалами (или эмодзи). */
-    public static TextView avatar(Context c, String name, String key, int sizeDp, String emoji) {
-        TextView a = text(c, emoji != null ? emoji : initials(name), sizeDp * 0.38f, Color.WHITE, true);
+    /** Аватар с инициалами. */
+    public static TextView avatar(Context c, String name, String key, int sizeDp) {
+        TextView a = text(c, initials(name), sizeDp * 0.36f, Color.WHITE, true);
         a.setGravity(Gravity.CENTER);
-        a.setBackground(circle(emoji != null ? BLUE : avatarColor(key)));
+        a.setBackground(circle(avatarColor(key)));
         int s = dp(c, sizeDp);
         a.setLayoutParams(new LinearLayout.LayoutParams(s, s));
         return a;
+    }
+
+    /** Аватар с иконкой (Избранное и т.п.). */
+    public static ImageView avatarIcon(Context c, int res, int bg, int sizeDp) {
+        ImageView i = new ImageView(c);
+        i.setImageResource(res);
+        i.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+        i.setBackground(circle(bg));
+        int pad = (int) (dp(c, sizeDp) * 0.26f);
+        i.setPadding(pad, pad, pad, pad);
+        int s = dp(c, sizeDp);
+        i.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+        return i;
     }
 
     public static LinearLayout vbox(Context c) {
@@ -137,57 +188,55 @@ public final class Ui {
     }
 
     public static LinearLayout.LayoutParams weight(float w) {
-        return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, w);
+        return new LinearLayout.LayoutParams(0, WRAP, w);
     }
-
-    public static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
-    public static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
     public static View divider(Context c, int leftDp) {
         View v = new View(c);
         v.setBackgroundColor(LINE);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(c, 0.5f)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(c, 0.6f)));
         p.leftMargin = dp(c, leftDp);
         v.setLayoutParams(p);
         return v;
     }
 
-    /** Синяя шапка экрана: [←] Заголовок/подзаголовок [иконка]. */
+    /** Шапка экрана. */
     public static LinearLayout topBar(Context c, String title, String subtitle,
                                       View.OnClickListener onBack) {
         LinearLayout bar = hbox(c);
         bar.setBackgroundColor(BLUE);
-        bar.setPadding(dp(c, 4), 0, dp(c, 8), 0);
+        bar.setElevation(dp(c, 3));
+        bar.setPadding(dp(c, 4), 0, dp(c, 4), 0);
         bar.setLayoutParams(lp(MATCH, dp(c, 56)));
         if (onBack != null) {
-            TextView back = text(c, "←", 24, Color.WHITE, false);
-            back.setGravity(Gravity.CENTER);
-            back.setLayoutParams(lp(dp(c, 48), dp(c, 48)));
-            back.setOnClickListener(onBack);
-            bar.addView(back);
+            bar.addView(barIcon(c, R.drawable.ic_back, onBack));
         } else {
             View sp = new View(c);
-            sp.setLayoutParams(lp(dp(c, 12), 1));
+            sp.setLayoutParams(lp(dp(c, 14), 1));
             bar.addView(sp);
         }
         LinearLayout titles = vbox(c);
         titles.setLayoutParams(weight(1));
+        titles.setPadding(dp(c, 4), 0, 0, 0);
         TextView t = text(c, title, 19, Color.WHITE, true);
         t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titles.addView(t);
         if (subtitle != null) {
-            TextView s = text(c, subtitle, 13, 0xDDFFFFFF, false);
+            TextView s = text(c, subtitle, 13.5f, 0xCCFFFFFF, false);
             s.setTag("subtitle");
+            s.setSingleLine(true);
             titles.addView(s);
         }
         bar.addView(titles);
         return bar;
     }
 
-    public static TextView barIcon(Context c, String icon, View.OnClickListener l) {
-        TextView i = text(c, icon, 21, Color.WHITE, false);
-        i.setGravity(Gravity.CENTER);
-        i.setLayoutParams(lp(dp(c, 48), dp(c, 48)));
+    public static ImageView barIcon(Context c, int res, View.OnClickListener l) {
+        ImageView i = icon(c, res, Color.WHITE, 48);
+        i.setPadding(dp(c, 12), dp(c, 12), dp(c, 12), dp(c, 12));
+        i.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        clickableRound(i, 0x33FFFFFF);
         i.setOnClickListener(l);
         return i;
     }

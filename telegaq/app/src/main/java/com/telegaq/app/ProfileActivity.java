@@ -32,7 +32,7 @@ public class ProfileActivity extends Activity {
         body.setGravity(Gravity.CENTER_HORIZONTAL);
         body.setPadding(Ui.dp(this, 24), Ui.dp(this, 24), Ui.dp(this, 24), Ui.dp(this, 24));
 
-        avatar = Ui.avatar(this, s.fullName(), s.email(), 96, null);
+        avatar = Ui.avatar(this, s.fullName(), s.email(), 96);
         body.addView(avatar);
 
         TextView h = Ui.text(this, "Как тебя будут видеть друзья", 15, Ui.GRAY, false);
