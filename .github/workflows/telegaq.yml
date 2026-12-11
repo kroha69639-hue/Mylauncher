@@ -1,0 +1,42 @@
+name: Собрать telegaq
+
+on:
+  push:
+    paths:
+      - 'telegaq/**'
+      - '.github/workflows/telegaq.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Сборка
+        working-directory: telegaq
+        run: gradle assembleRelease --no-daemon
+
+      - name: Переименовать APK
+        run: cp telegaq/app/build/outputs/apk/release/app-release.apk telegaq.apk
+
+      - name: Выложить APK в релиз
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: telegaq
+          name: telegaq — мессенджер
+          body: Скачай telegaq.apk ниже и установи на телефон.
+          make_latest: false
+          files: telegaq.apk
