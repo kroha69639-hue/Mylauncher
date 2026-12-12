@@ -115,6 +115,15 @@ public class SelfTest {
                 boolean brickGone = !w.getBlockState(brick).is(Blocks.STONE_BRICKS);
                 boolean plankGone = !w.getBlockState(plank).is(Blocks.OAK_PLANKS);
                 say("tsunami 16: broken=" + tsu.brokenTotal + " brickGone=" + brickGone + " plankGone=" + plankGone);
+                for (int y = 5; y >= 1; y--) {
+                    StringBuilder sb = new StringBuilder("row y+" + y + ": ");
+                    for (int x = 10; x <= 30; x++) {
+                        BlockState b = w.getBlockState(new BlockPos(x, gy + y, 0));
+                        sb.append(b.isAir() ? '.' : b.is(Blocks.STONE_BRICKS) ? 'B' : b.is(Blocks.OAK_PLANKS) ? 'P' : b.is(Blocks.WATER) ? 'w' : '?');
+                    }
+                    say(sb.toString());
+                }
+                say("ref=" + tsu.ref + " top=" + tsu.top + " gy=" + gy);
                 if (!plankGone) { fail(s, "planks survived height 16"); return; }
                 if (!brickGone) { fail(s, "stone survived height 16"); return; }
                 // вода из ведра
