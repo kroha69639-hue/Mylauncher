@@ -7,10 +7,24 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import org.lwjgl.glfw.GLFW;
 
-/** Открывает меню XSize по правому Shift. Падающие символы — и на главном экране игры. */
+import java.util.ArrayDeque;
+import java.util.Collection;
+
+/** Меню по правому Shift, падающие символы на главном экране, очередь команд и спам. */
 public class XSizeClient implements ClientModInitializer {
 
+    private static final ArrayDeque<String> QUEUE = new ArrayDeque<>();
+    private static int wait = 0;
     private boolean wasDown = false;
+
+    /** Поставить команды в очередь: уходят по одной раз в 3 тика, чтобы сервер не кикнул за спам. */
+    public static void enqueue(Collection<String> commands) {
+        QUEUE.addAll(commands);
+    }
+
+    public static int queued() {
+        return QUEUE.size();
+    }
 
     @Override
     public void onInitializeClient() {
@@ -25,6 +39,15 @@ public class XSizeClient implements ClientModInitializer {
 
     private void tick(Minecraft mc) {
         if (mc.getWindow() == null) return;
+
+        var conn = mc.getConnection();
+        if (conn == null) QUEUE.clear();
+        else if (!QUEUE.isEmpty()) {
+            if (wait > 0) wait--;
+            else { conn.sendCommand(QUEUE.poll()); wait = 2; }
+        }
+        Spam.tick(mc);
+
         boolean down = GLFW.glfwGetKey(mc.getWindow().handle(), GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
         if (down && !wasDown && mc.player != null && mc.screen == null) {
             mc.setScreen(new XSizeScreen());

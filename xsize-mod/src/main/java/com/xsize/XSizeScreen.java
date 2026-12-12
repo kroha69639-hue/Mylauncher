@@ -14,17 +14,20 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Меню XSize. Два модуля:
- *  РОСТ — левая кнопка включает/выключает, правая открывает настройки (какой рост и кому);
- *  ЛОМАНИЕ ТЕРРИТОРИИ — левая кнопка ломает область командой /fill, правая открывает настройки.
- * В тексте только знаки, которые есть в шрифте XSans (без длинных тире и стрелок).
+ * Меню XSize в виде колонок-категорий: ИГРОК, МИР, ЧАТ, ПОИСК.
+ * Левая кнопка мыши по модулю: действие / вкл-выкл. Правая: открыть настройки модуля.
+ * В тексте только знаки из шрифта XSans (без длинных тире и стрелок).
  */
 public class XSizeScreen extends Screen {
 
+    // ---- цвета
     private static final int SHADE = 0xB0050510;
+    private static final int COL_BG = 0xD00E0E18;
+    private static final int HEAD_BG = 0xFF7B3FD6;
     private static final int PANEL = 0xEC12121F;
     private static final int ROW = 0xFF1E1E34;
     private static final int ROW_HOVER = 0xFF2A2A48;
+    private static final int ROW_ON = 0xFF2D2352;
     private static final int PURPLE = 0xFFB66DFF;
     private static final int CYAN = 0xFF4DE1FF;
     private static final int WHITE = 0xFFF2F2FF;
@@ -35,6 +38,11 @@ public class XSizeScreen extends Screen {
 
     private static final Style UI_FONT = MatrixRain.UI_FONT;
 
+    // ---- модули
+    private static final String[] COLS = {"ИГРОК", "МИР", "ЧАТ", "ПОИСК"};
+    private static final String[] MODS = {"Рост", "Ломание территории", "Спам"};
+    private static final int[] MOD_COL = {0, 1, 2};
+
     // ---- состояние (живёт, пока открыта игра)
     private enum Mode { ME, PLAYER, ALL }
 
@@ -44,17 +52,20 @@ public class XSizeScreen extends Screen {
     private static boolean active = false;
     private static String activeTarget = null;
 
-    private static int openMod = 0;          // 0 - ничего, 1 - рост, 2 - ломание
-    private static int breakR = 5;           // радиус: сторона = 2R+1
-    private static int breakMode = 0;        // 0 вокруг, 1 вниз, 2 вперёд
+    private static int openMod = -1;         // какой модуль открыт в настройках (-1 нет)
+    private static int breakR = 5;           // сторона области = 2R+1
+    private static int breakMode = 1;        // 0 вокруг, 1 до бедрока, 2 вперёд
 
     private static final float MIN = 0.1f, MAX = 20f;
     private static final float[] PRESETS = {0.5f, 2f, 3f, 5f, 10f};
     private static final int[] BPRESETS = {2, 4, 7, 10, 15};
-    private static final String[] BMODES = {"ВОКРУГ", "ВНИЗ", "ВПЕРЕД"};
+    private static final String[] BMODES = {"ВОКРУГ", "ДО БЕДРОКА", "ВПЕРЕД"};
+    private static final int[] SPAM_INT = {1, 2, 3, 5, 10};
+    private static final int[] SPAM_LIM = {10, 50, 100, 500, 0};
     private static final int FILL_LIMIT = 32768;
 
-    private EditBox nickBox;
+    // ---- поля ввода
+    private EditBox nickBox, spamBox, searchBox;
     private int dragging = 0;                // 1 - ползунок роста, 2 - ползунок радиуса
     private int scroll = 0;
     private String status = "";
@@ -62,9 +73,12 @@ public class XSizeScreen extends Screen {
     private long statusTime = 0;
     private final List<String> players = new ArrayList<>();
 
+    // ---- геометрия
+    private static final int CW = 118, CGAP = 8, ROWH = 15, TOP = 12, HDR = 16;
+    private static final int HEAD = 30;
+    private static final int COLS_BOTTOM = 102;
     private int px, py, pw = 340, ph;
     private static final int ROWS = 4;
-    private static final int HEAD = 146;     // высота шапки с двумя модулями
 
     public XSizeScreen() {
         super(Component.literal("XSize"));
@@ -80,18 +94,53 @@ public class XSizeScreen extends Screen {
             if (!s.isBlank()) { mode = Mode.PLAYER; targetName = s.trim(); }
         });
         addRenderableWidget(nickBox);
+
+        spamBox = new EditBox(font, 0, 0, 100, 16, Component.literal("Спам"));
+        spamBox.setMaxLength(256);
+        spamBox.setBordered(false);
+        spamBox.setHint(Component.literal("что писать в чат"));
+        spamBox.setValue(Spam.text);
+        spamBox.setResponder(s -> Spam.text = s);
+        addRenderableWidget(spamBox);
+
+        searchBox = new EditBox(font, 0, 0, CW - 12, 14, Component.literal("Поиск"));
+        searchBox.setMaxLength(24);
+        searchBox.setBordered(false);
+        searchBox.setHint(Component.literal("поиск"));
+        addRenderableWidget(searchBox);
+
         refresh();
         layout();
     }
 
+    private int colX(int i) {
+        int total = COLS.length * CW + (COLS.length - 1) * CGAP;
+        return (width - total) / 2 + i * (CW + CGAP);
+    }
+
     private void layout() {
-        ph = openMod == 1 ? HEAD + 274 : openMod == 2 ? HEAD + 182 : HEAD;
+        ph = switch (openMod) {
+            case 0 -> HEAD + 274;
+            case 1 -> HEAD + 196;
+            case 2 -> HEAD + 236;
+            default -> 0;
+        };
         px = (width - pw) / 2;
-        py = (height - ph) / 2;
-        nickBox.setVisible(openMod == 1);
+        py = COLS_BOTTOM + 14;
+        if (py + ph > height - 14) py = Math.max(4, height - ph - 14);
+
+        nickBox.setVisible(openMod == 0);
         nickBox.setX(px + 28);
         nickBox.setY(py + HEAD + 215);
         nickBox.setWidth(pw - 56);
+
+        spamBox.setVisible(openMod == 2);
+        spamBox.setX(px + 28);
+        spamBox.setY(py + HEAD + 34);
+        spamBox.setWidth(pw - 56);
+
+        searchBox.setX(colX(3) + 6);
+        searchBox.setY(TOP + HDR + 6);
     }
 
     private void refresh() {
@@ -160,27 +209,60 @@ public class XSizeScreen extends Screen {
     // ================================================================ ЛОМАНИЕ ТЕРРИТОРИИ
     private int breakWidth() { return breakR * 2 + 1; }
 
-    /** Глубина/высота области (по оси, которую задаёт режим), чтобы не выйти за лимит /fill. */
-    private int breakDepth() {
-        int w = breakWidth();
-        if (breakMode == 0) return w;
-        return Math.max(1, Math.min(w * 2, FILL_LIMIT / (w * w)));
+    /** Команды /fill для текущих настроек. Для «до бедрока» область режется на слои по лимиту /fill. */
+    private List<String> breakCommands() {
+        List<String> out = new ArrayList<>();
+        int r = breakR, w = breakWidth();
+        var mc = Minecraft.getInstance();
+        switch (breakMode) {
+            case 0 -> out.add("fill ~-" + r + " ~-" + r + " ~-" + r + " ~" + r + " ~" + r + " ~" + r + " air destroy");
+            case 1 -> {
+                if (mc.player == null || mc.level == null) break;
+                int yTop = mc.player.blockPosition().getY() - 1;      // начиная с блока под ногами
+                int yBot = mc.level.getMinY() + 5;                     // выше слоя бедрока
+                int h = Math.max(1, FILL_LIMIT / (w * w));
+                for (int hi = yTop; hi >= yBot; hi -= h) {
+                    int lo = Math.max(yBot, hi - h + 1);
+                    out.add("fill ~-" + r + " " + hi + " ~-" + r + " ~" + r + " " + lo + " ~" + r + " air destroy");
+                }
+            }
+            default -> {
+                int d = Math.max(1, Math.min(w * 2, FILL_LIMIT / (w * w)));
+                out.add("fill ^-" + r + " ^-" + r + " ^1 ^" + r + " ^" + r + " ^" + d + " air destroy");
+            }
+        }
+        return out;
     }
 
-    private int breakCount() {
+    private long breakBlocks() {
         int w = breakWidth();
-        return w * w * breakDepth();
+        var mc = Minecraft.getInstance();
+        if (breakMode == 0) return (long) w * w * w;
+        if (breakMode == 1) {
+            if (mc.player == null || mc.level == null) return 0;
+            int depth = mc.player.blockPosition().getY() - 1 - (mc.level.getMinY() + 5) + 1;
+            return (long) w * w * Math.max(0, depth);
+        }
+        return (long) w * w * Math.max(1, Math.min(w * 2, FILL_LIMIT / (w * w)));
     }
 
     private void doBreak() {
-        int r = breakR, d = breakDepth();
-        String cmd = switch (breakMode) {
-            case 0 -> "fill ~-" + r + " ~-" + r + " ~-" + r + " ~" + r + " ~" + r + " ~" + r + " air destroy";
-            case 1 -> "fill ~-" + r + " ~-1 ~-" + r + " ~" + r + " ~-" + d + " ~" + r + " air destroy";
-            default -> "fill ^-" + r + " ^-" + r + " ^1 ^" + r + " ^" + r + " ^" + d + " air destroy";
-        };
-        command(cmd);
-        say("Ломание: " + breakCount() + " блоков  (нужны права оператора)", GREEN);
+        List<String> cmds = breakCommands();
+        if (cmds.isEmpty()) { say("Ниже уже нечего ломать", RED); return; }
+        XSizeClient.enqueue(cmds);
+        say("Ломание: " + breakBlocks() + " блоков, команд: " + cmds.size() + "  (нужны права оператора)", GREEN);
+    }
+
+    // ================================================================ СПАМ
+    private void toggleSpam() {
+        if (Spam.running) { Spam.stop(); say("Спам остановлен, отправлено: " + Spam.sent, GRAY); return; }
+        if (Spam.text.isBlank()) {
+            openMod = 2; layout();
+            say("Сначала впиши, что спамить", RED);
+            return;
+        }
+        Spam.start();
+        say("Спам запущен (права оператора не нужны)", GREEN);
     }
 
     // ================================================================ рисование
@@ -244,60 +326,91 @@ public class XSizeScreen extends Screen {
         return Math.log(s / MIN) / Math.log(MAX / MIN);
     }
 
-    private void module(GuiGraphics g, int y, String title, String sub, boolean on, boolean toggle,
-                        boolean opened, int mx, int my) {
-        int x = px + 14, w = pw - 28, h = 42;
-        boolean hov = in(mx, my, x, y, w, h);
-        rr(g, x, y, w, h, 8, on ? 0xFF2D2352 : hov ? ROW_HOVER : ROW);
-        if (on || opened) rr(g, x, y, 4, h, 2, PURPLE);
-        text(g, title, x + 18, y + 9, WHITE);
-        text(g, sub, x + 18, y + 24, on ? CYAN : GRAY);
-        if (toggle) {
-            int sw = 38, sh = 20, sx = x + w - sw - 14, sy = y + (h - sh) / 2;
-            rr(g, sx, sy, sw, sh, 10, on ? PURPLE : 0xFF3A3A58);
-            rr(g, sx + (on ? sw - sh + 2 : 2), sy + 2, sh - 4, sh - 4, 8, WHITE);
-        } else {
-            String b = "СЛОМАТЬ";
-            int bw = tw(b) + 22, bx = x + w - bw - 12;
-            rr(g, bx, y + 10, bw, 22, 7, PURPLE);
-            textC(g, b, bx + bw / 2, y + 16, 0xFF14101F);
-        }
+    private boolean modActive(int m) {
+        return m == 0 ? active : m == 2 && Spam.running;
+    }
+
+    private int modRowY(int m) {
+        return TOP + HDR + 2 + ROWH * 0;     // в каждой колонке пока по одному модулю
+    }
+
+    private boolean matchesSearch(int m) {
+        String q = searchBox == null ? "" : searchBox.getValue().trim().toLowerCase(Locale.ROOT);
+        return q.isEmpty() || MODS[m].toLowerCase(Locale.ROOT).contains(q);
     }
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float delta) {
         g.fill(0, 0, width, height, SHADE);
-        MatrixRain.draw(g, font, width, height, 0.6f);          // падающие символы на фоне
+        MatrixRain.draw(g, font, width, height, 0.6f);
 
-        rr(g, px - 1, py - 1, pw + 2, ph + 2, 11, 0xFF3A2D66);
-        rr(g, px, py, pw, ph, 10, PANEL);
+        // ---- колонки
+        boolean searching = !searchBox.getValue().isBlank();
+        for (int c = 0; c < COLS.length; c++) {
+            int x = colX(c);
+            int rows = c == 3 ? 1 : 1;
+            int bodyH = c == 3 ? 26 + (searching ? 3 * ROWH : 0) : rows * ROWH + 4;
+            g.fill(x, TOP, x + CW, TOP + HDR, HEAD_BG);
+            textC(g, COLS[c], x + CW / 2, TOP + 4, WHITE);
+            g.fill(x, TOP + HDR, x + CW, TOP + HDR + bodyH, COL_BG);
+            if (c == 3) {
+                g.fill(x + 4, TOP + HDR + 4, x + CW - 4, TOP + HDR + 22, 0xFF000000);
+                g.fill(x + 4, TOP + HDR + 22, x + CW - 4, TOP + HDR + 23, 0xFF3A2D66);
+                if (searching) {
+                    int n = 0;
+                    for (int m = 0; m < MODS.length && n < 3; m++) {
+                        if (!matchesSearch(m)) continue;
+                        int ry = TOP + HDR + 26 + n * ROWH;
+                        boolean hov = in(mx, my, x, ry, CW, ROWH);
+                        if (hov) g.fill(x, ry, x + CW, ry + ROWH, ROW_HOVER);
+                        text(g, MODS[m], x + 6, ry + 4, CYAN);
+                        n++;
+                    }
+                }
+            }
+        }
+        for (int m = 0; m < MODS.length; m++) {
+            int x = colX(MOD_COL[m]);
+            int ry = modRowY(m);
+            boolean on = modActive(m);
+            boolean hov = in(mx, my, x, ry, CW, ROWH);
+            if (on) g.fill(x, ry, x + CW, ry + ROWH, ROW_ON);
+            else if (hov) g.fill(x, ry, x + CW, ry + ROWH, ROW_HOVER);
+            if (on) g.fill(x, ry, x + 2, ry + ROWH, PURPLE);
+            int col = !matchesSearch(m) ? 0xFF55556E : on ? WHITE : openMod == m ? CYAN : 0xFFC9C9E6;
+            text(g, MODS[m], x + 6, ry + 4, col);
+            if (openMod == m) g.fill(x + CW - 4, ry + 4, x + CW - 2, ry + ROWH - 4, CYAN);
+        }
+        String hint = "ЛКМ - включить, ПКМ - настройки";
+        textC(g, hint, width / 2, TOP + HDR + 40, GRAY);
 
-        text(g, "X", px + 16, py + 12, PURPLE);
-        text(g, "SIZE", px + 28, py + 12, CYAN);
-        String hint = "ПКМ - настройки";
-        text(g, hint, px + pw - 16 - tw(hint), py + 12, GRAY);
-        g.fill(px + 14, py + 30, px + pw - 14, py + 31, LINE);
-
-        module(g, py + 42, "РОСТ", "x" + fmt(size) + "  для: " + targetLabel(), active, true, openMod == 1, mx, my);
-        module(g, py + 92, "ЛОМАНИЕ ТЕРРИТОРИИ",
-                breakWidth() + "x" + breakWidth() + "x" + breakDepth() + "  " + BMODES[breakMode],
-                false, false, openMod == 2, mx, my);
-
-        if (openMod == 1) drawGrowth(g, mx, my);
-        else if (openMod == 2) drawBreak(g, mx, my);
+        // ---- панель настроек
+        if (openMod >= 0) {
+            rr(g, px - 1, py - 1, pw + 2, ph + 2, 11, 0xFF3A2D66);
+            rr(g, px, py, pw, ph, 10, PANEL);
+            text(g, "X", px + 16, py + 12, PURPLE);
+            text(g, "SIZE", px + 28, py + 12, CYAN);
+            String title = MODS[openMod];
+            text(g, title, px + pw - 16 - tw(title), py + 12, WHITE);
+            g.fill(px + 14, py + 30, px + pw - 14, py + 31, LINE);
+            switch (openMod) {
+                case 0 -> drawGrowth(g, mx, my);
+                case 1 -> drawBreak(g, mx, my);
+                default -> drawSpam(g, mx, my);
+            }
+        }
 
         if (System.currentTimeMillis() - statusTime < 5000 && !status.isEmpty()) {
-            textC(g, status, width / 2, py + ph + 10, statusColor);
+            textC(g, status, width / 2, height - 14, statusColor);
         }
         super.render(g, mx, my, delta);
     }
 
     private void drawGrowth(GuiGraphics g, int mx, int my) {
         int y = py + HEAD;
-        g.fill(px + 14, y, px + pw - 14, y + 1, LINE);
         text(g, "КАКОЙ РОСТ", px + 16, y + 12, GRAY);
-        String val = "x" + fmt(size);
-        text(g, val, px + pw - 16 - tw(val), y + 12, CYAN);
+        String val = "x" + fmt(size) + (active ? "  ВКЛ" : "");
+        text(g, val, px + pw - 16 - tw(val), y + 12, active ? GREEN : CYAN);
         int bx = px + 28;
         int cw = (pw - 56 - 4 * 6) / 5;
         for (float p : PRESETS) {
@@ -328,7 +441,7 @@ public class XSizeScreen extends Screen {
         if (players.isEmpty()) text(g, "Игроков нет, зайди на сервер", px + 40, rowTop + 6, GRAY);
         else if (players.size() > ROWS) {
             String more = (scroll + 1) + "-" + Math.min(players.size(), scroll + ROWS) + " из " + players.size();
-            text(g, more, px + 16 + 60, y2 + 10, GRAY);
+            text(g, more, px + 76, y2 + 10, GRAY);
         }
         rr(g, px + 22, y + 208, pw - 44, 26, 7, ROW);
         textC(g, "ОБНОВИТЬ СПИСОК", px + pw / 2, y + 245,
@@ -337,7 +450,6 @@ public class XSizeScreen extends Screen {
 
     private void drawBreak(GuiGraphics g, int mx, int my) {
         int y = py + HEAD;
-        g.fill(px + 14, y, px + pw - 14, y + 1, LINE);
         text(g, "СКОЛЬКО БЛОКОВ", px + 16, y + 12, GRAY);
         String val = "радиус " + breakR;
         text(g, val, px + pw - 16 - tw(val), y + 12, CYAN);
@@ -356,9 +468,41 @@ public class XSizeScreen extends Screen {
             chip(g, cx, y + 110, w3, 20, BMODES[i], breakMode == i, mx, my);
             cx += w3 + 6;
         }
-        String info = breakWidth() + "x" + breakWidth() + "x" + breakDepth() + " = " + breakCount() + " блоков";
-        textC(g, info, px + pw / 2, y + 144, CYAN);
-        textC(g, "ломает всё, включая землю под ногами", px + pw / 2, y + 160, GRAY);
+        int cmds = breakCommands().size();
+        textC(g, breakWidth() + "x" + breakWidth() + "  =  " + breakBlocks() + " блоков", px + pw / 2, y + 144, CYAN);
+        textC(g, "команд: " + cmds + (breakMode == 1 ? "  (вниз до бедрока)" : ""), px + pw / 2, y + 160, GRAY);
+        textC(g, "ломает всё, включая землю под ногами", px + pw / 2, y + 176, GRAY);
+    }
+
+    private void drawSpam(GuiGraphics g, int mx, int my) {
+        int y = py + HEAD;
+        text(g, "ЧТО СПАМИТЬ", px + 16, y + 12, GRAY);
+        rr(g, px + 22, y + 28, pw - 44, 26, 7, ROW);
+
+        text(g, "ИНТЕРВАЛ", px + 16, y + 66, GRAY);
+        String iv = Spam.intervalSec + " с";
+        text(g, iv, px + pw - 16 - tw(iv), y + 66, CYAN);
+        int cw = (pw - 56 - 4 * 6) / 5;
+        int bx = px + 28;
+        for (int s : SPAM_INT) {
+            chip(g, bx, y + 82, cw, 18, s + " с", Spam.intervalSec == s, mx, my);
+            bx += cw + 6;
+        }
+
+        text(g, "СКОЛЬКО РАЗ", px + 16, y + 112, GRAY);
+        bx = px + 28;
+        for (int n : SPAM_LIM) {
+            chip(g, bx, y + 128, cw, 18, n == 0 ? "ВСЕГДА" : String.valueOf(n), Spam.limit == n, mx, my);
+            bx += cw + 6;
+        }
+
+        boolean run = Spam.running;
+        boolean hov = in(mx, my, px + 28, y + 162, pw - 56, 28);
+        rr(g, px + 28, y + 162, pw - 56, 28, 8, run ? RED : hov ? 0xFFC58BFF : PURPLE);
+        textC(g, run ? "СТОП" : "СТАРТ", px + pw / 2, y + 172, 0xFF14101F);
+
+        textC(g, "отправлено: " + Spam.sent + (run ? "  идёт..." : ""), px + pw / 2, y + 200, run ? GREEN : GRAY);
+        textC(g, "права оператора не нужны. слишком часто - сервер кикнет", px + pw / 2, y + 216, GRAY);
     }
 
     private void slider(GuiGraphics g, double t) {
@@ -375,18 +519,34 @@ public class XSizeScreen extends Screen {
         double mx = event.x(), my = event.y();
         int button = event.button();
 
-        int x = px + 14, w = pw - 28;
-        for (int m = 1; m <= 2; m++) {
-            int y = py + 42 + (m - 1) * 50;
-            if (!in(mx, my, x, y, w, 42)) continue;
-            if (button == 0) { if (m == 1) toggleGrowth(); else doBreak(); }
-            else if (button == 1) { openMod = openMod == m ? 0 : m; layout(); }
+        // ---- модули в колонках
+        for (int m = 0; m < MODS.length; m++) {
+            if (!in(mx, my, colX(MOD_COL[m]), modRowY(m), CW, ROWH)) continue;
+            if (button == 0) {
+                if (m == 0) toggleGrowth();
+                else if (m == 1) doBreak();
+                else toggleSpam();
+            } else if (button == 1) {
+                openMod = openMod == m ? -1 : m;
+                layout();
+            }
             return true;
         }
-        if (button != 0) return super.mouseClicked(event, doubleClick);
+        // ---- результаты поиска
+        if (!searchBox.getValue().isBlank() && button == 0) {
+            int n = 0;
+            for (int m = 0; m < MODS.length && n < 3; m++) {
+                if (!matchesSearch(m)) continue;
+                if (in(mx, my, colX(3), TOP + HDR + 26 + n * ROWH, CW, ROWH)) {
+                    openMod = m; layout(); return true;
+                }
+                n++;
+            }
+        }
+        if (button != 0 || openMod < 0) return super.mouseClicked(event, doubleClick);
         int y = py + HEAD;
 
-        if (openMod == 1) {
+        if (openMod == 0) {
             int bx = px + 28, cw = (pw - 56 - 4 * 6) / 5;
             for (float p : PRESETS) {
                 if (in(mx, my, bx, y + 28, cw, 18)) { size = p; reapply(); return true; }
@@ -410,7 +570,7 @@ public class XSizeScreen extends Screen {
                 }
             }
             if (in(mx, my, px + 22, y + 238, pw - 44, 24)) { refresh(); return true; }
-        } else if (openMod == 2) {
+        } else if (openMod == 1) {
             int bx = px + 28, cw = (pw - 56 - 4 * 6) / 5;
             for (int p : BPRESETS) {
                 if (in(mx, my, bx, y + 28, cw, 18)) { breakR = p; return true; }
@@ -424,6 +584,19 @@ public class XSizeScreen extends Screen {
                 if (in(mx, my, cx, y + 110, w3, 20)) { breakMode = i; return true; }
                 cx += w3 + 6;
             }
+        } else if (openMod == 2) {
+            int cw = (pw - 56 - 4 * 6) / 5;
+            int bx = px + 28;
+            for (int s : SPAM_INT) {
+                if (in(mx, my, bx, y + 82, cw, 18)) { Spam.intervalSec = s; return true; }
+                bx += cw + 6;
+            }
+            bx = px + 28;
+            for (int n : SPAM_LIM) {
+                if (in(mx, my, bx, y + 128, cw, 18)) { Spam.limit = n; return true; }
+                bx += cw + 6;
+            }
+            if (in(mx, my, px + 28, y + 162, pw - 56, 28)) { toggleSpam(); return true; }
         }
         return super.mouseClicked(event, doubleClick);
     }
@@ -447,7 +620,7 @@ public class XSizeScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double dx, double dy) {
-        if (openMod == 1) {
+        if (openMod == 0) {
             scroll = Math.max(0, Math.min(Math.max(0, players.size() - ROWS), scroll - (int) Math.signum(dy)));
         }
         return true;
@@ -456,10 +629,16 @@ public class XSizeScreen extends Screen {
     @Override
     public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
         int key = event.key();
-        if (nickBox.isFocused() && (key == 257 || key == 335)) {
+        boolean enter = key == 257 || key == 335;
+        if (enter && nickBox.isFocused()) {
             if (!nickBox.getValue().isBlank()) { mode = Mode.PLAYER; targetName = nickBox.getValue().trim(); }
             nickBox.setFocused(false);
             reapply();
+            return true;
+        }
+        if (enter && spamBox.isFocused()) {
+            spamBox.setFocused(false);
+            if (!Spam.running) toggleSpam();
             return true;
         }
         return super.keyPressed(event);
