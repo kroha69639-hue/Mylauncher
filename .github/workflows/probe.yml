@@ -15,10 +15,8 @@ jobs:
       - working-directory: xphysics-mod
         run: gradle build --no-daemon -q
       - run: |
-          J=$(find ~/.gradle -name "*.jar" -path "*minecraft*" -size +10M | head -20); echo "$J"
-          for j in $J; do unzip -l $j | grep -E "shaders/core/(terrain|rendertype_translucent|rendertype_solid)" && echo "== in $j"; done
-          mkdir -p sh; for j in $J; do unzip -oq $j 'assets/minecraft/shaders/*' -d sh 2>/dev/null || true; done
-          ls sh/assets/minecraft/shaders/core | head -80
-          echo ---- terrain.vsh; cat sh/assets/minecraft/shaders/core/terrain.vsh
-          echo ---- terrain.json; cat sh/assets/minecraft/shaders/core/terrain.json 2>/dev/null
-          ls sh/assets/minecraft/shaders/include
+          J=/home/runner/.gradle/caches/fabric-loom/1.21.11/minecraft-client.jar
+          mkdir -p sh; unzip -oq $J 'assets/minecraft/shaders/*' -d sh
+          for f in globals chunksection projection; do echo "---- $f.glsl"; cat sh/assets/minecraft/shaders/include/$f.glsl; done
+          echo "---- terrain.fsh"; cat sh/assets/minecraft/shaders/core/terrain.fsh
+          unzip -l $J | grep -E "pack.mcmeta|version.json"; unzip -p $J version.json | head -30
