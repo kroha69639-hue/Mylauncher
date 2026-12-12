@@ -164,8 +164,8 @@ def main(out):
     cmap = {}
     adv = {}
     empty = TTGlyphPen(None).glyph()
-    glyphs['.notdef'] = to_glyph(outline([[(60, B), (60, T), (400, T), (400, B), (60, B)]]), 0)
-    adv['.notdef'] = (520, 0)
+    glyphs['.notdef'] = empty   # неизвестный знак = пусто, а не квадрат
+    adv['.notdef'] = (300, 0)
     names = {}
     for ch, (w, strokes) in G.items():
         name = 'uni%04X' % ord(ch)
