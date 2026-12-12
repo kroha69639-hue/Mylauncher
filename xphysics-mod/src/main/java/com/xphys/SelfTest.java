@@ -19,7 +19,9 @@ public class SelfTest {
     static final boolean ON = "1".equals(System.getenv("XPHYS_SELFTEST"));
     static int step = -1, t = 0, gy;
     static Tsunami tsu;
-    static BlockPos door, glass, brick;
+    static BlockPos door, glass, brick, plank;
+    static Gush gush;
+    static BlockPos gdoor;
 
     static void onStarted(MinecraftServer s) { if (ON) step = 0; }
 
@@ -84,6 +86,8 @@ public class SelfTest {
             glass = new BlockPos(24, gy + 3, 0);
             w.setBlock(glass, Blocks.GLASS.defaultBlockState(), 3);
             brick = new BlockPos(14, gy + 2, 0);
+            plank = new BlockPos(16, gy + 2, 0);
+            w.setBlock(plank, Blocks.OAK_PLANKS.defaultBlockState(), 3);
             tsu = Tsunami.start(w, new BlockPos(20, gy + 1, -24), Direction.SOUTH, 8, 21, 55);
             if (tsu == null) { fail(s, "tsunami did not start"); return; }
             step = 3; t = 0;
@@ -96,12 +100,53 @@ public class SelfTest {
                 if (tsu.placedTotal < 500) { fail(s, "too little water"); return; }
                 if (!doorGone) { fail(s, "door survived"); return; }
                 if (!glassGone) { fail(s, "glass survived"); return; }
-                if (!brickOk) { fail(s, "stone wall was destroyed"); return; }
+                if (!brickOk) { fail(s, "stone wall was destroyed at height 8"); return; }
+                boolean plankOk = w.getBlockState(plank).is(Blocks.OAK_PLANKS);
+                if (!plankOk) { fail(s, "planks destroyed at height 8"); return; }
+                say("height 8 OK (planks and stone survive)");
+                tsu = Tsunami.start(w, new BlockPos(20, gy + 1, -24), Direction.SOUTH, 16, 21, 55);
+                if (tsu == null) { fail(s, "tsunami 16 did not start"); return; }
+                step = 4; t = 0;
+            } else if (t > 1500) {
+                fail(s, "tsunami timeout");
+            }
+        } else if (step == 4) {
+            if (tsu.finished) {
+                boolean brickGone = !w.getBlockState(brick).is(Blocks.STONE_BRICKS);
+                boolean plankGone = !w.getBlockState(plank).is(Blocks.OAK_PLANKS);
+                say("tsunami 16: broken=" + tsu.brokenTotal + " brickGone=" + brickGone + " plankGone=" + plankGone);
+                if (!plankGone) { fail(s, "planks survived height 16"); return; }
+                if (!brickGone) { fail(s, "stone survived height 16"); return; }
+                // вода из ведра
+                BlockPos o = new BlockPos(-30, gy + 1, 20);
+                gdoor = new BlockPos(-25, gy + 1, 20);
+                w.setBlock(gdoor, Blocks.OAK_DOOR.defaultBlockState(), 3);
+                w.setBlock(gdoor.above(), Blocks.OAK_DOOR.defaultBlockState().setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), 3);
+                w.setBlock(o, Blocks.WATER.defaultBlockState(), 3);
+                gush = Gush.start(w, o, 250, 100);
+                if (gush == null) { fail(s, "gush did not start"); return; }
+                step = 5; t = 0;
+            } else if (t > 1500) {
+                fail(s, "tsunami 16 timeout");
+            }
+        } else if (step == 5) {
+            if (t == 60) {
+                boolean doorGone = !w.getBlockState(gdoor).is(BlockTags.DOORS);
+                say("gush: water=" + gush.placedTotal + " broken=" + gush.brokenTotal + " doorGone=" + doorGone);
+                if (gush.placedTotal < 100) { fail(s, "gush too small"); return; }
+                if (!doorGone) { fail(s, "gush did not break the door"); return; }
+            }
+            if (gush.finished) {
+                int left = 0;
+                for (int x = -50; x <= -10; x++) for (int z = 0; z <= 40; z++)
+                    if (w.getBlockState(new BlockPos(x, gy + 1, z)).is(Blocks.WATER)) left++;
+                say("gush drained, water left=" + left);
+                if (left > 40) { fail(s, "gush did not drain"); return; }
                 say("ALL OK");
                 step = 99;
                 s.halt(false);
             } else if (t > 1500) {
-                fail(s, "tsunami timeout");
+                fail(s, "gush timeout");
             }
         }
     }

@@ -23,7 +23,8 @@ import java.util.List;
 /** Стена воды, которая идёт по земле, толкает всех и ломает двери и стёкла. */
 public class Tsunami {
     static final List<Tsunami> ACTIVE = new ArrayList<>();
-    static final int THICK = 5;
+    static final int THICK = 7;
+    static final double[] PROF = {1.0, 0.9, 0.78, 0.66, 0.55, 0.45, 0.35};
 
     final ServerLevel level;
     final BlockPos start;
@@ -32,7 +33,9 @@ public class Tsunami {
     int front = 0, age = 0, ref = Integer.MIN_VALUE, top;
     public boolean finished = false;
     public int placedTotal = 0, brokenTotal = 0;
-    final ArrayDeque<List<Long>> layers = new ArrayDeque<>();
+    static final class Layer { final List<Long> cells = new ArrayList<>(); int ref, h, curTop; }
+    final ArrayDeque<Layer> layers = new ArrayDeque<>();
+    final List<BlockPos> brokenNow = new ArrayList<>();
 
     Tsunami(ServerLevel level, BlockPos start, Direction dir, int height, int width, int maxLayers) {
         this.level = level; this.start = start; this.dir = dir; this.perp = dir.getClockWise();
@@ -55,31 +58,52 @@ public class Tsunami {
         }
     }
 
-    boolean weak(BlockState s) {
-        if (height >= 3) {
-            if (s.is(BlockTags.DOORS) || s.is(BlockTags.TRAPDOORS) || s.is(BlockTags.FENCE_GATES)) return true;
-            if (BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath().contains("glass")) return true;
-        }
-        return height >= 4 && s.is(BlockTags.LEAVES);
-    }
-
     void tick() {
         age++;
         pushEntities();
+        if (age % 6 == 0 && front > 0) {
+            BlockPos c = start.relative(dir, front - 1);
+            level.playSound(null, c.getX() + 0.5, top, c.getZ() + 0.5,
+                net.minecraft.sounds.SoundEvents.GENERIC_SPLASH, net.minecraft.sounds.SoundSource.AMBIENT, 4.0f, 0.5f);
+        }
         if (age % 3 != 0) return;
         if (front < maxLayers) {
-            List<Long> placed = placeLayer();
-            layers.addLast(placed);
+            Layer l = placeLayer();
+            layers.addLast(l);
             front++;
+            shrink();
             if (layers.size() > THICK) removeLayer(layers.pollFirst());
         } else if (!layers.isEmpty()) {
+            shrink();
             removeLayer(layers.pollFirst());
         } else {
             finished = true;
         }
     }
 
-    List<Long> placeLayer() {
+    /** Гребень впереди самый высокий, дальше волна оседает. */
+    void shrink() {
+        int j = 0;
+        BlockState air = Blocks.AIR.defaultBlockState();
+        for (Iterator<Layer> it = layers.descendingIterator(); it.hasNext(); j++) {
+            Layer l = it.next();
+            int nt = l.ref + Math.max(1, (int) Math.round(l.h * PROF[Math.min(j, PROF.length - 1)])) - 1;
+            if (nt >= l.curTop) continue;
+            Iterator<Long> ci = l.cells.iterator();
+            while (ci.hasNext()) {
+                long k = ci.next();
+                BlockPos p = BlockPos.of(k);
+                if (p.getY() > nt) {
+                    BlockState s = level.getBlockState(p);
+                    if (s.is(Blocks.WATER) && s.getFluidState().isSource()) level.setBlock(p, air, 3);
+                    ci.remove();
+                }
+            }
+            l.curTop = nt;
+        }
+    }
+
+    Layer placeLayer() {
         BlockPos c = start.relative(dir, front);
         int target = Integer.MAX_VALUE;
         int[] samples = {0, -half * 3 / 4, half * 3 / 4};
@@ -92,17 +116,26 @@ public class Tsunami {
         int maxY = level.getMinY() + level.getHeight() - 1;
         top = Math.min(maxY, ref + height - 1);
         int bot = Math.max(level.getMinY(), ref - 3);
-        List<Long> placed = new ArrayList<>();
+        Layer layer = new Layer();
+        layer.ref = ref; layer.h = height; layer.curTop = top;
+        brokenNow.clear();
         for (int w = -half; w <= half; w++) {
             BlockPos col = c.relative(perp, w);
             if (!level.hasChunkAt(col)) continue;
-            column(col.getX(), col.getZ(), top, bot, placed);
+            double aw = Math.abs(w) / (double) half;
+            double taper = aw < 0.75 ? 1.0 : 1.0 - (aw - 0.75) / 0.25 * 0.6;
+            int colTop = Math.min(maxY, ref + Math.max(2, (int) Math.round(height * taper)) - 1);
+            column(col.getX(), col.getZ(), colTop, bot, layer.cells);
         }
-        level.sendParticles(ParticleTypes.SPLASH, c.getX() + 0.5, top + 0.6, c.getZ() + 0.5, 60,
-            perp.getAxis() == Direction.Axis.X ? half : 0.5, 0.6, perp.getAxis() == Direction.Axis.Z ? half : 0.5, 0.2);
-        level.sendParticles(ParticleTypes.CLOUD, c.getX() + 0.5, top + 1.0, c.getZ() + 0.5, 12,
+        // обрушение того, что держалось на сломанном
+        Vec3 from = new Vec3(c.getX() + 0.5 - dir.getStepX() * 10, ref, c.getZ() + 0.5 - dir.getStepZ() * 10);
+        int n = 0;
+        for (BlockPos b : brokenNow) { if (n++ % 2 == 0 && n < 90) Gravity.check(level, b, from); }
+        level.sendParticles(ParticleTypes.SPLASH, c.getX() + 0.5, top + 0.6, c.getZ() + 0.5, 80,
+            perp.getAxis() == Direction.Axis.X ? half : 0.5, 0.8, perp.getAxis() == Direction.Axis.Z ? half : 0.5, 0.25);
+        level.sendParticles(ParticleTypes.CLOUD, c.getX() + 0.5, top + 1.0, c.getZ() + 0.5, 16,
             perp.getAxis() == Direction.Axis.X ? half : 0.5, 0.3, perp.getAxis() == Direction.Axis.Z ? half : 0.5, 0.02);
-        return placed;
+        return layer;
     }
 
     void column(int x, int z, int top, int bot, List<Long> placed) {
@@ -111,10 +144,10 @@ public class Tsunami {
         for (int y = top; y >= bot; y--) {
             m.set(x, y, z);
             BlockState s = level.getBlockState(m);
-            if (weak(s)) {
+            if (Breaker.canBreak(level, m, s, height)) {
                 BlockPos p = m.immutable();
                 boolean leaves = s.is(BlockTags.LEAVES);
-                if (level.destroyBlock(p, !leaves)) brokenTotal++;
+                if (level.destroyBlock(p, !leaves)) { brokenTotal++; brokenNow.add(p); }
                 setWater(p, placed);
                 continue;
             }
@@ -136,7 +169,8 @@ public class Tsunami {
         placedTotal++;
     }
 
-    void removeLayer(List<Long> l) {
+    void removeLayer(Layer layer) {
+        List<Long> l = layer.cells;
         BlockState air = Blocks.AIR.defaultBlockState();
         for (long k : l) {
             BlockPos p = BlockPos.of(k);
@@ -156,7 +190,8 @@ public class Tsunami {
         for (Entity e : level.getEntitiesOfClass(Entity.class, box, x -> !x.isSpectator())) {
             Vec3 v = e.getDeltaMovement();
             double along = v.x * dir.getStepX() + v.z * dir.getStepZ();
-            if (along < 0.9) e.setDeltaMovement(v.x + dir.getStepX() * 0.28, v.y + 0.03, v.z + dir.getStepZ() * 0.28);
+            double push = 0.2 + height * 0.015;
+            if (along < 0.5 + height * 0.04) e.setDeltaMovement(v.x + dir.getStepX() * push, v.y + 0.03, v.z + dir.getStepZ() * push);
             if (e instanceof ServerPlayer) e.hurtMarked = true;
         }
     }

@@ -12,7 +12,10 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.Items;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.world.phys.Vec3;
 
 public class XPhysics implements ModInitializer {
@@ -29,8 +32,16 @@ public class XPhysics implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             Gravity.tick();
             Tsunami.tickAll();
+            Gush.tickAll();
             waves(server);
             SelfTest.tick(server);
+        });
+
+        UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            if (level instanceof ServerLevel sl && player.getItemInHand(hand).is(Items.WATER_BUCKET)) {
+                Gush.bucketUsed(sl, hit.getBlockPos(), hit.getBlockPos().relative(hit.getDirection()));
+            }
+            return InteractionResult.PASS;
         });
 
         ServerLifecycleEvents.SERVER_STARTED.register(SelfTest::onStarted);
@@ -42,6 +53,12 @@ public class XPhysics implements ModInitializer {
                     .then(Commands.argument("height", IntegerArgumentType.integer(2, 20))
                         .executes(c -> tsunami(c.getSource().getPlayerOrException(),
                             IntegerArgumentType.getInteger(c, "height"))))));
+            dispatcher.register(Commands.literal("xphys")
+                .then(Commands.literal("bucket").executes(c -> {
+                    Gush.enabled = !Gush.enabled;
+                    c.getSource().sendSuccess(() -> Component.literal("XPhysics: сильная вода из ведра " + (Gush.enabled ? "включена" : "выключена")), false);
+                    return 1;
+                })));
             // проверить, держится ли постройка рядом с точкой (используется автотестом)
             dispatcher.register(Commands.literal("xphys")
                 .then(Commands.literal("check")
