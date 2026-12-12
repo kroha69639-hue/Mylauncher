@@ -42,6 +42,19 @@ public class XPhysics implements ModInitializer {
                     .then(Commands.argument("height", IntegerArgumentType.integer(2, 20))
                         .executes(c -> tsunami(c.getSource().getPlayerOrException(),
                             IntegerArgumentType.getInteger(c, "height"))))));
+            // проверить, держится ли постройка рядом с точкой (используется автотестом)
+            dispatcher.register(Commands.literal("xphys")
+                .then(Commands.literal("check")
+                    .then(Commands.argument("x", IntegerArgumentType.integer())
+                    .then(Commands.argument("y", IntegerArgumentType.integer())
+                    .then(Commands.argument("z", IntegerArgumentType.integer())
+                        .executes(c -> {
+                            Gravity.check(c.getSource().getLevel(), new BlockPos(
+                                IntegerArgumentType.getInteger(c, "x"),
+                                IntegerArgumentType.getInteger(c, "y"),
+                                IntegerArgumentType.getInteger(c, "z")), null);
+                            return 1;
+                        }))))));
         });
     }
 

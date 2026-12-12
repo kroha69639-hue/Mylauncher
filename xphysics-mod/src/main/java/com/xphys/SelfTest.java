@@ -55,8 +55,8 @@ public class SelfTest {
             BlockPos cut = new BlockPos(5, gy + 3, 0);
             w.setBlock(cut, Blocks.AIR.defaultBlockState(), 3);
             Gravity.check(w, cut, null);
-            say("queued falling blocks: " + Gravity.QUEUE.size());
-            if (Gravity.QUEUE.isEmpty()) { fail(s, "nothing queued for falling tree"); return; }
+            say("falling blocks spawned: " + Gravity.spawned);
+            if (Gravity.spawned == 0) { fail(s, "nothing queued for falling tree"); return; }
             step = 2; t = 0;
         } else if (step == 2 && t == 120) {
             boolean topGone = !w.getBlockState(new BlockPos(5, gy + 6, 0)).is(BlockTags.LOGS);

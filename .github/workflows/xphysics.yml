@@ -33,6 +33,22 @@ jobs:
           echo "eula=true" > run/eula.txt
           printf 'online-mode=false\nlevel-type=minecraft\\:flat\nview-distance=4\nsimulation-distance=4\nserver-port=25588\npause-when-empty-seconds=-1\nspawn-protection=0\n' > run/server.properties
           XPHYS_SELFTEST=1 timeout 420 gradle runServer --no-daemon 2>&1 | tee ../selftest.log
+      - name: Скриншоты из настоящего клиента
+        working-directory: xphysics-mod
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libglu1-mesa mesa-utils
+          export LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.5 MESA_GLSL_VERSION_OVERRIDE=450
+          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" gradle runClientGameTest --no-daemon 2>&1 | tee ../clienttest.log | tail -80
+          mkdir -p ../shots; find . -name "*.png" -path "*screenshots*" -exec cp {} ../shots/ \; || true
+          ls ../shots
+      - name: Выложить скриншоты в ветку shots
+        continue-on-error: true
+        run: |
+          mkdir -p shots; cp clienttest.log shots/ 2>/dev/null || true
+          cd shots && git init -q && git checkout -q -b shots && git config user.email a@b.c && git config user.name ci
+          git add -A && git commit -qm shots && git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" shots
       - name: Файл мода
         run: cp xphysics-mod/build/libs/XPhysics-0.1.0.jar XPhysics-1.21.11.jar
       - uses: softprops/action-gh-release@v2

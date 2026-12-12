@@ -20,7 +20,9 @@ public class Gravity {
 
     static final ArrayDeque<Task> QUEUE = new ArrayDeque<>();
     static final int LIMIT = 3000;
-    static final int PER_TICK = 120;
+    static final int PER_TICK = 600;
+    static final int IMMEDIATE = 800;
+    public static int spawned = 0;
 
     /** 0 = пусто/проходимо, 1 = постройка (может упасть), 2 = земля/опора. */
     static int kind(ServerLevel l, BlockPos p) {
@@ -66,30 +68,37 @@ public class Gravity {
             }
             done.addAll(comp);
             if (supported) continue;
-            double dx = 0, dz = 0;
+            double bx = 0, bz = 0;
             if (from != null) {
-                dx = broken.getX() + 0.5 - from.x;
-                dz = broken.getZ() + 0.5 - from.z;
-                double len = Math.sqrt(dx * dx + dz * dz);
-                if (len > 0.01) { dx = dx / len * 0.1; dz = dz / len * 0.1; } else { dx = 0; dz = 0; }
+                bx = broken.getX() + 0.5 - from.x;
+                bz = broken.getZ() + 0.5 - from.z;
+                double len = Math.sqrt(bx * bx + bz * bz);
+                if (len > 0.01) { bx /= len; bz /= len; } else { bx = 0; bz = 0; }
             }
             java.util.List<BlockPos> list = new java.util.ArrayList<>();
             for (long k : comp) list.add(BlockPos.of(k));
             list.sort((a, b) -> Integer.compare(a.getY(), b.getY()));
-            for (BlockPos p : list) QUEUE.add(new Task(level, p, dx, dz));
+            int count = 0;
+            for (BlockPos p : list) {
+                // чем выше над местом слома, тем сильнее наклон: дерево валится, а не просто падает
+                double lean = Math.min(0.25, 0.03 + 0.012 * Math.max(0, p.getY() - broken.getY()));
+                Task t = new Task(level, p, bx * lean, bz * lean);
+                if (count++ < IMMEDIATE) drop(t); else QUEUE.add(t);
+            }
         }
+    }
+
+    static void drop(Task t) {
+        if (kind(t.level, t.pos) != 1) return;
+        BlockState s = t.level.getBlockState(t.pos);
+        FallingBlockEntity e = FallingBlockEntity.fall(t.level, t.pos, s);
+        e.setHurtsEntities(1.5f, 30);
+        e.setDeltaMovement(t.dx, 0.04, t.dz);
+        spawned++;
     }
 
     public static void tick() {
         int n = 0;
-        while (n < PER_TICK && !QUEUE.isEmpty()) {
-            Task t = QUEUE.poll();
-            n++;
-            if (kind(t.level, t.pos) != 1) continue;
-            BlockState s = t.level.getBlockState(t.pos);
-            FallingBlockEntity e = FallingBlockEntity.fall(t.level, t.pos, s);
-            e.setHurtsEntities(1.5f, 30);
-            e.setDeltaMovement(t.dx, 0.04, t.dz);
-        }
+        while (n < PER_TICK && !QUEUE.isEmpty()) { n++; drop(QUEUE.poll()); }
     }
 }
