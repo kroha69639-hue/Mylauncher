@@ -40,6 +40,7 @@ public class Gush {
         if (ACTIVE.size() >= 6) return null;
         Gush g = new Gush(level, origin, volume, life);
         ACTIVE.add(g);
+        Flow.acquire(level.getServer());
         return g;
     }
 
@@ -60,7 +61,7 @@ public class Gush {
         while (it.hasNext()) {
             Gush g = it.next();
             try { g.tick(); } catch (Exception e) { e.printStackTrace(); g.finished = true; }
-            if (g.finished) it.remove();
+            if (g.finished) { it.remove(); Flow.release(g.level.getServer()); }
         }
     }
 

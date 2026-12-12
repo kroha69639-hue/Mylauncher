@@ -46,6 +46,7 @@ public class Tsunami {
         if (ACTIVE.size() >= 3) return null;
         Tsunami t = new Tsunami(level, start, dir, height, width, maxLayers);
         ACTIVE.add(t);
+        Flow.acquire(level.getServer());
         return t;
     }
 
@@ -54,7 +55,7 @@ public class Tsunami {
         while (it.hasNext()) {
             Tsunami t = it.next();
             try { t.tick(); } catch (Exception e) { e.printStackTrace(); t.finished = true; }
-            if (t.finished) it.remove();
+            if (t.finished) { it.remove(); Flow.release(t.level.getServer()); }
         }
     }
 
