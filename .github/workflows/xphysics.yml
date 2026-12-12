@@ -40,7 +40,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libglu1-mesa mesa-utils
           export LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.5 MESA_GLSL_VERSION_OVERRIDE=450
-          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" gradle runClientGameTest --no-daemon 2>&1 | tee ../clienttest.log | tail -80
+          V=$(curl -s https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml | grep -o '<version>[^<]*+1.21.11</version>' | sed 's/<[^>]*>//g' | tail -1); echo "latest fabric api: $V"
+          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" gradle runClientGameTest --no-daemon -Pfabric_version=$V 2>&1 | tee ../clienttest.log | tail -80
           mkdir -p ../shots; find . -name "*.png" -path "*screenshots*" -exec cp {} ../shots/ \; || true
           ls ../shots
       - name: Выложить скриншоты в ветку shots
