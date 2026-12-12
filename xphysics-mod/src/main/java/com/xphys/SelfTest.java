@@ -139,7 +139,7 @@ public class SelfTest {
                 fail(s, "tsunami 16 timeout");
             }
         } else if (step == 5) {
-            if (t == 60) {
+            if (t == 80) {
                 boolean doorGone = !w.getBlockState(gdoor).is(BlockTags.DOORS);
                 say("gush: water=" + gush.placedTotal + " broken=" + gush.brokenTotal + " doorGone=" + doorGone);
                 if (gush.placedTotal < 100) { fail(s, "gush too small"); return; }

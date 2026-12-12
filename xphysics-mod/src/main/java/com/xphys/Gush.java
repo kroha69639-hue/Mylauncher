@@ -67,7 +67,7 @@ public class Gush {
     void tick() {
         age++;
         if (age < life) {
-            for (int i = 0; i < 6 && filled < volume && !pq.isEmpty(); i++) expand(pq.poll());
+            for (int i = 0; i < 12 && filled < volume && !pq.isEmpty(); i++) expand(pq.poll());
         } else {
             BlockState air = Blocks.AIR.defaultBlockState();
             for (int i = 0; i < 12 && !cells.isEmpty(); i++) {
