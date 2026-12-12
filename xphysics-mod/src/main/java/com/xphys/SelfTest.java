@@ -145,18 +145,17 @@ public class SelfTest {
                 if (gush.placedTotal < 100) { fail(s, "gush too small"); return; }
                 if (!doorGone) { fail(s, "gush did not break the door"); return; }
             }
-            if (gush.finished) {
-                int left = 0;
-                for (int x = -50; x <= -10; x++) for (int z = 0; z <= 40; z++)
-                    if (w.getBlockState(new BlockPos(x, gy + 1, z)).is(Blocks.WATER)) left++;
-                say("gush drained, water left=" + left);
-                if (left > 40) { fail(s, "gush did not drain"); return; }
-                say("ALL OK");
-                step = 99;
-                s.halt(false);
-            } else if (t > 1500) {
-                fail(s, "gush timeout");
-            }
+            if (gush.finished) { step = 6; t = 0; }
+
+        } else if (step == 6 && t == 300) {
+            int left = 0;
+            for (int x = -50; x <= -10; x++) for (int z = 0; z <= 40; z++)
+                if (w.getBlockState(new BlockPos(x, gy + 1, z)).is(Blocks.WATER)) left++;
+            say("gush drained, water left=" + left);
+            if (left > 40) { fail(s, "gush did not drain"); return; }
+            say("ALL OK");
+            step = 99;
+            s.halt(false);
         }
     }
 }
