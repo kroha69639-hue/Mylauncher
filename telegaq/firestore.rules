@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+
+    // Профили: видят все вошедшие, меняет только владелец
+    match /users/{uid} {
+      allow get: if signedIn();
+      allow create, update: if signedIn() && me() == uid;
+
+      // Личный список контактов
+      match /contacts/{cid} {
+        allow read, write: if signedIn() && me() == uid;
+      }
+    }
+
+    // Поиск человека по почте и нику (только точное совпадение, без просмотра списка)
+    match /emails/{email} {
+      allow get: if signedIn();
+      allow create, update: if signedIn() && request.resource.data.uid == me();
+    }
+    match /usernames/{name} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == me();
+      allow delete: if signedIn() && resource.data.uid == me();
+    }
+
+    // Чаты: id = uidA_uidB, доступ только участникам
+    match /chats/{chatId} {
+      allow get, create, update: if signedIn() && me() in chatId.split('_');
+      allow list: if signedIn() && me() in resource.data.members;
+
+      match /messages/{msgId} {
+        allow read: if signedIn() && me() in chatId.split('_');
+        allow create: if signedIn() && me() in chatId.split('_')
+                      && request.resource.data.from == me();
+        allow delete: if signedIn() && resource.data.from == me();
+      }
+    }
+  }
+}

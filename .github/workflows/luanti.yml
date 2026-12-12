@@ -8,6 +8,8 @@ on:
     paths-ignore:
       - 'telegaq/**'
       - '.github/workflows/telegaq.yml'
+      - 'xsize-mod/**'
+      - '.github/workflows/xsize.yml'
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "xsize",
+  "version": "${version}",
+  "name": "XSize",
+  "description": "Меню на правый Shift: сделать игрока большим (нужны права оператора).",
+  "authors": ["kroha69639-hue"],
+  "license": "MIT",
+  "icon": "assets/xsize/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.xsize.XSizeClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
