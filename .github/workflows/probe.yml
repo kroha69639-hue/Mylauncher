@@ -1,0 +1,24 @@
+name: Probe shaders
+on:
+  push:
+    paths: ['.github/workflows/probe.yml']
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.2.0' }
+      - working-directory: xphysics-mod
+        run: gradle build --no-daemon -q
+      - run: |
+          J=$(find ~/.gradle -name "*.jar" -path "*minecraft*" -size +10M | head -20); echo "$J"
+          for j in $J; do unzip -l $j | grep -E "shaders/core/(terrain|rendertype_translucent|rendertype_solid)" && echo "== in $j"; done
+          mkdir -p sh; for j in $J; do unzip -oq $j 'assets/minecraft/shaders/*' -d sh 2>/dev/null || true; done
+          ls sh/assets/minecraft/shaders/core | head -80
+          echo ---- terrain.vsh; cat sh/assets/minecraft/shaders/core/terrain.vsh
+          echo ---- terrain.json; cat sh/assets/minecraft/shaders/core/terrain.json 2>/dev/null
+          ls sh/assets/minecraft/shaders/include
