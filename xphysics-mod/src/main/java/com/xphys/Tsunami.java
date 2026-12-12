@@ -103,13 +103,25 @@ public class Tsunami {
         }
     }
 
+    /** Высота настоящей земли (или воды), а не крыши дома или кроны дерева. */
+    int groundY(int x, int z) {
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < 64 && y > level.getMinY(); i++, y--) {
+            m.set(x, y, z);
+            BlockState s = level.getBlockState(m);
+            if (!s.getFluidState().isEmpty() || Gravity.kind(level, m) == 2) return y + 1;
+        }
+        return y + 1;
+    }
+
     Layer placeLayer() {
         BlockPos c = start.relative(dir, front);
         int target = Integer.MAX_VALUE;
         int[] samples = {0, -half * 3 / 4, half * 3 / 4};
         for (int w : samples) {
             BlockPos p = c.relative(perp, w);
-            if (level.hasChunkAt(p)) target = Math.min(target, level.getHeight(Heightmap.Types.MOTION_BLOCKING, p.getX(), p.getZ()));
+            if (level.hasChunkAt(p)) target = Math.min(target, groundY(p.getX(), p.getZ()));
         }
         if (ref == Integer.MIN_VALUE) ref = target == Integer.MAX_VALUE ? start.getY() : target;
         else if (target != Integer.MAX_VALUE) ref += Math.max(-1, Math.min(1, target - ref));
