@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "xphysics",
+  "version": "${version}",
+  "name": "XPhysics",
+  "description": "Физика: падающие деревья и постройки, цунами на кнопку B, волны, новые движения.",
+  "authors": ["kroha69639-hue"],
+  "license": "MIT",
+  "icon": "assets/xphys/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.xphys.XPhysics"],
+    "client": ["com.xphys.XPhysicsClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

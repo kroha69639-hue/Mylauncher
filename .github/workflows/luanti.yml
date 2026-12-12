@@ -10,6 +10,8 @@ on:
       - '.github/workflows/telegaq.yml'
       - 'xsize-mod/**'
       - '.github/workflows/xsize.yml'
+      - 'xphysics-mod/**'
+      - '.github/workflows/xphysics.yml'
   workflow_dispatch:
 
 permissions:

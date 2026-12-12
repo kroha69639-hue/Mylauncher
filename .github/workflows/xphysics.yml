@@ -1,0 +1,48 @@
+name: Собрать мод XPhysics
+
+on:
+  push:
+    paths:
+      - 'xphysics-mod/**'
+      - '.github/workflows/xphysics.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.0'
+      - name: Сборка
+        working-directory: xphysics-mod
+        run: gradle build --no-daemon
+      - name: Автотест на сервере
+        working-directory: xphysics-mod
+        continue-on-error: true
+        run: |
+          mkdir -p run
+          echo "eula=true" > run/eula.txt
+          printf 'online-mode=false\nlevel-type=minecraft\\:flat\nview-distance=4\nsimulation-distance=4\nserver-port=25588\npause-when-empty-seconds=-1\nspawn-protection=0\n' > run/server.properties
+          XPHYS_SELFTEST=1 timeout 420 gradle runServer --no-daemon 2>&1 | tee ../selftest.log
+      - name: Файл мода
+        run: cp xphysics-mod/build/libs/XPhysics-0.1.0.jar XPhysics-1.21.11.jar
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: xphysics
+          name: XPhysics — мод для Minecraft 1.21.11
+          body: Положи XPhysics-1.21.11.jar и Fabric API в папку mods (нужен и на сервере, если играешь на сервере). Fabric Loader 0.18+.
+          make_latest: false
+          files: XPhysics-1.21.11.jar
+      - name: Итог автотеста
+        run: |
+          grep "XPHYS-TEST" selftest.log || true
+          grep -q "XPHYS-TEST ALL OK" selftest.log
