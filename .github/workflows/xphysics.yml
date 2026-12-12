@@ -51,7 +51,7 @@ jobs:
           cd shots && git init -q && git checkout -q -b shots && git config user.email a@b.c && git config user.name ci
           git add -A && git commit -qm shots && git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" shots
       - name: Файл мода
-        run: cp xphysics-mod/build/libs/XPhysics-0.2.0.jar XPhysics-1.21.11.jar
+        run: cp xphysics-mod/build/libs/XPhysics-0.3.0.jar XPhysics-1.21.11.jar
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: xphysics

@@ -19,6 +19,11 @@ public class WaterShots implements FabricClientGameTest {
             ctx.takeScreenshot("pool_a");
             ctx.waitTicks(25);
             ctx.takeScreenshot("pool_b");
+            srv.runCommand("tp @p 0 -59 -2 0 6");
+            srv.runCommand("time set 11800");
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("sunset");
+            srv.runCommand("time set 1000");
             // дерево и цунами
             srv.runCommand("tp @p -80 -60 -80 0 8");
             srv.runCommand("fill -80 -60 -60 -80 -54 -60 minecraft:oak_log");
