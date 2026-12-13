@@ -1,0 +1,24 @@
+name: Опубликовать карту Teardown
+
+on:
+  push:
+    paths:
+      - 'teardown-city/**'
+      - '.github/workflows/teardown.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: teardown-city
+          name: Teardown — Ordinary City
+          body: Карта для Teardown. Распакуй папку OrdinaryCity в Documents/Teardown/mods.
+          make_latest: false
+          files: teardown-city/OrdinaryCity.zip
