@@ -2,6 +2,8 @@
 # Sets up a WireGuard server on your own Ubuntu/Debian VPS and prints a client config
 # for You VPN (paste it into the app). Run as root: sudo bash setup-wireguard.sh
 set -e
+# Usage: sudo bash setup-wireguard.sh [Name]   e.g. Germany or Poland
+NAME=${1:-Server}
 [ "$EUID" -eq 0 ] || { echo "Run as root"; exit 1; }
 apt-get update -y && apt-get install -y wireguard qrencode curl
 IF=$(ip route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1);exit}}')
@@ -37,7 +39,7 @@ AllowedIPs = 0.0.0.0/0, ::/0
 PersistentKeepalive = 25
 CONF
 )
-echo "$CLIENT" > /root/youvpn-client.conf
-echo; echo "=== Client config (saved to /root/youvpn-client.conf) ==="; echo "$CLIENT"
+echo "$CLIENT" > /root/youvpn-$NAME.conf
+echo; echo "=== Client config (saved to /root/youvpn-$NAME.conf) ==="; echo "$CLIENT"
 echo; qrencode -t ansiutf8 <<< "$CLIENT" || true
 echo "Open UDP port $PORT in your firewall/provider panel."
