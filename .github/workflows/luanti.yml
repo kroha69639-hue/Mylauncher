@@ -14,6 +14,8 @@ on:
       - '.github/workflows/xphysics.yml'
       - 'teardown-city/**'
       - '.github/workflows/teardown.yml'
+      - 'youvpn/**'
+      - '.github/workflows/youvpn.yml'
   workflow_dispatch:
 
 permissions:
