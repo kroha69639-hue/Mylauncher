@@ -12,6 +12,8 @@ on:
       - '.github/workflows/xsize.yml'
       - 'xphysics-mod/**'
       - '.github/workflows/xphysics.yml'
+      - 'teardown-city/**'
+      - '.github/workflows/teardown.yml'
   workflow_dispatch:
 
 permissions:
