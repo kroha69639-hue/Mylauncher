@@ -26,19 +26,19 @@ public class HackerShots implements FabricClientGameTest {
 
             // close-up of the hacker model
             srv.runCommand("tp @p 0 -60 0 0 0");
-            srv.runCommand("hackerworld dummy");
+            srv.runCommand("execute as @p run hackerworld dummy");
             ctx.waitTicks(20);
             ctx.takeScreenshot("hacker_closeup");
 
             // glitches in the sky
             srv.runCommand("tp @p 0 -60 0 0 -25");
-            srv.runCommand("hackerworld glitch");
-            srv.runCommand("hackerworld glitch");
+            srv.runCommand("execute as @p run hackerworld glitch");
+            srv.runCommand("execute as @p run hackerworld glitch");
             ctx.waitTicks(12);
             ctx.takeScreenshot("glitch_sky");
 
             // finale
-            srv.runCommand("hackerworld finale");
+            srv.runCommand("execute as @p run hackerworld finale");
             ctx.waitTicks(50);
             ctx.takeScreenshot("finale_a");
             ctx.waitTicks(70);
@@ -51,7 +51,7 @@ public class HackerShots implements FabricClientGameTest {
                 ctx.clickScreenButton("deathScreen.respawn");
             } catch (Throwable t) {
                 System.out.println("HACKW-TEST respawn click failed: " + t);
-                srv.runCommand("hackerworld void");
+                srv.runCommand("execute as @p run hackerworld void");
             }
             ctx.waitTicks(80);
             ctx.takeScreenshot("void");

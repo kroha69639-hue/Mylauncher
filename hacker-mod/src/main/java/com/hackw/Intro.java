@@ -133,7 +133,7 @@ final class Intro {
         level.addFreshEntity(hacker);
 
         // seat (invisible armor stand he will ride) and camera
-        seat = new ArmorStand(level, wx(5.5), wy(0.85) - 1.975, wz(4.5));
+        seat = new ArmorStand(level, wx(5.5), wy(0.80), wz(4.5));
         seat.setInvisible(true);
         seat.setNoGravity(true);
         seat.setSilent(true);
@@ -172,8 +172,8 @@ final class Intro {
     }
 
     String screenText() {
-        while (lines.size() < 9) lines.add("");
-        return String.join("\n", lines.subList(lines.size() - 9, lines.size()));
+        while (lines.size() < 13) lines.add("");
+        return String.join("\n", lines.subList(lines.size() - 13, lines.size()));
     }
 
     void pushLine() {
