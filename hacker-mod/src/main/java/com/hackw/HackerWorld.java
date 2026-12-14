@@ -12,6 +12,11 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.Registry;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.equipment.EquipmentAsset;
+import net.minecraft.world.item.equipment.EquipmentAssets;
+import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -43,7 +48,9 @@ public class HackerWorld implements ModInitializer {
     @Override
     public void onInitialize() {
         ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id("hacker_mask"));
-        MASK = Registry.register(BuiltInRegistries.ITEM, key, new Item(new Item.Properties().setId(key)));
+        ResourceKey<EquipmentAsset> assetKey = ResourceKey.create(EquipmentAssets.ROOT_ID, id("hacker_mask"));
+        MASK = Registry.register(BuiltInRegistries.ITEM, key, new Item(new Item.Properties().setId(key)
+            .component(DataComponents.EQUIPPABLE, Equippable.builder(EquipmentSlot.HEAD).setAsset(assetKey).build())));
 
         ServerLifecycleEvents.SERVER_STARTED.register(State::load);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
