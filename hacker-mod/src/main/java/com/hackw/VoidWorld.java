@@ -18,13 +18,15 @@ final class VoidWorld {
 
     static void sendTo(ServerPlayer p) {
         ServerLevel v = p.level().getServer().getLevel(HackerWorld.VOID);
+        HackerWorld.LOG.info("HACKW sendTo void: level=" + v + " from=" + p.level().dimension());
         if (v == null) { HackerWorld.LOG.warn("void dimension missing"); return; }
         v.setBlock(new BlockPos(0, 99, 0), Blocks.BEDROCK.defaultBlockState(), 2);
         p.teleportTo(v, 0.5, 100.0, 0.5, Set.of(), 0f, 0f, true);
+        HackerWorld.LOG.info("HACKW after teleport dim=" + p.level().dimension());
         p.removeAllEffects();
     }
 
-    static void queue(ServerPlayer p) { pending.add(p.getUUID()); }
+    static void queue(ServerPlayer p) { HackerWorld.LOG.info("HACKW queue void"); pending.add(p.getUUID()); }
 
     static void tick(MinecraftServer server) {
         if (!pending.isEmpty()) {

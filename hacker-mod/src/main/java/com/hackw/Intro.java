@@ -40,6 +40,9 @@ final class Intro {
     final List<String> lines = new ArrayList<>();
     final Random r = new Random();
     boolean wasInvulnerable;
+    net.minecraft.world.level.GameType oldMode;
+    double ex, ey, ez;
+    float eyaw, epitch;
     float camYaw, camPitch;
 
     Intro(ServerPlayer p) {
@@ -49,6 +52,11 @@ final class Intro {
         this.ox = b.getX() - 5;
         this.oz = b.getZ() - 6;
         this.oy = level.getMaxY() - 32;
+        this.ex = p.getX();
+        this.ey = p.getY();
+        this.ez = p.getZ();
+        this.eyaw = p.getYRot();
+        this.epitch = p.getXRot();
     }
 
     static boolean busy(ServerPlayer p) { return active.containsKey(p.getUUID()); }
@@ -99,17 +107,18 @@ final class Intro {
         // server racks on the east wall (decor)
         fill(9, 1, 1, 9, 3, 2, Blocks.BLACK_CONCRETE.defaultBlockState());
         fill(9, 2, 4, 9, 3, 6, Blocks.BLACK_CONCRETE.defaultBlockState());
-        level.setBlock(bp(8, 2, 1), Blocks.LIME_STAINED_GLASS.defaultBlockState(), 2);
-        level.setBlock(bp(8, 3, 2), Blocks.LIME_STAINED_GLASS.defaultBlockState(), 2);
-        level.setBlock(bp(8, 2, 5), Blocks.LIME_STAINED_GLASS.defaultBlockState(), 2);
+        level.setBlock(bp(9, 2, 1), Blocks.LIME_STAINED_GLASS.defaultBlockState(), 2);
+        level.setBlock(bp(9, 3, 2), Blocks.LIME_STAINED_GLASS.defaultBlockState(), 2);
+        level.setBlock(bp(9, 2, 5), Blocks.LIME_STAINED_GLASS.defaultBlockState(), 2);
         // dim light
-        light(5, 4, 5, 3);
-        light(5, 3, 3, 6);
-        light(5, 2, 10, 2);
-        light(7, 3, 6, 4);
+        light(5, 4, 5, 9);
+        light(5, 3, 4, 10);
+        light(5, 3, 10, 7);
+        light(7, 3, 6, 9);
+        light(2, 3, 5, 7);
 
         // monitor screen
-        screenId = Sym.screen(level, wx(5.5), wy(3.0), wz(2.02), 180f, screenText(), 0.55f);
+        screenId = Sym.screen(level, wx(5.5), wy(3.0), wz(2.02), 0f, screenText(), 0.55f);
 
         // hacker
         hacker = EntityType.ZOMBIE.create(level, EntitySpawnReason.EVENT);
@@ -143,10 +152,8 @@ final class Intro {
 
         wasInvulnerable = p.isInvulnerable();
         p.setInvulnerable(true);
-        p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, END + 40, 255, false, false, false));
-        p.addEffect(new MobEffectInstance(MobEffects.JUMP_BOOST, END + 40, 200, false, false, false));
-        p.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 60, 0, false, false, false));
-        p.setCamera(cam);
+        oldMode = p.gameMode.getGameModeForPlayer();
+        p.setGameMode(net.minecraft.world.level.GameType.ADVENTURE);
         Util.sound(level, wx(5), wy(2), wz(5), SoundEvents.AMBIENT_CAVE, 1.0f, 0.6f);
     }
 
@@ -185,6 +192,7 @@ final class Intro {
 
     void tick() {
         t++;
+        if (t == 4 || t == 12) p.setCamera(cam);
         if (p.isRemoved() || p.hasDisconnected()) { cleanup(); return; }
 
         // walk in
@@ -240,8 +248,8 @@ final class Intro {
         double cx = wx(8.6) + Math.sin(t * 0.021) * 0.12, cy = wy(3.3), cz = wz(6.9);
         float wantYaw = Util.yawTo(tx - cx, tz - cz);
         float wantPitch = Util.pitchTo(tx - cx, ty - cy, tz - cz);
-        camYaw = Util.lerpAngle(camYaw, wantYaw, 0.06f);
-        camPitch = camPitch + (wantPitch - camPitch) * 0.06f;
+        camYaw = Util.lerpAngle(camYaw, wantYaw, t < 30 ? 0.25f : 0.08f);
+        camPitch = camPitch + (wantPitch - camPitch) * (t < 30 ? 0.25f : 0.08f);
         cam.snapTo(cx, cy - 1.7075, cz, camYaw, camPitch);
         cam.setYHeadRot(camYaw);
 
@@ -251,9 +259,13 @@ final class Intro {
     void cleanup() {
         active.remove(p.getUUID());
         try { p.setCamera(p); } catch (Exception ignored) {}
+        if (!p.isRemoved() && !p.hasDisconnected()) {
+            p.teleportTo(level, ex, ey, ez, java.util.Set.of(), eyaw, epitch, true);
+            p.resetFallDistance();
+            p.setDeltaMovement(Vec3.ZERO);
+            if (oldMode != null) p.setGameMode(oldMode);
+        }
         p.setInvulnerable(wasInvulnerable);
-        p.removeEffect(MobEffects.SLOWNESS);
-        p.removeEffect(MobEffects.JUMP_BOOST);
         Sym.remove(level, screenId);
         if (hacker != null) hacker.discard();
         if (seat != null) seat.discard();
