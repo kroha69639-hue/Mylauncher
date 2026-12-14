@@ -13,7 +13,9 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.decoration.ArmorStand;
-import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.DyedItemColor;
@@ -34,7 +36,8 @@ final class Intro {
     final ServerLevel level;
     final int ox, oy, oz;
     int t = 0;
-    Zombie hacker;
+    Entity hacker;
+    UUID hackerId;
     ArmorStand seat, cam;
     UUID screenId;
     final List<String> lines = new ArrayList<>();
@@ -120,17 +123,9 @@ final class Intro {
         // monitor screen
         screenId = Sym.screen(level, wx(5.5), wy(3.0), wz(2.02), 0f, screenText(), 0.55f);
 
-        // hacker
-        hacker = EntityType.ZOMBIE.create(level, EntitySpawnReason.EVENT);
-        hacker.snapTo(wx(5.5), wy(1.0), wz(12.5), 180f, 0f);
-        hacker.setNoAi(true);
-        hacker.setNoGravity(true);
-        hacker.setSilent(true);
-        hacker.setInvulnerable(true);
-        hacker.setPersistenceRequired();
-        hacker.setCanPickUpLoot(false);
-        equip(hacker);
-        level.addFreshEntity(hacker);
+        // hacker (player-model mannequin with the hacker skin)
+        hackerId = HackerWorld.summonHacker(level, wx(5.5), wy(1.0), wz(12.5), 180f);
+        hacker = HackerWorld.find(level, hackerId);
 
         // seat (invisible armor stand he will ride) and camera
         seat = new ArmorStand(level, wx(5.5), wy(0.80), wz(4.5));
@@ -152,23 +147,10 @@ final class Intro {
 
         wasInvulnerable = p.isInvulnerable();
         p.setInvulnerable(true);
+        net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p, new CutscenePayload(true));
         oldMode = p.gameMode.getGameModeForPlayer();
         p.setGameMode(net.minecraft.world.level.GameType.ADVENTURE);
         Util.sound(level, wx(5), wy(2), wz(5), SoundEvents.AMBIENT_CAVE, 1.0f, 0.6f);
-    }
-
-    static void equip(Zombie z) {
-        int[] cols = {0x0c0c0c, 0x0c0c0c, 0x0c0c0c};
-        EquipmentSlot[] slots = {EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
-        net.minecraft.world.item.Item[] items = {Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS};
-        for (int i = 0; i < 3; i++) {
-            ItemStack s = new ItemStack(items[i]);
-            s.set(DataComponents.DYED_COLOR, new DyedItemColor(cols[i]));
-            z.setItemSlot(slots[i], s);
-            z.setDropChance(slots[i], 0f);
-        }
-        z.setItemSlot(EquipmentSlot.HEAD, new ItemStack(HackerWorld.MASK));
-        z.setDropChance(EquipmentSlot.HEAD, 0f);
     }
 
     String screenText() {
@@ -205,7 +187,6 @@ final class Intro {
         } else if (t == 92) {
             hacker.setPos(wx(5.5), wy(0.85), wz(4.5));
             hacker.startRiding(seat, true, false);
-            hacker.setAggressive(true);
             Util.sound(level, wx(5.5), wy(1), wz(4.5), SoundEvents.NOTE_BLOCK_BIT, 1f, 0.5f);
         }
         if (t > 92 && t < 330) {
@@ -220,9 +201,7 @@ final class Intro {
             hacker.setYRot(y);
             hacker.setYBodyRot(y);
             hacker.setYHeadRot(y);
-            if (t == 335) hacker.setAggressive(false);
         }
-        hacker.clearFire();
 
         // screen
         if (t > 92 && t < 330 && t % 3 == 0) {
@@ -234,9 +213,7 @@ final class Intro {
             Sym.setText(level, screenId, "\n\n   ACCESS GRANTED\n\n   LOADING WORLD...\n\n   ██████████ 100%", "#00ff41");
             Util.sound(level, wx(5.5), wy(2), wz(3), SoundEvents.BEACON_DEACTIVATE, 1f, 0.5f);
         }
-        if (t == 350) Util.say(p, "???", "Добро пожаловать в мой мир.");
         if (t == 392) {
-            Util.say(p, "???", "Он тебя уже ждёт.");
             p.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 40, 0, false, false, false));
         }
 
@@ -266,6 +243,11 @@ final class Intro {
             if (oldMode != null) p.setGameMode(oldMode);
         }
         p.setInvulnerable(wasInvulnerable);
+        if (!p.isRemoved() && !p.hasDisconnected()) {
+            net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p, new CutscenePayload(false));
+            Util.say(p, "???", "Добро пожаловать в мой мир.");
+            Util.say(p, "???", "Он тебя уже ждёт.");
+        }
         Sym.remove(level, screenId);
         if (hacker != null) hacker.discard();
         if (seat != null) seat.discard();

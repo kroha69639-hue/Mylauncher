@@ -28,7 +28,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.entity.EntityTypeTest;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
@@ -52,6 +54,7 @@ public class HackerWorld implements ModInitializer {
         MASK = Registry.register(BuiltInRegistries.ITEM, key, new Item(new Item.Properties().setId(key)
             .component(DataComponents.EQUIPPABLE, Equippable.builder(EquipmentSlot.HEAD).setAsset(assetKey).build())));
 
+        PayloadTypeRegistry.playS2C().register(CutscenePayload.TYPE, CutscenePayload.CODEC);
         ServerLifecycleEvents.SERVER_STARTED.register(State::load);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             Intro.abortAll();
@@ -104,16 +107,30 @@ public class HackerWorld implements ModInitializer {
         return c.getSource().getPlayerOrException();
     }
 
+    static String uuidNbt(UUID u) {
+        long m = u.getMostSignificantBits(), l = u.getLeastSignificantBits();
+        return "[I;" + (int) (m >> 32) + "," + (int) m + "," + (int) (l >> 32) + "," + (int) l + "]";
+    }
+
+    /** summons the hacker: a mannequin (player model) with our own skin */
+    static UUID summonHacker(ServerLevel lv, double x, double y, double z, float yaw) {
+        UUID id = UUID.randomUUID();
+        Sym.cmd(lv, String.format(Locale.ROOT,
+            "summon minecraft:mannequin %.3f %.3f %.3f {UUID:%s,Tags:[\"hw_hacker\"],NoGravity:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,"
+                + "Rotation:[%.1ff,0.0f],immovable:1b,hide_description:1b,profile:{texture:\"hackerworld:entity/hacker\",model:\"wide\"}}",
+            x, y, z, uuidNbt(id), yaw));
+        return id;
+    }
+
+    static Entity find(ServerLevel lv, UUID id) {
+        List<? extends Entity> l = lv.getEntities(EntityTypeTest.forClass(Entity.class), e -> e.getUUID().equals(id));
+        return l.isEmpty() ? null : l.get(0);
+    }
+
     /** debug: spawn a standing hacker in front of the player */
     static void dummy(ServerPlayer p) {
-        ServerLevel lv = p.level();
-        Zombie z = EntityType.ZOMBIE.create(lv, EntitySpawnReason.EVENT);
         double a = Math.toRadians(p.getYRot());
-        z.snapTo(p.getX() - Math.sin(a) * 2.5, p.getY(), p.getZ() + Math.cos(a) * 2.5, p.getYRot() + 180f, 0f);
-        z.setNoAi(true);
-        z.setPersistenceRequired();
-        Intro.equip(z);
-        lv.addFreshEntity(z);
+        summonHacker(p.level(), p.getX() - Math.sin(a) * 2.5, p.getY(), p.getZ() + Math.cos(a) * 2.5, p.getYRot() + 180f);
     }
 
     static void tick(MinecraftServer server) {
