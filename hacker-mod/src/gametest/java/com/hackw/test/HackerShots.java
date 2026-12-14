@@ -37,6 +37,18 @@ public class HackerShots implements FabricClientGameTest {
             ctx.takeScreenshot("hacker_side");
             srv.runCommand("tp @p 0 -60 0 0 0");
 
+            // seat height calibration: three sitting hackers
+            srv.runCommand("kill @e[tag=hw_hacker]");
+            srv.runCommand("tp @p -4 -60 0 0 0");
+            srv.runCommand("execute as @p run hackerworld sit -0.5");
+            srv.runCommand("tp @p 0 -60 0 0 0");
+            srv.runCommand("execute as @p run hackerworld sit -0.9");
+            srv.runCommand("tp @p 4 -60 0 0 0");
+            srv.runCommand("execute as @p run hackerworld sit -1.3");
+            srv.runCommand("tp @p 0 -60 -4 0 0");
+            ctx.waitTicks(15);
+            ctx.takeScreenshot("sit_calibration");
+
             // glitches in the sky
             srv.runCommand("tp @p 0 -60 0 0 -25");
             srv.runCommand("execute as @p run hackerworld glitch");

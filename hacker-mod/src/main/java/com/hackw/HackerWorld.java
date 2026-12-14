@@ -90,6 +90,10 @@ public class HackerWorld implements ModInitializer {
             }))
             .then(Commands.literal("finale").executes(c -> { Finale.start(me(c)); return 1; }))
             .then(Commands.literal("void").executes(c -> { State.collapsed = true; VoidWorld.sendTo(me(c)); return 1; }))
+            .then(Commands.literal("sit").then(Commands.argument("dy", com.mojang.brigadier.arguments.FloatArgumentType.floatArg(-3f, 3f)).executes(c -> {
+                sitDummy(me(c), com.mojang.brigadier.arguments.FloatArgumentType.getFloat(c, "dy"));
+                return 1;
+            })))
             .then(Commands.literal("dummy").executes(c -> { dummy(me(c)); return 1; }))
             .then(Commands.literal("reset").executes(c -> {
                 State.reset();
@@ -125,6 +129,21 @@ public class HackerWorld implements ModInitializer {
     static Entity find(ServerLevel lv, UUID id) {
         List<? extends Entity> l = lv.getEntities(EntityTypeTest.forClass(Entity.class), e -> e.getUUID().equals(id));
         return l.isEmpty() ? null : l.get(0);
+    }
+
+    /** debug: a hacker sitting on an invisible armor stand 6 blocks south of the player; dy = stand height above the floor */
+    static void sitDummy(ServerPlayer p, float dy) {
+        ServerLevel lv = p.level();
+        double x = p.getX(), y = p.getY(), z = p.getZ() + 6;
+        lv.setBlock(net.minecraft.core.BlockPos.containing(x, y, z), net.minecraft.world.level.block.Blocks.STONE_SLAB.defaultBlockState(), 2);
+        net.minecraft.world.entity.decoration.ArmorStand st = new net.minecraft.world.entity.decoration.ArmorStand(lv, x, y + dy, z);
+        st.setInvisible(true);
+        st.setNoGravity(true);
+        st.snapTo(x, y + dy, z, -90f, 0f);
+        lv.addFreshEntity(st);
+        UUID id = summonHacker(lv, x, y, z, -90f);
+        Entity h = find(lv, id);
+        if (h != null) h.startRiding(st, true, false);
     }
 
     /** debug: spawn a standing hacker in front of the player */
