@@ -25,19 +25,29 @@ jobs:
       - name: Сборка
         working-directory: hacker-mod
         run: gradle build --no-daemon
-      - name: Зонд API
+      - name: Скриншоты из настоящего клиента
+        working-directory: hacker-mod
         continue-on-error: true
         run: |
-          mkdir -p probe
-          for j in $(find ~/.gradle hacker-mod/.gradle -name '*.jar' 2>/dev/null | grep -i minecraft); do
-            if unzip -l "$j" 2>/dev/null | grep -q 'net/minecraft/server/level/ServerPlayer.class'; then echo "$j" >> probe/jars.txt; fi
-          done
-          cat probe/jars.txt
-          J=$(head -1 probe/jars.txt)
-          for c in net.minecraft.server.level.ServerPlayer net.minecraft.server.players.PlayerList net.minecraft.world.entity.Entity net.minecraft.world.entity.LivingEntity net.minecraft.world.entity.Mob net.minecraft.world.entity.monster.Zombie net.minecraft.world.item.component.DyedItemColor net.minecraft.world.level.block.LightBlock net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket net.minecraft.server.MinecraftServer net.minecraft.commands.CommandSourceStack net.minecraft.world.level.ServerLevelAccessor net.minecraft.server.level.ServerLevel net.minecraft.world.entity.decoration.ArmorStand net.minecraft.world.item.Item\$Properties net.minecraft.server.network.ServerGamePacketListenerImpl net.minecraft.world.level.storage.LevelResource net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents; do
-            echo "=== $c" >> probe/api.txt; javap -p -cp "$J" "$c" >> probe/api.txt 2>&1 || true
-          done
-          unzip -o -q "$J" 'data/minecraft/dimension_type/*' 'data/minecraft/worldgen/biome/the_void.json' -d probe/vanilla || true
-          find / -name 'fabric-api*.jar' -path '*fabric*' 2>/dev/null | head -3 >> probe/jars.txt
-          cd probe && git init -q && git checkout -q -b hwprobe && git config user.email a@b.c && git config user.name ci
-          git add -A && git commit -qm probe && git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" hwprobe
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libglu1-mesa mesa-utils
+          export LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.5 MESA_GLSL_VERSION_OVERRIDE=450
+          V=$(curl -s https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml | grep -o '<version>[^<]*+1.21.11</version>' | sed 's/<[^>]*>//g' | tail -1); echo "latest fabric api: $V"
+          timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" gradle runClientGameTest --no-daemon -Pfabric_version=$V 2>&1 | tee ../clienttest.log | tail -60
+          mkdir -p ../shots; find . -name "*.png" -path "*screenshots*" -exec cp {} ../shots/ \; || true
+          ls ../shots
+      - name: Выложить скриншоты в ветку hwshots
+        continue-on-error: true
+        run: |
+          mkdir -p shots; cp clienttest.log shots/ 2>/dev/null || true
+          cd shots && git init -q && git checkout -q -b hwshots && git config user.email a@b.c && git config user.name ci
+          git add -A && git commit -qm shots && git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" hwshots
+      - name: Файл мода
+        run: cp hacker-mod/build/libs/HackerWorld-0.1.0.jar HackerWorld-1.21.11.jar
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: hackerworld
+          name: Hacker World — мод для Minecraft 1.21.11
+          body: Положи HackerWorld-1.21.11.jar и Fabric API в папку mods. Fabric Loader 0.18+.
+          make_latest: false
+          files: HackerWorld-1.21.11.jar
