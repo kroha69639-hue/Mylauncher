@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "hackerworld",
+  "version": "${version}",
+  "name": "Hacker World",
+  "description": "Хакер ломает твой мир: глюки, пропадающая руда и чанки, обвал на алмазе и пустота.",
+  "authors": ["kroha69639-hue"],
+  "license": "MIT",
+  "icon": "assets/hackerworld/icon.png",
+  "environment": "*",
+  "entrypoints": { "main": ["com.hackw.HackerWorld"] },
+  "depends": { "fabricloader": ">=0.18.0", "minecraft": "~1.21.11", "java": ">=21", "fabric-api": "*" }
+}
