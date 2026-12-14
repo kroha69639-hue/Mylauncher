@@ -29,6 +29,13 @@ public class HackerShots implements FabricClientGameTest {
             srv.runCommand("execute as @p run hackerworld dummy");
             ctx.waitTicks(20);
             ctx.takeScreenshot("hacker_closeup");
+            srv.runCommand("tp @p 0 -60 5 180 0");
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("hacker_back");
+            srv.runCommand("tp @p -3 -60 2.5 -90 0");
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("hacker_side");
+            srv.runCommand("tp @p 0 -60 0 0 0");
 
             // glitches in the sky
             srv.runCommand("tp @p 0 -60 0 0 -25");
