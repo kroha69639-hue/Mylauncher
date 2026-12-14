@@ -1,7 +1,131 @@
 package com.hackw;
 
+import com.mojang.brigadier.context.CommandContext;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.Level;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.*;
 
 public class HackerWorld implements ModInitializer {
-    @Override public void onInitialize() {}
+    public static final String ID = "hackerworld";
+    public static final Logger LOG = LoggerFactory.getLogger(ID);
+    public static Item MASK;
+    public static final ResourceKey<Level> VOID = ResourceKey.create(Registries.DIMENSION, id("void"));
+    static final Map<UUID, Integer> pendingJoin = new HashMap<>();
+
+    public static Identifier id(String path) { return Identifier.fromNamespaceAndPath(ID, path); }
+
+    @Override
+    public void onInitialize() {
+        ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id("hacker_mask"));
+        MASK = Registry.register(BuiltInRegistries.ITEM, key, new Item(new Item.Properties().setId(key)));
+
+        ServerLifecycleEvents.SERVER_STARTED.register(State::load);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            Intro.abortAll();
+            Sym.clearAll(server);
+            State.save();
+        });
+        ServerEntityEvents.ENTITY_LOAD.register((e, level) -> Sym.onLoad(e));
+
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+            pendingJoin.put(handler.getPlayer().getUUID(), server.getTickCount() + 70));
+
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldP, newP, alive) -> {
+            if (State.collapsed) VoidWorld.queue(newP);
+        });
+
+        PlayerBlockBreakEvents.AFTER.register((level, player, pos, state, be) -> {
+            if (level instanceof ServerLevel sl && player instanceof ServerPlayer sp
+                && state.is(BlockTags.DIAMOND_ORES)
+                && sl.dimension() == Level.OVERWORLD
+                && !State.collapsed && !Finale.busy(sp) && !Intro.busy(sp)) {
+                Finale.start(sp);
+            }
+        });
+
+        ServerTickEvents.END_SERVER_TICK.register(HackerWorld::tick);
+
+        CommandRegistrationCallback.EVENT.register((d, access, env) -> d.register(Commands.literal("hackerworld")
+            .then(Commands.literal("intro").executes(c -> { Intro.start(me(c)); return 1; }))
+            .then(Commands.literal("glitch").executes(c -> { Glitch.burst(me(c), 1f, true); return 1; }))
+            .then(Commands.literal("ore").executes(c -> {
+                ServerPlayer p = me(c);
+                return Glitch.vanishOre(p.level(), p.blockPosition(), 18, 3000) ? 1 : 0;
+            }))
+            .then(Commands.literal("finale").executes(c -> { Finale.start(me(c)); return 1; }))
+            .then(Commands.literal("void").executes(c -> { State.collapsed = true; VoidWorld.sendTo(me(c)); return 1; }))
+            .then(Commands.literal("dummy").executes(c -> { dummy(me(c)); return 1; }))
+            .then(Commands.literal("reset").executes(c -> {
+                State.reset();
+                ServerPlayer p = me(c);
+                if (VoidWorld.in(p)) {
+                    ServerLevel ow = p.level().getServer().overworld();
+                    p.teleportTo(ow, 0.5, ow.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, 0, 0) + 1.0, 0.5, Set.of(), 0f, 0f, true);
+                }
+                p.sendSystemMessage(Component.literal("Hacker World: состояние сброшено (разрушенные блоки не вернутся)."));
+                return 1;
+            }))));
+    }
+
+    static ServerPlayer me(CommandContext<CommandSourceStack> c) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        return c.getSource().getPlayerOrException();
+    }
+
+    /** debug: spawn a standing hacker in front of the player */
+    static void dummy(ServerPlayer p) {
+        ServerLevel lv = p.level();
+        Zombie z = EntityType.ZOMBIE.create(lv, EntitySpawnReason.EVENT);
+        double a = Math.toRadians(p.getYRot());
+        z.snapTo(p.getX() - Math.sin(a) * 2.5, p.getY(), p.getZ() + Math.cos(a) * 2.5, p.getYRot() + 180f, 0f);
+        z.setNoAi(true);
+        z.setPersistenceRequired();
+        Intro.equip(z);
+        lv.addFreshEntity(z);
+    }
+
+    static void tick(MinecraftServer server) {
+        int now = server.getTickCount();
+        if (!pendingJoin.isEmpty()) {
+            for (Iterator<Map.Entry<UUID, Integer>> it = pendingJoin.entrySet().iterator(); it.hasNext(); ) {
+                Map.Entry<UUID, Integer> e = it.next();
+                if (now < e.getValue()) continue;
+                it.remove();
+                ServerPlayer p = server.getPlayerList().getPlayer(e.getKey());
+                if (p == null) continue;
+                if (State.collapsed) { if (!VoidWorld.in(p)) VoidWorld.queue(p); }
+                else if (!State.introDone.contains(p.getUUID())) Intro.start(p);
+            }
+        }
+        Intro.tickAll(server);
+        Finale.tickAll(server);
+        Glitch.tick(server);
+        VoidWorld.tick(server);
+        Sym.tick(server);
+    }
 }
