@@ -104,11 +104,11 @@ final class House {
     }
 
     static void openHatch(ServerLevel lv) {
-        fill(lv, 4, 7, 3, 6, 7, Blocks.AIR.defaultBlockState());
+        fill(lv, 4, 7, 3, 6, 7, 5, Blocks.AIR.defaultBlockState());
     }
 
     static void closeHatch(ServerLevel lv) {
-        fill(lv, 4, 7, 3, 6, 7, Blocks.DEEPSLATE_TILES.defaultBlockState());
+        fill(lv, 4, 7, 3, 6, 7, 5, Blocks.DEEPSLATE_TILES.defaultBlockState());
     }
 
     static void setDoor(ServerLevel lv, boolean closed) {
