@@ -18,6 +18,8 @@ final class State {
     static void load(MinecraftServer s) {
         collapsed = false;
         story = 0;
+        House.built = false;
+        House.laoaBuilt = false;
         introDone.clear();
         progress.clear();
         file = s.getWorldPath(LevelResource.ROOT).resolve("hackerworld.txt");
