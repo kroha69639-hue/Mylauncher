@@ -105,6 +105,7 @@ final class Story {
 
     void tick() {
         tickN++;
+        if (stage == 7 && tickN % 100 == 0) HackerWorld.LOG.info("HACKW story7 t=" + tickN + " laoa=" + (laoa == null ? "null" : laoa.x() + "," + laoa.y() + "," + laoa.z()) + " q=" + q.size() + " player=" + p.getX() + "," + p.getY() + "," + p.getZ());
         if (p.isRemoved() || server.getPlayerList().getPlayer(p.getUUID()) == null) { dispose(true); active.remove(p.getUUID()); return; }
         if (tickN % 20 == 0) {
             p.getFoodData().setFoodLevel(20);

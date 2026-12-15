@@ -58,7 +58,9 @@ public class HackerShots implements FabricClientGameTest {
             shots(ctx, "s4b", new int[]{70, 60, 60});
             shots(ctx, "s5", new int[]{80, 100, 200, 260, 120});
             shots(ctx, "s6", new int[]{80, 120, 100, 60});
-            shots(ctx, "s7", new int[]{300, 500, 500, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 300, 300});
+            shots(ctx, "s7", new int[]{300, 500, 500, 500, 500});
+            srv.runCommand("execute in hackerworld:void run tp @p 2010.5 101 2004 -60 10");
+            shots(ctx, "s7w", new int[]{100, 400, 400, 400});
             System.out.println("HACKW-TEST DONE");
         }
     }
