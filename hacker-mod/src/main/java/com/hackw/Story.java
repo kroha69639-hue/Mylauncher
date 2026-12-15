@@ -152,8 +152,8 @@ final class Story {
         q.add(new Step() { int i = 0; public boolean tick() { body.accept(i++); return i >= n; } });
     }
 
-    void walk(Npc n, double x, double y, double z, double speed) {
-        q.add(() -> n.step(x, y, z, speed));
+    void walk(java.util.function.Supplier<Npc> n, double x, double y, double z, double speed) {
+        q.add(() -> n.get().step(x, y, z, speed));
     }
 
     /** replaces the rest of the queue by the steps built in body, then keeps the old ones after them */
@@ -254,11 +254,11 @@ final class Story {
         pause(110);
         then(() -> hacker = Npc.spawn(lv, HACKER_SKIN, null, hx(5.5), FLOOR, hz(12.5), 180f));
         pause(5);
-        walk(hacker, hx(5.5), FLOOR, hz(7.4), 0.1);
+        walk(() -> hacker, hx(5.5), FLOOR, hz(7.4), 0.1);
         line("Хакер", "Мир удалён.", 60);
         line("Хакер", "Ты будешь тут.", 70);
         then(() -> hacker.faceTo(hx(5.5), hz(13)));
-        walk(hacker, hx(5.5), FLOOR, hz(12.8), 0.1);
+        walk(() -> hacker, hx(5.5), FLOOR, hz(12.8), 0.1);
         then(() -> { hacker.remove(); hacker = null; });
         pause(50);
         then(() -> {
@@ -287,21 +287,21 @@ final class Story {
         line("Сосед", "Смотри: тебе нужно найти предмет, которым можно ударить хакера.", 90);
         line("Сосед", "Тогда он упадёт, и мы заберём флешку от его компьютера. Она у него в кармане.", 100);
         line("Сосед", "Я тут много чего знаю. Ладно, давай ищи.", 70);
-        walk(neighbor, hx(5.5), FLOOR, hz(4.9), 0.08);
+        walk(() -> neighbor, hx(5.5), FLOOR, hz(4.9), 0.08);
         then(() -> { neighbor.pose(Pose.SWIMMING); neighbor.setPos(hx(5.5), FLOOR + 0.55, hz(4.9)); neighbor.face(0f); });
         pause(100);
         then(() -> hacker = Npc.spawn(lv, HACKER_SKIN, null, hx(5.5), FLOOR, hz(12.5), 180f));
-        walk(hacker, hx(5.5), FLOOR, hz(7.4), 0.1);
+        walk(() -> hacker, hx(5.5), FLOOR, hz(7.4), 0.1);
         then(() -> { House.setDoor(lv, false); Util.sound(lv, hx(5.5), FLOOR, hz(6.5), SoundEvents.IRON_DOOR_OPEN, 1.5f, 0.7f); });
         line("Хакер", "Проходите в столовую.", 50);
         then(() -> { neighbor.pose(Pose.STANDING); neighbor.setPos(hx(5.5), FLOOR, hz(4.9)); });
-        walk(hacker, hx(3.5), FLOOR, hz(8.0), 0.1);
-        walk(neighbor, hx(5.5), FLOOR, hz(8.0), 0.12);
-        walk(neighbor, hx(5.5), FLOOR, hz(12.0), 0.12);
+        walk(() -> hacker, hx(3.5), FLOOR, hz(8.0), 0.1);
+        walk(() -> neighbor, hx(5.5), FLOOR, hz(8.0), 0.12);
+        walk(() -> neighbor, hx(5.5), FLOOR, hz(12.0), 0.12);
         then(() -> { hacker.remove(); hacker = null; });
-        walk(neighbor, hx(26.5), FLOOR, hz(12.0), 0.12);
-        walk(neighbor, hx(26.5), FLOOR, hz(7.5), 0.12);
-        walk(neighbor, hx(27.5), FLOOR, hz(7.0), 0.12);
+        walk(() -> neighbor, hx(26.5), FLOOR, hz(12.0), 0.12);
+        walk(() -> neighbor, hx(26.5), FLOOR, hz(7.5), 0.12);
+        walk(() -> neighbor, hx(27.5), FLOOR, hz(7.0), 0.12);
         then(() -> neighbor.faceTo(hx(24), hz(7)));
         line("Сосед", "Вот мы и пришли. Давай ищи.", 20);
         then(this::scene2);
@@ -342,9 +342,9 @@ final class Story {
             if (!has(Items.BREEZE_ROD)) p.getInventory().add(rodItem());
             setMarker(hx(5.5), FLOOR + 2.4, hz(4.5), "клетка");
         });
-        walk(neighbor, hx(5.5), FLOOR, hz(12.0), 0.13);
-        walk(neighbor, hx(5.5), FLOOR, hz(8.5), 0.13);
-        walk(neighbor, hx(4.8), FLOOR, hz(4.5), 0.13);
+        walk(() -> neighbor, hx(5.5), FLOOR, hz(12.0), 0.13);
+        walk(() -> neighbor, hx(5.5), FLOOR, hz(8.5), 0.13);
+        walk(() -> neighbor, hx(4.8), FLOOR, hz(4.5), 0.13);
         then(() -> neighbor.faceTo(hx(5.5), hz(8)));
         ambush();
     }
@@ -356,7 +356,7 @@ final class Story {
             hit = false;
             hacker = Npc.spawn(lv, HACKER_SKIN, null, hx(5.5), FLOOR, hz(12.5), 180f);
         });
-        walk(hacker, hx(5.5), FLOOR, hz(7.3), 0.12);
+        walk(() -> hacker, hx(5.5), FLOOR, hz(7.3), 0.12);
         then(() -> {
             Util.say(p, "Хакер", "Хватит гулять. Сидите тихо.");
             Util.actionbar2(p, "Ударь хакера палкой! Быстро!");
@@ -377,7 +377,7 @@ final class Story {
                     then(() -> { House.setDoor(lv, true); Util.sound(lv, hx(5.5), FLOOR, hz(6.5), SoundEvents.IRON_DOOR_CLOSE, 1.5f, 0.7f); });
                     line("Хакер", "Вот и умница.", 50);
                     then(() -> hacker.faceTo(hx(5.5), hz(13)));
-                    walk(hacker, hx(5.5), FLOOR, hz(12.8), 0.12);
+                    walk(() -> hacker, hx(5.5), FLOOR, hz(12.8), 0.12);
                     then(() -> { hacker.remove(); hacker = null; });
                     line("Сосед", "Не успели... Подождём, он откроет снова. В следующий раз бей сразу!", 120);
                     then(() -> { House.setDoor(lv, false); });
@@ -409,7 +409,7 @@ final class Story {
             if (hacker != null) hacker.remove();
             hacker = Npc.spawn(lv, HACKER_SKIN, null, hx(32 + 5.5), FLOOR, hz(12.0), 180f);
         });
-        walk(hacker, hx(32 + 5.5), FLOOR, hz(7.0), 0.16);
+        walk(() -> hacker, hx(32 + 5.5), FLOOR, hz(7.0), 0.16);
         then(() -> hacker.faceTo(p.getX(), p.getZ()));
         line("Хакер", "Хороший план!", 45);
         line("Хакер", "Спасибо, что помог. Дальше я сам.", 40);
@@ -526,7 +526,7 @@ final class Story {
         then(() -> hacker.faceTo(p.getX(), p.getZ()));
         line("Хакер", "Понравилась?", 80);
         then(() -> { neighbor.faceTo(p.getX(), p.getZ()); });
-        walk(neighbor, hx(32 + 6.6), FLOOR, hz(6.6), 0.12);
+        walk(() -> neighbor, hx(32 + 6.6), FLOOR, hz(6.6), 0.12);
         then(() -> {
             Util.say(p, "Сосед", "Держись за меня! Быстрее!");
             lv.sendParticles(ParticleTypes.HAPPY_VILLAGER, p.getX(), p.getY() + 1.2, p.getZ(), 10, 0.3, 0.3, 0.3, 0.1);
@@ -573,7 +573,7 @@ final class Story {
         line("Сосед", "Просто ждём и идём за ним.", 40);
         then(() -> neighbor.setPos(House.LX - 2.5, House.LY + 1.0, House.LZ + 3.0));
         // laoa chops the first tree
-        walk(laoa, House.LX - 5.5, House.LY + 1.0, House.LZ - 2.8, 0.09);
+        walk(() -> laoa, House.LX - 5.5, House.LY + 1.0, House.LZ - 2.8, 0.09);
         then(() -> laoa.face(Util.yawTo(-0.5, -1.2)));
         until(() -> near(laoa, 16));
         loop(80, i -> { if (i % 10 == 0) { laoa.swing(); Util.sound(lv, House.LX - 6, House.LY + 2, House.LZ - 4, SoundEvents.WOOD_HIT, 1f, 1f); } });
@@ -583,13 +583,13 @@ final class Story {
         });
         pause(30);
         // walk to the mine
-        walk(laoa, House.LX + 3.5, House.LY + 1.0, House.LZ + 0.5, 0.09);
+        walk(() -> laoa, House.LX + 3.5, House.LY + 1.0, House.LZ + 0.5, 0.09);
         until(() -> near(laoa, 9));
-        walk(laoa, House.LX + 7.5, House.LY + 1.0, House.LZ + 0.5, 0.09);
+        walk(() -> laoa, House.LX + 7.5, House.LY + 1.0, House.LZ + 0.5, 0.09);
         for (int i = 0; i <= 5; i++) {
             final int k = i;
             until(() -> near(laoa, 10));
-            walk(laoa, House.LX + 8.5 + k, House.LY - k, House.LZ + 0.5, 0.07);
+            walk(() -> laoa, House.LX + 8.5 + k, House.LY - k, House.LZ + 0.5, 0.07);
         }
         then(() -> laoa.face(-90f));
         until(() -> near(laoa, 6));
@@ -605,7 +605,7 @@ final class Story {
             Util.sound(lv, House.LX + 13, House.LY - 4, House.LZ, SoundEvents.ENDER_DRAGON_GROWL, 1f, 0.6f);
         });
         pause(55);
-        walk(neighbor, House.LX + 12.5, House.LY - 4, House.LZ + 0.5, 0.12);
+        walk(() -> neighbor, House.LX + 12.5, House.LY - 4, House.LZ + 0.5, 0.12);
         then(() -> neighbor.face(-90f));
         line("Сосед", "Молодец.", 50);
         then(() -> Util.say(p, "laoa292", "Вы кто?"));
