@@ -43,4 +43,8 @@ final class Util {
         float d = ((b - a + 540f) % 360f) - 180f;
         return a + d * t;
     }
+
+    static void actionbar2(ServerPlayer p, String text) {
+        p.displayClientMessage(Component.literal(text).withStyle(ChatFormatting.GREEN), true);
+    }
 }

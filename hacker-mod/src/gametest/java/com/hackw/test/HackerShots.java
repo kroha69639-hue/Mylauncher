@@ -22,59 +22,51 @@ public class HackerShots implements FabricClientGameTest {
             ctx.waitTicks(40);
             ctx.takeScreenshot("intro5_end");
             ctx.waitTicks(80);
-            ctx.takeScreenshot("after_intro");
 
-            // close-up of the hacker model
-            srv.runCommand("tp @p 0 -60 0 0 0");
-            srv.runCommand("execute as @p run hackerworld dummy");
-            ctx.waitTicks(20);
-            ctx.takeScreenshot("hacker_closeup");
-            srv.runCommand("tp @p 0 -60 5 180 0");
-            ctx.waitTicks(10);
-            ctx.takeScreenshot("hacker_back");
-            srv.runCommand("tp @p -3 -60 2.5 -90 0");
-            ctx.waitTicks(10);
-            ctx.takeScreenshot("hacker_side");
-            srv.runCommand("tp @p 0 -60 0 0 0");
-
-            // seat height calibration: three sitting hackers
-            srv.runCommand("kill @e[tag=hw_hacker]");
-            srv.runCommand("tp @p -4 -60 0 0 0");
-            srv.runCommand("execute as @p run hackerworld sit -0.5");
-            srv.runCommand("tp @p 0 -60 0 0 0");
-            srv.runCommand("execute as @p run hackerworld sit -0.9");
-            srv.runCommand("tp @p 4 -60 0 0 0");
-            srv.runCommand("execute as @p run hackerworld sit -1.3");
-            srv.runCommand("tp @p 0 -60 -4 0 0");
-            ctx.waitTicks(15);
-            ctx.takeScreenshot("sit_calibration");
-
-            // glitches in the sky
-            srv.runCommand("tp @p 0 -60 0 0 -25");
-            srv.runCommand("execute as @p run hackerworld glitch");
-            srv.runCommand("execute as @p run hackerworld glitch");
-            ctx.waitTicks(12);
-            ctx.takeScreenshot("glitch_sky");
-
-            // finale
+            // ---- finale and the collapse (short)
             srv.runCommand("execute as @p run hackerworld finale");
-            ctx.waitTicks(50);
-            ctx.takeScreenshot("finale_a");
-            ctx.waitTicks(70);
+            ctx.waitTicks(120);
             ctx.takeScreenshot("finale_b");
-            ctx.waitTicks(50);
-            ctx.takeScreenshot("finale_c");
-            ctx.waitTicks(40);
-            ctx.takeScreenshot("death");
-            try {
-                ctx.clickScreenButton("deathScreen.respawn");
-            } catch (Throwable t) {
-                System.out.println("HACKW-TEST respawn click failed: " + t);
-                srv.runCommand("execute as @p run hackerworld void");
-            }
+
+            // ---- story, scene by scene
+            srv.runCommand("execute as @p run hackerworld story begin 1");
+            shots(ctx, "s1", new int[]{140, 90, 120, 100, 110, 80, 90, 180, 120, 150, 110, 140, 150});
+            srv.runCommand("execute as @p run hackerworld story begin 2");
+            ctx.waitTicks(60);
+            ctx.takeScreenshot("s2_rod_marker");
+            srv.runCommand("execute as @p run hackerworld story do rodbreak");
+            ctx.waitTicks(60);
+            ctx.takeScreenshot("s2_rod_dropped");
+            srv.runCommand("execute as @p run hackerworld story begin 3");
             ctx.waitTicks(80);
-            ctx.takeScreenshot("void");
+            ctx.takeScreenshot("s3_to_cage");
+            srv.runCommand("execute in hackerworld:void run tp @p 505.5 101 504.5 0 0");
+            ctx.waitTicks(100);
+            ctx.takeScreenshot("s3_hacker_comes");
+            srv.runCommand("execute as @p run hackerworld story do hit");
+            ctx.waitTicks(40);
+            ctx.takeScreenshot("s3_hacker_down");
+            srv.runCommand("execute as @p run hackerworld story begin 4");
+            ctx.waitTicks(60);
+            ctx.takeScreenshot("s4_room");
+            srv.runCommand("execute as @p run hackerworld story do pc");
+            ctx.waitTicks(10);
+            srv.runCommand("execute as @p run hackerworld story do bin");
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("s4_bin");
+            srv.runCommand("execute as @p run hackerworld story do world");
+            shots(ctx, "s4b", new int[]{70, 60, 60});
+            shots(ctx, "s5", new int[]{80, 100, 200, 260, 120});
+            shots(ctx, "s6", new int[]{80, 120, 100, 60});
+            shots(ctx, "s7", new int[]{140, 300, 250, 250, 250, 200, 200, 150, 150});
             System.out.println("HACKW-TEST DONE");
+        }
+    }
+
+    static void shots(ClientGameTestContext ctx, String name, int[] waits) {
+        for (int i = 0; i < waits.length; i++) {
+            ctx.waitTicks(waits[i]);
+            ctx.takeScreenshot(name + "_" + i);
         }
     }
 }

@@ -12,6 +12,9 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.Registry;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.equipment.EquipmentAsset;
@@ -58,10 +61,36 @@ public class HackerWorld implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(State::load);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             Intro.abortAll();
+            Story.abortAll();
+            Npc.clearAll(server);
             Sym.clearAll(server);
             State.save();
         });
-        ServerEntityEvents.ENTITY_LOAD.register((e, level) -> Sym.onLoad(e));
+        ServerEntityEvents.ENTITY_LOAD.register((e, level) -> { Sym.onLoad(e); Npc.onLoad(e); });
+
+        // the story rooms are untouchable (except the iron rod at the right moment)
+        PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, be) ->
+            !House.inZone(level, pos) || Story.mayBreak(player, pos));
+        PlayerBlockBreakEvents.AFTER.register((level, player, pos, state, be) -> {
+            if (House.inZone(level, pos)) Story.onBroken(player, pos);
+        });
+        net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT.register((player, level, hand, pos, dir) ->
+            House.inZone(level, pos) && !Story.mayBreak(player, pos) ? InteractionResult.FAIL : InteractionResult.PASS);
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            BlockPos pos = hit.getBlockPos();
+            if (!House.inZone(level, pos) && !House.inZone(level, pos.relative(hit.getDirection()))) return InteractionResult.PASS;
+            if (level.isClientSide()) return InteractionResult.PASS;
+            if (Story.isPc(pos)) return hand == InteractionHand.MAIN_HAND ? Story.onUse(player, pos) : InteractionResult.SUCCESS;
+            net.minecraft.world.item.ItemStack st = player.getItemInHand(hand);
+            if (st.getItem() instanceof net.minecraft.world.item.BlockItem || st.getItem() instanceof net.minecraft.world.item.BucketItem
+                || st.getItem() instanceof net.minecraft.world.item.FlintAndSteelItem) return InteractionResult.FAIL;
+            return InteractionResult.PASS;
+        });
+        net.fabricmc.fabric.api.event.player.AttackEntityCallback.EVENT.register((player, level, hand, target, hit) -> {
+            if (!target.getTags().contains("hw_npc")) return InteractionResult.PASS;
+            if (!level.isClientSide()) Story.onAttack(player, target);
+            return InteractionResult.FAIL;
+        });
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
             pendingJoin.put(handler.getPlayer().getUUID(), server.getTickCount() + 70));
@@ -94,6 +123,30 @@ public class HackerWorld implements ModInitializer {
                 sitDummy(me(c), com.mojang.brigadier.arguments.FloatArgumentType.getFloat(c, "dy"));
                 return 1;
             })))
+            .then(Commands.literal("story")
+                .then(Commands.literal("begin").then(Commands.argument("n", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 7)).executes(c -> {
+                    State.collapsed = true;
+                    Story.begin(me(c), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "n"));
+                    return 1;
+                })))
+                .then(Commands.literal("do").then(Commands.argument("a", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> {
+                    Story s = Story.of(me(c));
+                    if (s == null) return 0;
+                    switch (com.mojang.brigadier.arguments.StringArgumentType.getString(c, "a")) {
+                        case "rodbreak" -> s.rodBroken = true;
+                        case "hit" -> s.hit = true;
+                        case "pc" -> s.openPc();
+                        case "bin" -> s.pcBin();
+                        case "world" -> s.pcWorld();
+                        default -> { return 0; }
+                    }
+                    return 1;
+                })))
+                .then(Commands.literal("pc")
+                    .then(Commands.literal("bin").executes(c -> { Story s = Story.of(me(c)); if (s != null) s.pcBin(); return 1; }))
+                    .then(Commands.literal("world").then(Commands.argument("i", com.mojang.brigadier.arguments.IntegerArgumentType.integer()).executes(c -> {
+                        Story s = Story.of(me(c)); if (s != null) s.pcWorld(); return 1;
+                    })))))
             .then(Commands.literal("dummy").executes(c -> { dummy(me(c)); return 1; }))
             .then(Commands.literal("reset").executes(c -> {
                 State.reset();
@@ -118,12 +171,7 @@ public class HackerWorld implements ModInitializer {
 
     /** summons the hacker: a mannequin (player model) with our own skin */
     static UUID summonHacker(ServerLevel lv, double x, double y, double z, float yaw) {
-        UUID id = UUID.randomUUID();
-        Sym.cmd(lv, String.format(Locale.ROOT,
-            "summon minecraft:mannequin %.3f %.3f %.3f {UUID:%s,Tags:[\"hw_hacker\"],NoGravity:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,"
-                + "Rotation:[%.1ff,0.0f],immovable:1b,hide_description:1b,profile:{texture:\"hackerworld:entity/hacker\",model:\"wide\"}}",
-            x, y, z, uuidNbt(id), yaw));
-        return id;
+        return Npc.spawn(lv, "hackerworld:entity/hacker", null, x, y, z, yaw).id;
     }
 
     static Entity find(ServerLevel lv, UUID id) {
@@ -161,7 +209,10 @@ public class HackerWorld implements ModInitializer {
                 it.remove();
                 ServerPlayer p = server.getPlayerList().getPlayer(e.getKey());
                 if (p == null) continue;
-                if (State.collapsed) { if (!VoidWorld.in(p)) VoidWorld.queue(p); }
+                if (State.collapsed) {
+                    if (!VoidWorld.in(p)) VoidWorld.queue(p);
+                    else if (!Story.busy(p) && State.story < Story.END) Story.scheduleBegin(p, now + 20);
+                }
                 else if (!State.introDone.contains(p.getUUID())) Intro.start(p);
             }
         }
@@ -170,5 +221,6 @@ public class HackerWorld implements ModInitializer {
         Glitch.tick(server);
         VoidWorld.tick(server);
         Sym.tick(server);
+        Story.tickAll(server);
     }
 }

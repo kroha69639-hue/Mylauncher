@@ -10,12 +10,14 @@ import java.util.*;
 /** Persistent mod state, stored as a text file in the world folder. */
 final class State {
     static boolean collapsed = false;
+    static int story = 0;
     static final Set<UUID> introDone = new HashSet<>();
     static final Map<UUID, Integer> progress = new HashMap<>();
     private static Path file;
 
     static void load(MinecraftServer s) {
         collapsed = false;
+        story = 0;
         introDone.clear();
         progress.clear();
         file = s.getWorldPath(LevelResource.ROOT).resolve("hackerworld.txt");
@@ -24,6 +26,7 @@ final class State {
                 for (String line : Files.readAllLines(file)) {
                     line = line.trim();
                     if (line.equals("collapsed=true")) collapsed = true;
+                    else if (line.startsWith("story=")) story = Integer.parseInt(line.substring(6));
                     else if (line.startsWith("intro=")) introDone.add(UUID.fromString(line.substring(6)));
                     else if (line.startsWith("p=")) {
                         String[] a = line.substring(2).split(":");
@@ -41,6 +44,7 @@ final class State {
         try {
             List<String> out = new ArrayList<>();
             if (collapsed) out.add("collapsed=true");
+            if (story > 0) out.add("story=" + story);
             for (UUID u : introDone) out.add("intro=" + u);
             for (Map.Entry<UUID, Integer> e : progress.entrySet()) out.add("p=" + e.getKey() + ":" + e.getValue());
             Files.write(file, out);
@@ -51,6 +55,7 @@ final class State {
 
     static void reset() {
         collapsed = false;
+        story = 0;
         introDone.clear();
         progress.clear();
         save();

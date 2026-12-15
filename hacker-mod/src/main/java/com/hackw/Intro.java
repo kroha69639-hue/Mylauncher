@@ -36,6 +36,7 @@ final class Intro {
     final ServerLevel level;
     final int ox, oy, oz;
     int t = 0;
+    Room room;
     Entity hacker;
     UUID hackerId;
     ArmorStand seat, cam;
@@ -90,35 +91,8 @@ final class Intro {
     }
 
     void setup() {
-        BlockState wall = Blocks.DEEPSLATE_TILES.defaultBlockState();
-        BlockState air = Blocks.AIR.defaultBlockState();
-        // room shell and corridor
-        fill(0, 0, 0, 10, 5, 8, wall);
-        fill(4, 0, 8, 7, 4, 13, wall);
-        fill(1, 1, 1, 9, 4, 7, air);
-        fill(5, 1, 8, 6, 3, 12, air);
-        fill(1, 0, 1, 9, 0, 7, Blocks.BLACK_CONCRETE.defaultBlockState());
-        fill(5, 0, 8, 6, 0, 12, Blocks.BLACK_CONCRETE.defaultBlockState());
-        // desk with monitor and keyboard
-        fill(3, 1, 1, 7, 1, 3, Blocks.DARK_OAK_PLANKS.defaultBlockState());
-        fill(4, 2, 1, 6, 3, 1, Blocks.BLACK_CONCRETE.defaultBlockState());
-        level.setBlock(bp(5, 2, 3), Blocks.POLISHED_BLACKSTONE_PRESSURE_PLATE.defaultBlockState(), 2);
-        level.setBlock(bp(3, 2, 2), Blocks.LIGHT_GRAY_CARPET.defaultBlockState(), 2);
-        level.setBlock(bp(7, 2, 2), Blocks.GREEN_CARPET.defaultBlockState(), 2);
-        // chair
-        level.setBlock(bp(5, 1, 4), Blocks.POLISHED_BLACKSTONE_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.SOUTH), 2);
-        // server racks on the east wall (decor)
-        fill(9, 1, 1, 9, 3, 2, Blocks.BLACK_CONCRETE.defaultBlockState());
-        fill(9, 2, 4, 9, 3, 6, Blocks.BLACK_CONCRETE.defaultBlockState());
-        level.setBlock(bp(9, 2, 1), Blocks.LIME_STAINED_GLASS.defaultBlockState(), 2);
-        level.setBlock(bp(9, 3, 2), Blocks.LIME_STAINED_GLASS.defaultBlockState(), 2);
-        level.setBlock(bp(9, 2, 5), Blocks.LIME_STAINED_GLASS.defaultBlockState(), 2);
-        // dim light
-        light(5, 4, 5, 9);
-        light(5, 3, 4, 10);
-        light(5, 3, 10, 7);
-        light(7, 3, 6, 9);
-        light(2, 3, 5, 7);
+        room = new Room(level, ox, oy, oz);
+        room.build();
 
         // monitor screen
         screenId = Sym.screen(level, wx(5.5), wy(3.0), wz(2.02), 0f, screenText(), 0.55f);
@@ -128,7 +102,7 @@ final class Intro {
         hacker = HackerWorld.find(level, hackerId);
 
         // seat (invisible armor stand he will ride) and camera
-        seat = new ArmorStand(level, wx(5.5), wy(0.80), wz(4.5));
+        seat = new ArmorStand(level, wx(5.5), wy(0.50), wz(4.5));
         seat.setInvisible(true);
         seat.setNoGravity(true);
         seat.setSilent(true);
@@ -252,9 +226,7 @@ final class Intro {
         if (hacker != null) hacker.discard();
         if (seat != null) seat.discard();
         if (cam != null) cam.discard();
-        BlockState air = Blocks.AIR.defaultBlockState();
-        fill(0, 0, 0, 10, 5, 8, air);
-        fill(4, 0, 8, 7, 4, 13, air);
+        room.clear();
         Glitch.started(p);
     }
 

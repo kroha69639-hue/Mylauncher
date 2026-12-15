@@ -32,7 +32,10 @@ final class VoidWorld {
         if (!pending.isEmpty()) {
             for (UUID id : new ArrayList<>(pending)) {
                 ServerPlayer p = server.getPlayerList().getPlayer(id);
-                if (p != null && !in(p) && p.isAlive()) sendTo(p);
+                if (p != null && !in(p) && p.isAlive()) {
+                    sendTo(p);
+                    if (State.story < Story.END) Story.scheduleBegin(p, server.getTickCount() + 140);
+                }
                 pending.remove(id);
             }
         }
