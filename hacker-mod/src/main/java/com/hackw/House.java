@@ -162,9 +162,9 @@ final class House {
         lv.setBlock(new BlockPos(LX + 14, LY - 5, LZ), Blocks.DIAMOND_ORE.defaultBlockState(), 2);
         lv.setBlock(new BlockPos(LX + 14, LY - 4, LZ), Blocks.STONE.defaultBlockState(), 2);
         lv.setBlock(new BlockPos(LX + 8, LY + 3, LZ), Blocks.TORCH.defaultBlockState(), 2);
-        for (int x = -18; x <= 18; x += 6)
-            for (int z = -18; z <= 18; z += 6)
-                lv.setBlock(new BlockPos(LX + x, LY + 10, LZ + z), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 15), 2);
+        for (int x = -18; x <= 18; x += 5)
+            for (int z = -18; z <= 18; z += 5)
+                lv.setBlock(new BlockPos(LX + x, LY + 4, LZ + z), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 15), 2);
         for (int i = 0; i <= 5; i++)
             lv.setBlock(new BlockPos(LX + 9 + i, LY - i + 2, LZ), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 12), 2);
     }

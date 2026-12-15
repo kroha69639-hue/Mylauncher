@@ -113,6 +113,7 @@ final class Story {
             if (p.onGround() && p.getY() > lv.getMinY() + 10) { sx = p.getX(); sy = p.getY(); sz = p.getZ(); }
             if (stage == 2 && !rodBroken) p.addEffect(new MobEffectInstance(MobEffects.MINING_FATIGUE, 60, 0, false, false, false));
             else if (p.hasEffect(MobEffects.MINING_FATIGUE)) p.removeEffect(MobEffects.MINING_FATIGUE);
+            if (stage == 7 && laoa != null && !near(laoa, 9) && tickN % 60 == 0) Util.actionbar2(p, "Иди за laoa292!");
             if (marker != null) {
                 lv.sendParticles(ParticleTypes.END_ROD, mx, my - 0.8, mz, 6, 0.3, 0.6, 0.3, 0.02);
                 double d = Math.sqrt(sq(p.getX() - mx) + sq(p.getZ() - mz));
@@ -593,7 +594,7 @@ final class Story {
             walk(() -> laoa, House.LX + 8.5 + k, House.LY - k, House.LZ + 0.5, 0.07);
         }
         then(() -> laoa.face(-90f));
-        until(() -> near(laoa, 6));
+        until(() -> near(laoa, 9));
         loop(110, i -> { if (i % 11 == 0) { laoa.swing(); Util.sound(lv, House.LX + 14, House.LY - 4, House.LZ, SoundEvents.STONE_HIT, 1f, 1f); } });
         then(() -> {
             lv.destroyBlock(new BlockPos(House.LX + 14, House.LY - 5, House.LZ), false);
