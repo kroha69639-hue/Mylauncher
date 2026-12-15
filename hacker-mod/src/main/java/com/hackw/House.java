@@ -100,6 +100,8 @@ final class House {
         light(lv, 16, 5, 5, 9);
         light(lv, 27, 5, 5, 9);
         for (int x = 4; x <= 36; x += 8) light(lv, x, 3, 12, 7);
+        int[][] ls = {{2,5,2},{8,5,2},{2,5,8},{8,5,8},{14,5,3},{18,5,7},{25,5,3},{29,5,8},{34,5,2},{40,5,2},{34,5,8},{40,5,8},{5,5,11}};
+        for (int[] l : ls) light(lv, l[0], l[1], l[2], 12);
         screenId = Sym.screen(lv, wx(32 + 5.5), wy(3.0), wz(2.02), 0f, "\n\n   > _", 0.55f);
     }
 
@@ -160,5 +162,10 @@ final class House {
         lv.setBlock(new BlockPos(LX + 14, LY - 5, LZ), Blocks.DIAMOND_ORE.defaultBlockState(), 2);
         lv.setBlock(new BlockPos(LX + 14, LY - 4, LZ), Blocks.STONE.defaultBlockState(), 2);
         lv.setBlock(new BlockPos(LX + 8, LY + 3, LZ), Blocks.TORCH.defaultBlockState(), 2);
+        for (int x = -18; x <= 18; x += 6)
+            for (int z = -18; z <= 18; z += 6)
+                lv.setBlock(new BlockPos(LX + x, LY + 10, LZ + z), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 15), 2);
+        for (int i = 0; i <= 5; i++)
+            lv.setBlock(new BlockPos(LX + 9 + i, LY - i + 2, LZ), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 12), 2);
     }
 }
