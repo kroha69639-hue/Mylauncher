@@ -1,7 +1,13 @@
 package com.hillracer.app;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
+import android.graphics.Matrix;
 import android.graphics.Canvas;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -84,8 +90,45 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     Row toggle(String l, Get g, Set s) { Row r = new Row(l, TOGGLE); r.get = g; r.set = s; rows.add(r); return r; }
     Row button(String l, Act a) { Row r = new Row(l, BUTTON); r.act = a; rows.add(r); return r; }
 
+    static final float S = 240f;
+    static final float[][] CAR_ORG = {{-1.7f,1.25f},{-1.55f,1.7f},{-1.9f,1.25f},{-1.9f,1.05f},{-2.15f,1.45f},{-2.0f,1.0f}};
+    static final String[] CAR_FILES = {"jeep", "buggy", "monster", "sport", "truck", "rocket"};
+    final Bitmap[] carBmp = new Bitmap[6], wheelBmp = new Bitmap[6];
+    final Bitmap[] tuft = new Bitmap[3];
+    Bitmap dirt, pine, oak, bush, rock, sign, coin, fuelB, cloud1, cloud2, mount, hillsB;
+    BitmapShader dirtSh;
+    final Matrix mx = new Matrix();
+    final Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+
+    Bitmap bmp(Context c, String n) {
+        try (java.io.InputStream in = c.getAssets().open(n + ".png")) {
+            return BitmapFactory.decodeStream(in);
+        } catch (Exception e) { return Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888); }
+    }
+
+    void loadArt(Context c) {
+        for (int i = 0; i < 6; i++) { carBmp[i] = bmp(c, "car_" + CAR_FILES[i]); wheelBmp[i] = bmp(c, "wheel_" + CAR_FILES[i]); }
+        for (int i = 0; i < 3; i++) tuft[i] = bmp(c, "tuft" + i);
+        dirt = bmp(c, "dirt"); pine = bmp(c, "tree_pine"); oak = bmp(c, "tree_oak"); bush = bmp(c, "bush");
+        rock = bmp(c, "rock"); sign = bmp(c, "sign"); coin = bmp(c, "coin"); fuelB = bmp(c, "fuel");
+        cloud1 = bmp(c, "cloud1"); cloud2 = bmp(c, "cloud2"); mount = bmp(c, "mountains"); hillsB = bmp(c, "hills");
+        dirtSh = new BitmapShader(dirt, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+    }
+
+    /** рисует картинку: низ-центр в точке (x,y), высота h пикселей */
+    void sprite(Canvas c, Bitmap b, float x, float y, float h, boolean flip, float rotDeg) {
+        float k = h / b.getHeight();
+        c.save();
+        c.translate(x, y);
+        if (rotDeg != 0) c.rotate(rotDeg);
+        c.scale(flip ? -k : k, k);
+        c.drawBitmap(b, -b.getWidth() / 2f, -b.getHeight(), bp);
+        c.restore();
+    }
+
     public GameView(Context c) {
         super(c);
+        loadArt(c);
         Mods.load(c);
         d = c.getResources().getDisplayMetrics().density;
         holder = getHolder();
@@ -512,14 +555,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         p.setShader(skyShader);
         c.drawRect(0, 0, W, H, p);
         p.setShader(null);
-        // солнце
         p.setColor(0x33FFF59D); c.drawCircle(W * 0.82f, H * 0.2f, 70 * d, p);
-        p.setColor(0x55FFF59D); c.drawCircle(W * 0.82f, H * 0.2f, 52 * d, p);
-        p.setColor(0xFFFFEE58); c.drawCircle(W * 0.82f, H * 0.2f, 36 * d, p);
-        drawClouds(c);
-        drawRidge(c, 0.3f, 0.60f, 90, 0xFF90A4AE, 0.11f, 0.27f);
-        drawRidge(c, 0.5f, 0.68f, 60, 0xFF66BB6A, 0.17f, 0.41f);
-        drawRidge(c, 0.7f, 0.76f, 38, 0xFF43A047, 0.23f, 0.57f);
+        p.setColor(0x66FFF59D); c.drawCircle(W * 0.82f, H * 0.2f, 50 * d, p);
+        p.setColor(0xFFFFF176); c.drawCircle(W * 0.82f, H * 0.2f, 34 * d, p);
+        drawBackground(c);
 
         drawTerrain(c);
         drawDecor(c);
@@ -530,39 +569,43 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         if (menu) drawMenu(c);
     }
 
-    void drawClouds(Canvas c) {
-        p.setColor(0xCCFFFFFF);
-        float span = W + 400 * d;
+    void drawBackground(Canvas c) {
+        // горы
+        tileLayer(c, mount, 0.05f, H * 0.64f, H * 0.62f, 0xFFFFFFFF);
+        // облака
+        float span = W + 500 * d;
         for (int i = 0; i < 6; i++) {
-            float base = i * 260 * d - camX * (5 + i) * d - System.currentTimeMillis() % 400000 * 0.004f * d;
-            float cx = ((base % span) + span) % span - 200 * d;
-            float cy = (40 + (i * 37) % 90) * d;
-            float r = (20 + (i * 7) % 14) * d;
-            c.drawCircle(cx, cy, r, p);
-            c.drawCircle(cx + r * 1.1f, cy + r * 0.15f, r * 0.85f, p);
-            c.drawCircle(cx - r * 1.1f, cy + r * 0.2f, r * 0.75f, p);
-            c.drawCircle(cx + r * 0.2f, cy - r * 0.45f, r * 0.8f, p);
-            rf.set(cx - r * 1.8f, cy + r * 0.2f, cx + r * 1.9f, cy + r * 0.95f);
-            c.drawRoundRect(rf, r * 0.4f, r * 0.4f, p);
+            Bitmap cb = i % 2 == 0 ? cloud1 : cloud2;
+            float base = i * 300 * d - camX * (4 + i) * d - (System.currentTimeMillis() % 600000) * 0.006f * d;
+            float cx = ((base % span) + span) % span - 250 * d;
+            float cy = (20 + (i * 41) % 80) * d;
+            float h = (50 + (i * 13) % 30) * d;
+            float k = h / cb.getHeight();
+            c.save(); c.translate(cx, cy); c.scale(k, k); bp.setAlpha(230);
+            c.drawBitmap(cb, 0, 0, bp); bp.setAlpha(255); c.restore();
         }
+        tileLayer(c, hillsB, 0.18f, H * 0.80f, H * 0.34f, 0xFFBFD8E6);
+        tileLayer(c, hillsB, 0.32f, H * 0.90f, H * 0.36f, 0xFFFFFFFF);
     }
 
-    void drawRidge(Canvas c, float par, float baseY, float amp, int col, float f1, float f2) {
-        p.setColor(col);
-        path.reset(); path.moveTo(0, H);
-        for (int x = 0; x <= W + 20; x += 14) {
-            float wx = camX * par + (x - W * 0.3f) / ppm * par;
-            float y = H * baseY - (float) (Math.sin(wx * f1) * 0.5 + 0.5 + Math.sin(wx * f2 + 2) * 0.3) * amp * d * 0.9f;
-            path.lineTo(x, y);
+    /** повторяющийся слой с параллаксом; низ слоя на уровне bottom */
+    void tileLayer(Canvas c, Bitmap b, float par, float bottom, float height, int tint) {
+        float k = height / b.getHeight();
+        float tw = b.getWidth() * k;
+        float off = -((camX * par * ppm) % tw);
+        if (off > 0) off -= tw;
+        if (tint != 0xFFFFFFFF) bp.setColorFilter(new PorterDuffColorFilter(tint, PorterDuff.Mode.MULTIPLY));
+        for (float x = off; x < W; x += tw - 1) {
+            c.save(); c.translate(x, bottom - height); c.scale(k, k);
+            c.drawBitmap(b, 0, 0, bp);
+            c.restore();
         }
-        path.lineTo(W + 20, H); path.close();
-        c.drawPath(path, p);
+        bp.setColorFilter(null);
+        // дозаливка под слоем
+        p.setColor(tint == 0xFFFFFFFF ? 0xFF2F8F4A : 0xFF7FB6A0);
     }
-
-    Shader dirtShader;
 
     void drawTerrain(Canvas c) {
-        float topY = H * 0.62f - 6 * ppm;
         path.reset();
         path.moveTo(0, H + 4);
         for (int x = 0; x <= W + 8; x += 6) {
@@ -570,101 +613,77 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             path.lineTo(x, sy(terrain(wx)));
         }
         path.lineTo(W + 8, H + 4); path.close();
-        if (dirtShader == null) dirtShader = new LinearGradient(0, 0, 0, H, new int[]{0xFF9B6B43, 0xFF7B4F2E, 0xFF4E2F1B}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
-        p.setShader(dirtShader);
+        float tile = 6.5f * ppm;
+        mx.reset();
+        mx.postScale(tile / dirt.getWidth(), tile / dirt.getWidth());
+        mx.postTranslate(sx(0), sy(0));
+        dirtSh.setLocalMatrix(mx);
+        p.setShader(dirtSh);
         c.drawPath(path, p);
         p.setShader(null);
-        // камни и текстура земли
-        for (int x = -40; x <= W + 40; x += 22) {
-            long k = (long) Math.floor((camX + (x - W * 0.3f) / ppm) / 1.2f);
-            float r1 = hash(k * 7 + 1), r2 = hash(k * 7 + 2), r3 = hash(k * 7 + 3);
-            float wx = k * 1.2f + r1;
-            float depth = (0.8f + r2 * 4.5f);
-            float X = sx(wx), Y = sy(terrain(wx) - depth);
-            if (Y > H + 10) continue;
-            if (r3 > 0.55f) {
-                p.setColor(0xFF8D8D8D);
-                rf.set(X - 7 * d * (0.6f + r1), Y - 5 * d, X + 7 * d * (0.6f + r1), Y + 5 * d);
-                c.drawOval(rf, p);
-                p.setColor(0xFFB0B0B0);
-                rf.set(X - 5 * d * (0.6f + r1), Y - 4 * d, X + 2 * d, Y);
-                c.drawOval(rf, p);
-            } else {
-                p.setColor(0x33000000);
-                c.drawCircle(X, Y, (2 + 3 * r2) * d, p);
-            }
-        }
-        // тёмный край под травой
+        // затемнение вглубь
+        p.setShader(new LinearGradient(0, H * 0.55f, 0, H, 0x00000000, 0x99000000, Shader.TileMode.CLAMP));
+        c.drawPath(path, p);
+        p.setShader(null);
+        // тёмная кромка под травой
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(20 * d);
-        p.setColor(0xFF6D4C2A);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setStrokeWidth(26 * d);
+        p.setColor(0xFF5B3A1E);
         path.reset();
         for (int x = 0; x <= W + 8; x += 6) {
             float wx = camX + (x - W * 0.3f) / ppm;
-            float yy = sy(terrain(wx)) + 8 * d;
+            float yy = sy(terrain(wx)) + 10 * d;
             if (x == 0) path.moveTo(x, yy); else path.lineTo(x, yy);
         }
         c.drawPath(path, p);
-        // трава
-        p.setStrokeWidth(15 * d);
-        p.setColor(0xFF2E9E3F);
-        path.reset();
-        for (int x = 0; x <= W + 8; x += 6) {
-            float wx = camX + (x - W * 0.3f) / ppm;
-            float yy = sy(terrain(wx)) + 2 * d;
-            if (x == 0) path.moveTo(x, yy); else path.lineTo(x, yy);
-        }
-        c.drawPath(path, p);
-        p.setStrokeWidth(8 * d);
-        p.setColor(0xFF6FD66B);
-        path.reset();
-        for (int x = 0; x <= W + 8; x += 6) {
-            float wx = camX + (x - W * 0.3f) / ppm;
-            float yy = sy(terrain(wx)) - 1.5f * d;
-            if (x == 0) path.moveTo(x, yy); else path.lineTo(x, yy);
-        }
-        c.drawPath(path, p);
-        p.setStyle(Paint.Style.FILL);
-        // травинки
-        p.setColor(0xFF2E9E3F);
-        for (int x = -20; x <= W + 20; x += 15) {
-            long k = (long) Math.floor((camX + (x - W * 0.3f) / ppm) / 0.7f);
-            float r = hash(k * 13 + 5);
-            if (r < 0.4f) continue;
-            float wx = k * 0.7f + r * 0.5f;
-            float X = sx(wx), Y = sy(terrain(wx)) - 5 * d;
-            path.reset(); path.moveTo(X - 2 * d, Y + 6 * d); path.lineTo(X + (r - 0.7f) * 5 * d, Y - 5 * d * r - 2 * d); path.lineTo(X + 2 * d, Y + 6 * d); path.close();
+        // трава: контур, основа, свет
+        float[] widths = {19 * d, 15 * d, 7 * d};
+        int[] cols = {0xFF14501E, 0xFF2FA043, 0xFF7BDC6C};
+        float[] offs = {2 * d, 0, -3 * d};
+        for (int l = 0; l < 3; l++) {
+            p.setStrokeWidth(widths[l]);
+            p.setColor(cols[l]);
+            path.reset();
+            for (int x = 0; x <= W + 8; x += 6) {
+                float wx = camX + (x - W * 0.3f) / ppm;
+                float yy = sy(terrain(wx)) + offs[l] + 3 * d;
+                if (x == 0) path.moveTo(x, yy); else path.lineTo(x, yy);
+            }
             c.drawPath(path, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+        // пучки травы по склону
+        float step = 0.42f;
+        int k0 = (int) Math.floor((camX - W * 0.3f / ppm) / step) - 1, k1 = (int) Math.ceil((camX + W * 0.7f / ppm) / step) + 1;
+        for (int k = k0; k <= k1; k++) {
+            float r = hash(k * 5L + 77);
+            float wx = k * step + r * 0.2f;
+            if (wx < 0) continue;
+            float X = sx(wx), Y = sy(terrain(wx)) + 4 * d;
+            float rot = -(float) Math.toDegrees(Math.atan(slope(wx)));
+            sprite(c, tuft[(int) (r * 3) % 3], X, Y, (0.35f + r * 0.3f) * ppm, r > 0.5f, rot);
         }
     }
 
     void drawDecor(Canvas c) {
-        float x0 = camX - W * 0.3f / ppm - 3, x1 = camX + W * 0.7f / ppm + 3;
-        for (int k = (int) Math.floor(x0 / 7f); k <= (int) Math.ceil(x1 / 7f); k++) {
-            if (k < 3) continue;
+        float x0 = camX - W * 0.3f / ppm - 4, x1 = camX + W * 0.7f / ppm + 4;
+        for (int k = (int) Math.floor(x0 / 6f); k <= (int) Math.ceil(x1 / 6f); k++) {
+            if (k < 2) continue;
             float r = hash(k * 31L + 9);
-            if (r < 0.35f) continue;
-            float wx = k * 7f + r * 5f;
-            float X = sx(wx), Y = sy(terrain(wx)) - 3 * d;
-            int kind = (int) (hash(k * 17L + 4) * 4);
-            if (kind <= 1) { // ёлка
-                float h = (1.6f + r * 1.2f) * ppm;
-                p.setColor(0xFF5D4037); rf.set(X - 0.12f * ppm, Y - 0.5f * ppm, X + 0.12f * ppm, Y + 3 * d); c.drawRect(rf, p);
-                for (int l = 0; l < 3; l++) {
-                    p.setColor(l % 2 == 0 ? 0xFF1B7A3A : 0xFF23943F);
-                    float w2 = (0.75f - l * 0.16f) * ppm, yb = Y - 0.35f * ppm - l * h * 0.28f;
-                    path.reset(); path.moveTo(X - w2, yb); path.lineTo(X, yb - h * 0.45f); path.lineTo(X + w2, yb); path.close();
-                    c.drawPath(path, p);
-                }
-            } else if (kind == 2) { // куст
-                p.setColor(0xFF2E7D32); c.drawCircle(X, Y - 0.25f * ppm, 0.45f * ppm, p);
-                p.setColor(0xFF388E3C); c.drawCircle(X + 0.4f * ppm, Y - 0.2f * ppm, 0.35f * ppm, p);
-                c.drawCircle(X - 0.4f * ppm, Y - 0.2f * ppm, 0.33f * ppm, p);
-                p.setColor(0xFFE53935); c.drawCircle(X + 0.1f * ppm, Y - 0.3f * ppm, 3 * d, p);
-            } else { // знак
-                p.setColor(0xFF6D4C41); rf.set(X - 2 * d, Y - 1.1f * ppm, X + 2 * d, Y + 2 * d); c.drawRect(rf, p);
-                p.setColor(0xFFFFCA28); rf.set(X - 0.5f * ppm, Y - 1.6f * ppm, X + 0.5f * ppm, Y - 0.95f * ppm); c.drawRoundRect(rf, 4 * d, 4 * d, p);
-                text(c, ((int) wx / 10 * 10) + "", X, Y - 1.17f * ppm, 11, 0xFF3E2723, Paint.Align.CENTER);
+            if (r < 0.3f) continue;
+            float wx = k * 6f + r * 4f;
+            float X = sx(wx), Y = sy(terrain(wx)) + 3 * d;
+            int kind = (int) (hash(k * 17L + 4) * 6);
+            float rot = -(float) Math.toDegrees(Math.atan(slope(wx))) * 0.6f;
+            if (kind <= 1) sprite(c, pine, X, Y, (3.2f + r * 1.6f) * ppm, r > 0.6f, rot * 0.3f);
+            else if (kind == 2) sprite(c, oak, X, Y, (3.0f + r * 1.0f) * ppm, r > 0.5f, rot * 0.3f);
+            else if (kind == 3) sprite(c, bush, X, Y + 2 * d, (0.9f + r * 0.4f) * ppm, r > 0.5f, rot);
+            else if (kind == 4) sprite(c, rock, X, Y + 4 * d, (0.7f + r * 0.5f) * ppm, r > 0.5f, rot);
+            else {
+                float hh = 1.7f * ppm;
+                sprite(c, sign, X, Y, hh, false, rot * 0.2f);
+                text(c, ((int) wx / 10 * 10) + "", X - 1 * d, Y - hh * 0.66f, 12, 0xFF3E2723, Paint.Align.CENTER);
             }
         }
     }
@@ -677,24 +696,14 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             float bob = (float) Math.sin(t * Math.PI * 2 + x) * 0.08f * ppm;
             float X = sx(x), Y = sy(y) + bob;
             if (fuelCan) {
-                p.setColor(0x33FFEB3B); c.drawCircle(X, Y, 0.8f * ppm, p);
-                p.setColor(0xFFC62828);
-                rf.set(X - 0.38f * ppm, Y - 0.48f * ppm, X + 0.38f * ppm, Y + 0.48f * ppm); c.drawRoundRect(rf, 6 * d, 6 * d, p);
-                p.setColor(0xFFEF5350);
-                rf.set(X - 0.32f * ppm, Y - 0.42f * ppm, X + 0.1f * ppm, Y + 0.42f * ppm); c.drawRoundRect(rf, 5 * d, 5 * d, p);
-                p.setColor(0xFFFFEB3B);
-                rf.set(X - 0.18f * ppm, Y - 0.12f * ppm, X + 0.18f * ppm, Y + 0.2f * ppm); c.drawRoundRect(rf, 3 * d, 3 * d, p);
-                p.setColor(0xFF424242);
-                rf.set(X + 0.02f * ppm, Y - 0.62f * ppm, X + 0.28f * ppm, Y - 0.46f * ppm); c.drawRect(rf, p);
+                p.setColor(0x33FFEB3B); c.drawCircle(X, Y, 0.85f * ppm, p);
+                sprite(c, fuelB, X, Y + 0.55f * ppm, 1.1f * ppm, false, 0);
             } else {
-                float w = Math.max(0.2f, (float) Math.abs(Math.cos(t * Math.PI * 2 + x * 0.7)));
-                float R = 0.34f * ppm;
-                p.setColor(0xFFFF8F00);
-                rf.set(X - R * w, Y - R, X + R * w, Y + R); c.drawOval(rf, p);
-                p.setColor(0xFFFFCA28);
-                rf.set(X - R * w * 0.82f, Y - R * 0.82f, X + R * w * 0.82f, Y + R * 0.82f); c.drawOval(rf, p);
-                p.setColor(0xFFFFF59D);
-                rf.set(X - R * w * 0.45f, Y - R * 0.5f, X - R * w * 0.05f, Y); c.drawOval(rf, p);
+                float w = Math.max(0.15f, (float) Math.abs(Math.cos(t * Math.PI * 2 + x * 0.7)));
+                float h = 0.75f * ppm, k = h / coin.getHeight();
+                c.save(); c.translate(X, Y); c.scale(k * w, k);
+                c.drawBitmap(coin, -coin.getWidth() / 2f, -coin.getHeight() / 2f, bp);
+                c.restore();
             }
         });
     }
@@ -726,98 +735,33 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     void drawCar(Canvas c, Cars car) {
+        int ci = Mods.car;
         float wr = car.wr * Mods.wheel;
         float cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
-        line.setStyle(Paint.Style.STROKE);
-        line.setStrokeJoin(Paint.Join.ROUND);
-        line.setColor(0xFF1A1A1A);
-
-        // колёса сзади корпуса (подвеска)
-        for (int w = 0; w < 2; w++) {
-            float lx = (w == 0 ? -car.wb : car.wb) * 0.5f, ly = -car.wOff;
-            float wx = px + lx * cs - ly * sn, wy = py + lx * sn + ly * cs;
-            float X = sx(wx), Y = sy(wy), R = wr * ppm;
-            // стойка подвески
-            float bx = sx(px + lx * cs - (-0.1f) * sn), by = sy(py + lx * sn + (-0.1f) * cs);
-            line.setStrokeWidth(Math.max(3f, R * 0.14f));
-            line.setColor(0xFF37474F);
-            c.drawLine(bx, by, X, Y, line);
-            // шина
-            p.setColor(0xFF1F1F1F); c.drawCircle(X, Y, R, p);
-            // протектор
-            float spin = w == 0 ? spinR : spinF;
-            p.setColor(0xFF2E2E2E);
-            for (int s = 0; s < 14; s++) {
-                float a = -spin + s * (float) (Math.PI * 2 / 14);
-                float x1 = X + (float) Math.cos(a) * R * 0.86f, y1 = Y + (float) Math.sin(a) * R * 0.86f;
-                c.drawCircle(x1, y1, R * 0.08f, p);
-            }
-            // диск
-            p.setColor(0xFFB0BEC5); c.drawCircle(X, Y, R * 0.58f, p);
-            p.setColor(0xFFECEFF1); c.drawCircle(X, Y, R * 0.47f, p);
-            line.setColor(0xFF78909C);
-            line.setStrokeWidth(Math.max(2f, R * 0.1f));
-            for (int s = 0; s < 5; s++) {
-                float a = -spin + s * (float) (Math.PI * 2 / 5);
-                c.drawLine(X, Y, X + (float) Math.cos(a) * R * 0.5f, Y + (float) Math.sin(a) * R * 0.5f, line);
-            }
-            p.setColor(0xFF455A64); c.drawCircle(X, Y, R * 0.13f, p);
-        }
-
         // корпус
+        Bitmap body = carBmp[ci];
         c.save();
         c.translate(sx(px), sy(py));
         c.rotate(-(float) Math.toDegrees(ang));
-        c.scale(ppm, -ppm);
-        float L = car.len, cl = L * 0.5f, cb = 0.5f, ct = 0.5f + car.cabH;
-        line.setStrokeWidth(0.07f);
-        line.setColor(0xFF1A1A1A);
-
-        // нижняя часть кузова
-        path.reset();
-        path.moveTo(-L, -0.2f); path.lineTo(L, -0.2f); path.lineTo(L + 0.08f, 0.2f); path.lineTo(L - 0.1f, 0.42f);
-        path.lineTo(L * 0.35f, 0.5f); path.lineTo(-L + 0.1f, 0.5f); path.lineTo(-L - 0.08f, 0.2f); path.close();
-        p.setColor(car.color); c.drawPath(path, p);
-        c.drawPath(path, line);
-        // нижняя тёмная полоса
-        p.setColor(car.color2);
-        rf.set(-L + 0.02f, -0.2f, L - 0.02f, -0.02f); c.drawRect(rf, p);
-        // блик
-        p.setColor(0x44FFFFFF);
-        rf.set(-L + 0.2f, 0.28f, L - 0.3f, 0.38f); c.drawRoundRect(rf, 0.05f, 0.05f, p);
-
-        // кабина
-        path.reset();
-        path.moveTo(-cl - 0.35f, cb); path.lineTo(-cl + 0.02f, ct); path.lineTo(cl * 0.55f, ct); path.lineTo(cl + 0.55f, cb); path.close();
-        p.setColor(car.color); c.drawPath(path, p);
-        c.drawPath(path, line);
-        // окно
-        path.reset();
-        path.moveTo(-cl - 0.18f, cb + 0.06f); path.lineTo(-cl + 0.08f, ct - 0.07f); path.lineTo(cl * 0.55f - 0.05f, ct - 0.07f); path.lineTo(cl + 0.33f, cb + 0.06f); path.close();
-        p.setShader(new LinearGradient(0, ct, 0, cb, 0xFFE1F5FE, 0xFF4FC3F7, Shader.TileMode.CLAMP));
-        c.drawPath(path, p);
-        p.setShader(null);
-        // водитель
-        float hx = -cl * 0.05f, hy = cb + car.cabH * 0.5f;
-        p.setColor(0xFFFFCC80); c.drawCircle(hx, hy, 0.2f, p);
-        p.setColor(0xFF1A1A1A); c.drawCircle(hx + 0.07f, hy + 0.04f, 0.035f, p);
-        p.setColor(0xFFD32F2F);
-        rf.set(hx - 0.22f, hy + 0.1f, hx + 0.2f, hy + 0.26f); c.drawRoundRect(rf, 0.08f, 0.08f, p);
-        rf.set(hx + 0.1f, hy + 0.1f, hx + 0.36f, hy + 0.17f); c.drawRect(rf, p);
-        // бамперы
-        p.setColor(0xFF90A4AE);
-        rf.set(L - 0.02f, -0.2f, L + 0.14f, 0.12f); c.drawRoundRect(rf, 0.05f, 0.05f, p);
-        rf.set(-L - 0.14f, -0.2f, -L + 0.02f, 0.12f); c.drawRoundRect(rf, 0.05f, 0.05f, p);
-        // фары
-        p.setColor(0x33FFF59D);
-        path.reset(); path.moveTo(L, 0.3f); path.lineTo(L + 2.2f, 0.7f); path.lineTo(L + 2.2f, -0.1f); path.close();
-        c.drawPath(path, p);
-        p.setColor(0xFFFFF59D); c.drawCircle(L - 0.12f, 0.3f, 0.12f, p);
-        p.setColor(0xFFD32F2F); c.drawCircle(-L + 0.12f, 0.3f, 0.09f, p);
-        // выхлоп
-        p.setColor(0xFF455A64);
-        rf.set(-L - 0.2f, -0.12f, -L + 0.02f, -0.04f); c.drawRect(rf, p);
+        c.scale(ppm / S, ppm / S);
+        c.drawBitmap(body, CAR_ORG[ci][0] * S, -CAR_ORG[ci][1] * S, bp);
         c.restore();
+        // колёса
+        Bitmap wb = wheelBmp[ci];
+        for (int w = 0; w < 2; w++) {
+            float lx = (w == 0 ? -car.wb : car.wb) * 0.5f, ly = -car.wOff;
+            float wx = px + lx * cs - ly * sn, wy = py + lx * sn + ly * cs;
+            float X = sx(wx), Y = sy(wy);
+            float side = (wb.getWidth() / S) * Mods.wheel * ppm;
+            float spin = w == 0 ? spinR : spinF;
+            c.save();
+            c.translate(X, Y);
+            c.rotate(-(float) Math.toDegrees(spin));
+            float k = side / wb.getWidth();
+            c.scale(k, k);
+            c.drawBitmap(wb, -wb.getWidth() / 2f, -wb.getHeight() / 2f, bp);
+            c.restore();
+        }
     }
 
     void text(Canvas c, String s, float x, float y, float size, int color, Paint.Align al) {
