@@ -17,6 +17,8 @@ on:
       - '.github/workflows/teardown.yml'
       - 'youvpn/**'
       - 'hillgame/**'
+      - 'voxsmash/**'
+      - '.github/workflows/voxsmash.yml'
       - '.github/workflows/hillgame.yml'
       - 'hacker-mod/**'
       - '.github/workflows/hackerworld.yml'
