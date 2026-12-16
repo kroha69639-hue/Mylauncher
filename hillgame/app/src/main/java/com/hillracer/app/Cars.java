@@ -29,6 +29,6 @@ final class Cars {
         new Cars("Монстр-трак", 0xFF1565C0, 0xFF0D47A1, 2.4f, 0.85f, 0.10f, 1.2f, 1.3f, 18f, 0.9f, true, 1.45f, 0.55f, 1.4f),
         new Cars("Спорткар",    0xFFD32F2F, 0xFF8E0000, 2.4f, 0.40f, 0.15f, 1.4f, 0.9f, 34f, 1.3f, false, 1.45f, 0.35f, 1.0f),
         new Cars("Грузовик",    0xFF6D4C41, 0xFF3E2723, 2.8f, 0.60f, 0.25f, 1.0f, 1.2f, 16f, 1.1f, true, 1.70f, 0.75f, 1.8f),
-        new Cars("Ракета",      0xFFAB47BC, 0xFF6A1B9A, 2.6f, 0.45f, 0.20f, 2.5f, 1.3f, 45f, 1.2f, true, 1.55f, 0.30f, 1.1f),
+        new Cars("Ракета",      0xFFAB47BC, 0xFF6A1B9A, 2.6f, 0.45f, 0.20f, 1.8f, 1.3f, 45f, 1.2f, true, 1.55f, 0.30f, 1.6f),
     };
 }
