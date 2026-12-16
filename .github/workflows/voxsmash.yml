@@ -1,0 +1,53 @@
+name: Собрать VoxSmash (Windows)
+
+on:
+  push:
+    paths:
+      - 'voxsmash/**'
+      - '.github/workflows/voxsmash.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Сборка exe
+        run: |
+          cmake -S voxsmash -B build -A x64
+          cmake --build build --config Release
+      - name: Файл
+        shell: bash
+        run: cp build/Release/voxsmash.exe VoxSmash.exe && ls -la VoxSmash.exe
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: voxsmash
+          name: VoxSmash — разрушаемый воксельный мир (Windows)
+          body: Скачай VoxSmash.exe и запусти. Никакой установки не нужно.
+          make_latest: false
+          files: VoxSmash.exe
+
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Сборка и скриншоты
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake g++ xvfb libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev libgl1-mesa-dri libglx-mesa0 fonts-dejavu-core
+          cmake -S voxsmash -B build -DCMAKE_BUILD_TYPE=Release 2>&1 | tail -5
+          cmake --build build -j4 2>&1 | tee build.log | tail -60
+          mkdir -p run/shots && cd run
+          export LIBGL_ALWAYS_SOFTWARE=1
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" ../build/voxsmash --shots 2>&1 | tee ../run.log | tail -30
+          ls shots
+      - name: Скриншоты в ветку voxshots
+        continue-on-error: true
+        run: |
+          mkdir -p out; cp run/shots/* out/ 2>/dev/null || true; cp build.log run.log out/ 2>/dev/null || true
+          cd out && git init -q && git checkout -q -b voxshots && git config user.email a@b.c && git config user.name ci
+          git add -A && git commit -qm shots && git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" voxshots
