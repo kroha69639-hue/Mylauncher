@@ -178,7 +178,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             Canvas c = null;
             try {
                 c = holder.lockCanvas();
-                if (c != null) { if (W == 0) layout(c.getWidth(), c.getHeight()); draw(c); }
+                if (c != null) { if (W == 0) layout(c.getWidth(), c.getHeight()); render(c); }
             } catch (Exception ignored) {
             } finally {
                 if (c != null) try { holder.unlockCanvasAndPost(c); } catch (Exception ignored) {}
@@ -459,7 +459,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     float sx(float wx) { return W * 0.3f + (wx - camX) * ppm; }
     float sy(float wy) { return H * 0.62f - (wy - camY) * ppm; }
 
-    void draw(Canvas c) {
+    void render(Canvas c) {
         // небо
         p.setShader(new LinearGradient(0, 0, 0, H, 0xFF4FC3F7, 0xFFE1F5FE, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, W, H, p);
