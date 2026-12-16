@@ -1063,7 +1063,7 @@ int main(int argc, char **argv) {
             }
             float hw = TW(TOOLH[tool], 18 * ui); T(TOOLH[tool], SW * 0.5f - hw * 0.5f, SH - 106 * ui, 18 * ui, Color{235, 235, 235, 220});
             if (gameT < 9.0f && state == ST_GAME) {
-                const char *hl = "WASD — ходить    Shift — бег    Пробел — прыжок    1–5 / колесо — оружие    N — новый город    Esc — пауза";
+                const char *hl = "WASD — ходить    Shift — бег    Пробел — прыжок    1-5 / колесо — оружие    N — новый город    Esc — пауза";
                 float w2 = TW(hl, 16 * ui); T(hl, SW * 0.5f - w2 * 0.5f, 28 * ui + 40 * ui, 16 * ui, Color{255, 255, 255, (u8)(gameT > 7 ? 255 * (9 - gameT) / 2 : 230)});
             }
             if (state == ST_PAUSE) {
