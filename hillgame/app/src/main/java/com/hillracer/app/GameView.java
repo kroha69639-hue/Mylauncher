@@ -1,6 +1,7 @@
 package com.hillracer.app;
 
 import android.content.Context;
+import android.os.Build;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
@@ -185,8 +186,12 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) { layout(w, hh); }
     @Override public void surfaceDestroyed(SurfaceHolder h) { pauseGame(); }
 
+    Shader shadeSh;
+
     void layout(int w, int h) {
         W = w; H = h;
+        skyShader = null;
+        shadeSh = new LinearGradient(0, h * 0.55f, 0, h, 0x00000000, 0x99000000, Shader.TileMode.CLAMP);
         ppm = h / 11f;
         float m = 18 * d, pw = 120 * d, ph = 90 * d;
         gasR.set(w - m - pw, h - m - ph, w - m, h - m);
@@ -220,13 +225,13 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             if (!menu) { update(dt); particles(dt); }
             Canvas c = null;
             try {
-                c = holder.lockCanvas();
+                c = Build.VERSION.SDK_INT >= 26 ? holder.getSurface().lockHardwareCanvas() : holder.lockCanvas();
                 if (c != null) { if (W == 0) layout(c.getWidth(), c.getHeight()); render(c); }
             } catch (Exception ignored) {
             } finally {
                 if (c != null) try { holder.unlockCanvasAndPost(c); } catch (Exception ignored) {}
             }
-            try { Thread.sleep(4); } catch (InterruptedException ignored) {}
+            if (Build.VERSION.SDK_INT < 26) try { Thread.sleep(6); } catch (InterruptedException ignored) {}
         }
     }
 
@@ -268,6 +273,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         camX += (tx - camX) * k;
         camY += (py - camY) * Math.min(1f, dt * 3f);
     }
+
+    final float[][] ptsBuf = new float[5][2];
 
     void step(float dt, boolean gasOn, boolean brakeOn, boolean nitroNow) {
         Cars c = Cars.ALL[Mods.car];
@@ -324,10 +331,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         }
 
         // точки корпуса: нос, корма, низ, голова
-        float[][] pts = {
-            {-c.len, 0.0f}, {c.len, 0.0f}, {0f, -c.wOff * 0.2f - 0.25f},
-            {-c.len * 0.25f, 0.5f + c.cabH}, {c.len * 0.1f, 0.5f + c.cabH}
-        };
+        final float[][] pts = ptsBuf;
+        pts[0][0] = -c.len; pts[0][1] = 0f; pts[1][0] = c.len; pts[1][1] = 0f; pts[2][0] = 0f; pts[2][1] = -c.wOff * 0.2f - 0.25f;
+        pts[3][0] = -c.len * 0.25f; pts[3][1] = 0.5f + c.cabH; pts[4][0] = c.len * 0.1f; pts[4][1] = 0.5f + c.cabH;
         for (int i = 0; i < pts.length; i++) {
             float lx = pts[i][0], ly = pts[i][1];
             float rx = lx * cs - ly * sn, ry = lx * sn + ly * cs;
@@ -551,6 +557,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     Shader skyShader;
 
     void render(Canvas c) {
+        c.drawColor(0xFF64B5F6);
         if (skyShader == null) skyShader = new LinearGradient(0, 0, 0, H, new int[]{0xFF2196F3, 0xFF64B5F6, 0xFFBBDEFB, 0xFFFFF3E0}, new float[]{0f, 0.35f, 0.7f, 1f}, Shader.TileMode.CLAMP);
         p.setShader(skyShader);
         c.drawRect(0, 0, W, H, p);
@@ -589,12 +596,14 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     /** повторяющийся слой с параллаксом; низ слоя на уровне bottom */
+    PorterDuffColorFilter tintF; int tintC;
+
     void tileLayer(Canvas c, Bitmap b, float par, float bottom, float height, int tint) {
         float k = height / b.getHeight();
         float tw = b.getWidth() * k;
         float off = -((camX * par * ppm) % tw);
         if (off > 0) off -= tw;
-        if (tint != 0xFFFFFFFF) bp.setColorFilter(new PorterDuffColorFilter(tint, PorterDuff.Mode.MULTIPLY));
+        if (tint != 0xFFFFFFFF) { if (tintF == null || tintC != tint) { tintF = new PorterDuffColorFilter(tint, PorterDuff.Mode.MULTIPLY); tintC = tint; } bp.setColorFilter(tintF); }
         for (float x = off; x < W; x += tw - 1) {
             c.save(); c.translate(x, bottom - height); c.scale(k, k);
             c.drawBitmap(b, 0, 0, bp);
@@ -608,7 +617,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     void drawTerrain(Canvas c) {
         path.reset();
         path.moveTo(0, H + 4);
-        for (int x = 0; x <= W + 8; x += 6) {
+        for (int x = 0; x <= W + 8; x += 10) {
             float wx = camX + (x - W * 0.3f) / ppm;
             path.lineTo(x, sy(terrain(wx)));
         }
@@ -622,7 +631,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawPath(path, p);
         p.setShader(null);
         // затемнение вглубь
-        p.setShader(new LinearGradient(0, H * 0.55f, 0, H, 0x00000000, 0x99000000, Shader.TileMode.CLAMP));
+        p.setShader(shadeSh);
         c.drawPath(path, p);
         p.setShader(null);
         // тёмная кромка под травой
@@ -631,7 +640,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         p.setStrokeWidth(26 * d);
         p.setColor(0xFF5B3A1E);
         path.reset();
-        for (int x = 0; x <= W + 8; x += 6) {
+        for (int x = 0; x <= W + 8; x += 10) {
             float wx = camX + (x - W * 0.3f) / ppm;
             float yy = sy(terrain(wx)) + 10 * d;
             if (x == 0) path.moveTo(x, yy); else path.lineTo(x, yy);
@@ -645,7 +654,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             p.setStrokeWidth(widths[l]);
             p.setColor(cols[l]);
             path.reset();
-            for (int x = 0; x <= W + 8; x += 6) {
+            for (int x = 0; x <= W + 8; x += 10) {
                 float wx = camX + (x - W * 0.3f) / ppm;
                 float yy = sy(terrain(wx)) + offs[l] + 3 * d;
                 if (x == 0) path.moveTo(x, yy); else path.lineTo(x, yy);
