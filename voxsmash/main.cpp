@@ -26,6 +26,18 @@ enum Mat : u8 { M_AIR = 0, M_ASPH, M_GRASS, M_DIRT, M_CONC, M_BRICK, M_WOOD, M_M
                 M_GRASS2, M_GREEN, M_COUNT };
 
 static Color PAL[32];
+static bool gShaderOn = false;
+static float matPattern(u8 m, int x, int y, int z) {
+    switch (m) {
+    case 5: return (y % 4 == 0 || (x + z + ((y / 4) & 1) * 2) % 4 == 0) ? 0.80f : 1.0f;   // кирпич
+    case 6: return ((x + z) % 3 == 0) ? 0.88f : 1.0f;                                     // доски
+    case 7: return (x % 3 == 0 || z % 3 == 0) ? 1.12f : 0.96f;                            // рифлёный металл
+    case 21: return (x % 5 == 0 || y % 5 == 0 || z % 5 == 0) ? 0.86f : 1.0f;              // плитка
+    case 8: return ((x + y + z) % 9 == 0) ? 1.18f : 1.0f;                                 // блик на стекле
+    case 4: return (y % 10 == 0) ? 0.9f : 1.0f;                                           // стыки бетона
+    default: return 1.0f;
+    }
+}
 static float RESIST[32];
 
 static std::vector<u8> W;
@@ -76,13 +88,14 @@ static Mesh buildMesh(int x0, int y0, int z0, int x1, int y1, int z1, G g) {
                 u8 m = g(x, y, z);
                 if (!m) continue;
                 float nz = 0.93f + 0.14f * hash01(x, y, z);
+                float pat = matPattern(m, x, y, z);
                 for (int d = 0; d < 6; d++) {
                     int a = d >> 1; int sg = (d & 1) ? -1 : 1;
                     int n[3] = {x, y, z}; n[a] += sg;
                     if (g(n[0], n[1], n[2])) continue;
                     if (V.size() / 3 > 65000) goto done;
                     int t1 = (a + 1) % 3, t2 = (a + 2) % 3;
-                    float shade = (a == 1) ? (sg > 0 ? 1.0f : 0.5f) : (a == 0 ? 0.82f : 0.68f);
+                    float shade = gShaderOn ? 1.0f : ((a == 1) ? (sg > 0 ? 1.0f : 0.5f) : (a == 0 ? 0.82f : 0.68f));
                     int base[3] = {x, y, z}; if (sg > 0) base[a] += 1;
                     int ao[4];
                     unsigned short b0 = (unsigned short)(V.size() / 3);
@@ -96,7 +109,7 @@ static Mesh buildMesh(int x0, int y0, int z0, int x1, int y1, int z1, G g) {
                         int q3[3] = {n[0], n[1], n[2]}; q3[t1] += s1; q3[t2] += s2;
                         int a1 = g(q1[0], q1[1], q1[2]) ? 1 : 0, a2 = g(q2[0], q2[1], q2[2]) ? 1 : 0, a3 = g(q3[0], q3[1], q3[2]) ? 1 : 0;
                         ao[k] = (a1 && a2) ? 0 : 3 - (a1 + a2 + a3);
-                        float f = shade * (0.52f + 0.16f * ao[k]) * nz;
+                        float f = shade * (0.50f + 0.17f * ao[k]) * nz * pat;
                         Color c = PAL[m];
                         C.push_back((u8)std::min(255.0f, c.r * f)); C.push_back((u8)std::min(255.0f, c.g * f));
                         C.push_back((u8)std::min(255.0f, c.b * f)); C.push_back(255);
@@ -127,6 +140,7 @@ static bool hasMesh[NCH];
 static std::vector<int> dirtyQ;
 static u8 inQ[NCH];
 static Material gMat;
+static Shader gWorldSh, gDebSh, gPostSh;
 
 static inline int chunkIndex(int cx, int cy, int cz) { return (cy * CHZ + cz) * CHX + cx; }
 
@@ -841,12 +855,38 @@ static void drawWorld(const Camera3D &cam, float aspect, float maxDist) {
     }
 }
 
+static void renderScene(const Camera3D &cam, float aspect, float maxDist);
+static RenderTexture2D gRT; static int rtW = 0, rtH = 0;
+static void setU3(Shader &sh, const char *n, Vector3 v) { SetShaderValue(sh, GetShaderLocation(sh, n), &v, SHADER_UNIFORM_VEC3); }
+static void setU1(Shader &sh, const char *n, float v) { SetShaderValue(sh, GetShaderLocation(sh, n), &v, SHADER_UNIFORM_FLOAT); }
+static void renderPost(const Camera3D &cam, float aspect, float maxDist) {
+    if (!gShaderOn) { renderScene(cam, aspect, maxDist); return; }
+    int w = GetScreenWidth(), h = GetScreenHeight();
+    if (w != rtW || h != rtH) { if (rtW) UnloadRenderTexture(gRT); gRT = LoadRenderTexture(w, h); rtW = w; rtH = h; SetTextureFilter(gRT.texture, TEXTURE_FILTER_BILINEAR); }
+    Vector3 sun = Vector3Normalize(Vector3{0.45f, 0.8f, 0.35f}), fog = {0.80f, 0.88f, 0.94f};
+    Shader *shs[2] = {&gWorldSh, &gDebSh};
+    for (Shader *sh : shs) {
+        setU3(*sh, "camPos", cam.position); setU3(*sh, "sunDir", sun); setU3(*sh, "fogColor", fog);
+        setU1(*sh, "fogDist", 95.0f);
+    }
+    BeginTextureMode(gRT);
+    ClearBackground(BLACK);
+    renderScene(cam, aspect, maxDist);
+    EndTextureMode();
+    float res[2] = {(float)w, (float)h};
+    SetShaderValue(gPostSh, GetShaderLocation(gPostSh, "res"), res, SHADER_UNIFORM_VEC2);
+    BeginShaderMode(gPostSh);
+    DrawTextureRec(gRT.texture, Rectangle{0, 0, (float)w, -(float)h}, Vector2{0, 0}, WHITE);
+    EndShaderMode();
+}
 static void renderScene(const Camera3D &cam, float aspect, float maxDist) {
     DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight(), Color{96, 150, 215, 255}, Color{205, 225, 240, 255});
     BeginMode3D(cam);
     DrawPlane(Vector3{22.4f, -0.02f, 22.4f}, Vector2{800, 800}, Color{58, 78, 52, 255});
     drawWorld(cam, aspect, maxDist);
+    if (gShaderOn) BeginShaderMode(gDebSh);
     for (auto &d : debs) if (d.type == 0) DrawCube(d.p, d.s, d.s, d.s, d.c);
+    if (gShaderOn) EndShaderMode();
     for (auto &b : bombs) {
         if (b.c4) {
             DrawCube(b.p, 0.28f, 0.1f, 0.18f, Color{210, 205, 190, 255});
@@ -910,6 +950,54 @@ int main(int argc, char **argv) {
     initPalette();
     W.assign((size_t)NX * NY * NZ, 0);
     gMat = LoadMaterialDefault();
+    {
+        const char *fsLight =
+            "#version 330\nin vec4 fragColor; in vec3 wpos; out vec4 finalColor;\n"
+            "uniform vec3 camPos; uniform vec3 sunDir; uniform vec3 fogColor; uniform float fogDist;\n"
+            "void main(){\n"
+            " vec3 n=normalize(cross(dFdx(wpos),dFdy(wpos)));\n"
+            " float sun=max(dot(n,sunDir),0.0); float hemi=0.5+0.5*n.y;\n"
+            " vec3 amb=mix(vec3(0.40,0.42,0.50),vec3(0.62,0.68,0.80),hemi);\n"
+            " vec3 col=fragColor.rgb*(amb+vec3(1.0,0.90,0.74)*sun*0.78);\n"
+            " vec3 v=normalize(camPos-wpos); vec3 h=normalize(sunDir+v);\n"
+            " col+=vec3(1.0,0.95,0.85)*pow(max(dot(n,h),0.0),40.0)*0.10*sun;\n"
+            " float d=length(camPos-wpos); float f=1.0-exp(-pow(d/fogDist,1.5));\n"
+            " col=mix(col,fogColor,clamp(f,0.0,1.0));\n"
+            " finalColor=vec4(col,1.0);}\n";
+        const char *vsMesh =
+            "#version 330\nin vec3 vertexPosition; in vec4 vertexColor; uniform mat4 mvp; uniform mat4 matModel;\n"
+            "out vec4 fragColor; out vec3 wpos;\n"
+            "void main(){ fragColor=vertexColor; wpos=(matModel*vec4(vertexPosition,1.0)).xyz; gl_Position=mvp*vec4(vertexPosition,1.0);}\n";
+        const char *vsBatch =
+            "#version 330\nin vec3 vertexPosition; in vec4 vertexColor; uniform mat4 mvp;\n"
+            "out vec4 fragColor; out vec3 wpos;\n"
+            "void main(){ fragColor=vertexColor; wpos=vertexPosition; gl_Position=mvp*vec4(vertexPosition,1.0);}\n";
+        const char *vsPost =
+            "#version 330\nin vec3 vertexPosition; in vec2 vertexTexCoord; uniform mat4 mvp; out vec2 uv;\n"
+            "void main(){ uv=vertexTexCoord; gl_Position=mvp*vec4(vertexPosition,1.0);}\n";
+        const char *fsPost =
+            "#version 330\nin vec2 uv; out vec4 finalColor; uniform sampler2D texture0; uniform vec2 res;\n"
+            "vec3 S(vec2 o){return texture(texture0,uv+o/res).rgb;}\n"
+            "float L(vec3 c){return dot(c,vec3(0.299,0.587,0.114));}\n"
+            "void main(){\n"
+            " vec3 c=S(vec2(0.0)); vec3 n=S(vec2(0,-1)),s=S(vec2(0,1)),e=S(vec2(1,0)),w=S(vec2(-1,0));\n"
+            " float lc=L(c),ln=L(n),ls=L(s),le=L(e),lw=L(w);\n"
+            " float mn=min(lc,min(min(ln,ls),min(le,lw))),mx=max(lc,max(max(ln,ls),max(le,lw)));\n"
+            " float ct=mx-mn; if(ct>0.06){ vec3 avg=(n+s+e+w+c)/5.0; c=mix(c,avg,clamp(ct*3.0,0.0,0.6)); }\n"
+            " vec3 b=vec3(0.0);\n"
+            " for(int i=0;i<12;i++){ float a=float(i)*0.5236; for(int k=1;k<=2;k++){ vec2 o=vec2(cos(a),sin(a))*float(k)*6.0; b+=max(S(o)-0.80,0.0);} }\n"
+            " c+=b/24.0*1.7;\n"
+            " float l=L(c); c=mix(vec3(l),c,1.14); c=clamp(c,0.0,1.0); c=c*c*(3.0-2.0*c)*0.4+c*0.6;\n"
+            " vec2 q=uv-0.5; c*=clamp(1.0-dot(q,q)*0.95,0.0,1.0);\n"
+            " finalColor=vec4(c,1.0);}\n";
+        gWorldSh = LoadShaderFromMemory(vsMesh, fsLight);
+        gDebSh = LoadShaderFromMemory(vsBatch, fsLight);
+        gPostSh = LoadShaderFromMemory(vsPost, fsPost);
+        unsigned int def = rlGetShaderIdDefault();
+        gShaderOn = gWorldSh.id != def && gDebSh.id != def && gPostSh.id != def && gWorldSh.id > 0;
+        if (gShaderOn) gMat.shader = gWorldSh;
+        printf("shaders: %s\n", gShaderOn ? "ON" : "OFF (fallback)"); fflush(stdout);
+    }
     loadFont();
     InitAudioDevice();
     audioOK = IsAudioDeviceReady();
@@ -991,7 +1079,7 @@ int main(int argc, char **argv) {
             Camera3D cam = {};
             cam.position = Vector3{22.4f + cosf(a) * 36, 12.0f, 22.4f + sinf(a) * 36};
             cam.target = Vector3{22.4f, 3.5f, 22.4f}; cam.up = Vector3{0, 1, 0}; cam.fovy = 55; cam.projection = CAMERA_PERSPECTIVE;
-            renderScene(cam, (float)SW / SH, 140);
+            renderPost(cam, (float)SW / SH, 140);
             DrawRectangleGradientH(0, 0, (int)(620 * ui), SH, Color{8, 8, 10, 240}, Color{8, 8, 10, 0});
             DrawRectangleGradientV(0, SH - (int)(120 * ui), SW, (int)(120 * ui), Color{0, 0, 0, 0}, Color{0, 0, 0, 150});
             float lx = 70 * ui;
@@ -1013,7 +1101,7 @@ int main(int argc, char **argv) {
             Camera3D cam = {};
             cam.position = Vector3Add(eye, off); cam.target = Vector3Add(cam.position, fwdVec());
             cam.up = Vector3{0, 1, 0}; cam.fovy = S.fov; cam.projection = CAMERA_PERSPECTIVE;
-            renderScene(cam, (float)SW / SH, S.dist);
+            renderPost(cam, (float)SW / SH, S.dist);
             // модель инструмента
             {
                 float ox = SW * 0.80f, oy = SH * 1.02f + (tool == 1 ? cool * 40 * ui : 0);
