@@ -1846,7 +1846,7 @@ static void hand(V3 G, int mode, bool right) {
         V3 pc = PA(G, 0.046f, 0.0f, 0.012f);
         rbox(pc, 0.046f, 0.088f, 0.034f, VSKIN);
         ell(PA(pc, 0.010f, 0.0f, 0.016f), 0.022f, 0.046f, 0.014f, VSKIN);            // тыл кисти
-        ell(P(G.x + 0.034f, G.y + 0.008f, G.z + 0.002f), 0.020f, 0.050f, 0.020f, VSKIN2);   // край ладони
+        ell(P(G.x + 0.036f, G.y + 0.004f, G.z + 0.000f), 0.014f, 0.044f, 0.016f, VSKIN2);   // край ладони
         for (int i = 0; i < 4; i++) cap(P(pc.x + 0.008f, pc.y + 0.036f - i * 0.0255f, pc.z + 0.022f), P(pc.x + 0.004f, pc.y + 0.036f - i * 0.0255f, pc.z - 0.010f), 0.0046f, VSKIN2);   // сухожилия
         const float R = 0.0265f;
         for (int i = 0; i < 4; i++) {
