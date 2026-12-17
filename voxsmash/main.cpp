@@ -15,7 +15,7 @@
 typedef uint8_t u8;
 
 // ------------------------------------------------------------------ мир
-static const int NX = 224, NY = 80, NZ = 224;
+static const int NX = 224, NY = 112, NZ = 224;
 static const float VS = 0.2f;              // размер вокселя, м
 static const int CS = 16;                  // размер чанка
 static const int CHX = NX / CS, CHY = NY / CS, CHZ = NZ / CS;
@@ -184,10 +184,13 @@ struct FallBody {
 static std::vector<FallBody> bodies;
 static void shatterBody(FallBody &b, float prob);
 static void carveBody(FallBody &b, Vector3 c, float Rm);
+static bool quiet = false;
 static float flashAmt = 0, boomI = 0; static Vector3 boomPos = {0, 0, 0};
 
 struct Bomb { Vector3 p, v; float t; bool c4, stuck; };
 static std::vector<Bomb> bombs;
+struct Ball { Vector3 p, v; float t, cd; };
+static std::vector<Ball> balls;
 struct Rocket { Vector3 p, v; float t; };
 static std::vector<Rocket> rockets;
 struct Tracer { Vector3 a, b; float life; };
@@ -418,7 +421,7 @@ static void explode(Vector3 c, float R, float power, int maxDeb, bool fx, float 
     if (fx) { smokePuff(c, (int)(R * 2.5f), power * 0.25f + 1, true); smokePuff(c, (int)(R * 2.0f), power * 0.2f + 1, false); }
     float dist = Vector3Distance(c, camPos);
     shakeAmt = std::max(shakeAmt, shake / (1.0f + dist * 0.25f));
-    if (fx) play(sBoom, std::min(1.0f, 1.2f / (1 + dist * 0.05f)), rr(0.85f, 1.1f));
+    if (quiet) {} else if (fx) play(sBoom, std::min(1.0f, 1.2f / (1 + dist * 0.05f)), rr(0.85f, 1.1f));
     else play(sHit, std::min(1.0f, 1.0f / (1 + dist * 0.1f)), rr(0.8f, 1.2f));
 }
 
@@ -755,7 +758,7 @@ static void fenceLine(int x0, int z0, int x1, int z1) {
 
 static long totalBuild = 1;
 static const int GEN_STAGES = 8;
-static void genStep(int s) {
+static void genCity(int s) {
     switch (s) {
     case 0: rngS = 777; genTerrain(); break;
     case 1: building(12, 12, 64, 52, 3, 20, M_CONC, M_DCONC, M_DCONC, 3, true); break;
@@ -791,9 +794,234 @@ static void genStep(int s) {
     }
 }
 
+// ------------------------------------------------------------------ карты
+static int curMap = 0;
+static const char *MAPN[5] = {"ГОРОД", "ПРОМЗОНА", "ПОСЁЛОК", "ДАУНТАУН", "ПОЛИГОН"};
+static const char *MAPD[5] = {"офисы, дома, машины", "склады, цистерны, труба", "домики, амбар, стога", "высотки со стеклом", "стенды для сноса"};
+static const float SPAWN[5][4] = {{20.0f, 0.9f, 7.6f, -1.5708f}, {22.4f, 0.9f, 19.0f, 0.0f}, {21.6f, 0.9f, 25.0f, 0.0f}, {20.0f, 0.9f, 7.6f, -1.5708f}, {22.4f, 0.9f, 6.0f, 0.0f}};
+
+static void countTotal() {
+    totalBuild = 1;
+    for (int y = GY + 1; y < NY; y++) for (int z = 0; z < NZ; z++) for (int x = 0; x < NX; x++) if (W[IDX(x, y, z)]) totalBuild++;
+}
+static void ground(u8 a, u8 b) {
+    std::fill(W.begin(), W.end(), 0);
+    for (int z = 0; z < NZ; z++) for (int x = 0; x < NX; x++) {
+        W[IDX(x, 0, z)] = M_DCONC;
+        for (int y = 1; y <= 2; y++) W[IDX(x, y, z)] = M_DIRT;
+        W[IDX(x, GY, z)] = (hash01(x / 3, 0, z / 3) > 0.7f) ? b : a;
+    }
+}
+static void cylinder(int cx, int cz, int y0, int y1, float r, float ri, u8 m) {
+    int R = (int)r + 1;
+    for (int z = -R; z <= R; z++) for (int x = -R; x <= R; x++) {
+        float d2 = (float)(x * x + z * z);
+        if (d2 > r * r || d2 < ri * ri) continue;
+        for (int y = y0; y < y1; y++) if (inb(cx + x, y, cz + z)) W[IDX(cx + x, y, cz + z)] = m;
+    }
+}
+static void sphereFill(int cx, int cy, int cz, float r, u8 m) {
+    int R = (int)r + 1;
+    for (int y = -R; y <= R; y++) for (int z = -R; z <= R; z++) for (int x = -R; x <= R; x++)
+        if (x * x + y * y + z * z <= r * r && inb(cx + x, cy + y, cz + z)) W[IDX(cx + x, cy + y, cz + z)] = m;
+}
+static void tank(int cx, int cz, float r, int h, u8 m) {
+    int y0 = GY + 1;
+    cylinder(cx, cz, y0, y0 + h, r, r - 2, m);
+    cylinder(cx, cz, y0, y0 + 2, r, 0, m);
+    cylinder(cx, cz, y0 + h - 2, y0 + h, r, 0, m);
+    cylinder(cx, cz, y0 + h, y0 + h + 3, 3, 0, M_METAL);
+}
+static void container(int x, int z, int level, bool alongX, u8 col) {
+    int y = GY + 1 + level * 10;
+    int lx = alongX ? 24 : 10, lz = alongX ? 10 : 24;
+    fillBox(x, y, z, x + lx, y + 10, z + lz, col);
+    if (alongX) fillBox(x + 1, y + 1, z + 1, x + lx, y + 9, z + lz - 1, M_AIR);
+    else fillBox(x + 1, y + 1, z + 1, x + lx - 1, y + 9, z + lz, M_AIR);
+}
+static void truck(int x, int z, bool alongX, u8 col) {
+    int y0 = GY + 1;
+    auto B = [&](int u0, int ya, int v0, int u1, int yb2, int v1, u8 m) {
+        if (alongX) fillBox(x + u0, ya, z + v0, x + u1, yb2, z + v1, m); else fillBox(x + v0, ya, z + u0, x + v1, yb2, z + u1, m);
+    };
+    B(0, y0 + 3, 0, 36, y0 + 5, 14, M_BLACK);
+    B(26, y0 + 5, 0, 36, y0 + 16, 14, col);
+    B(33, y0 + 10, 1, 36, y0 + 15, 13, M_GLASS);
+    B(0, y0 + 5, 0, 25, y0 + 20, 14, M_WHITE);
+    for (int u : {3, 10, 28}) { B(u, y0, 0, u + 5, y0 + 5, 2, M_BLACK); B(u, y0, 12, u + 5, y0 + 5, 14, M_BLACK); }
+}
+static void cottage(int x0, int z0, int w, int d, int H, u8 wall, u8 roof) {
+    int yb = GY + 1, t = 2;
+    fillBox(x0, yb, z0, x0 + w, yb + H, z0 + d, wall);
+    fillBox(x0 + t, yb + 2, z0 + t, x0 + w - t, yb + H, z0 + d - t, M_AIR);
+    fillBox(x0 + t, yb, z0 + t, x0 + w - t, yb + 2, z0 + d - t, M_WOOD);
+    fillBox(x0 + t, yb + H - 1, z0 + t, x0 + w - t, yb + H, z0 + d - t, M_WOOD);
+    for (int x = x0 + 8; x + 6 < x0 + w - 6; x += 12) {
+        fillBox(x, yb + 8, z0, x + 6, yb + 15, z0 + t, M_AIR); fillBox(x, yb + 8, z0, x + 6, yb + 15, z0 + 1, M_GLASS);
+        fillBox(x, yb + 8, z0 + d - t, x + 6, yb + 15, z0 + d, M_AIR); fillBox(x, yb + 8, z0 + d - 1, x + 6, yb + 15, z0 + d, M_GLASS);
+    }
+    for (int z = z0 + 8; z + 6 < z0 + d - 6; z += 12) {
+        fillBox(x0, yb + 8, z, x0 + t, yb + 15, z + 6, M_AIR); fillBox(x0, yb + 8, z, x0 + 1, yb + 15, z + 6, M_GLASS);
+        fillBox(x0 + w - t, yb + 8, z, x0 + w, yb + 15, z + 6, M_AIR); fillBox(x0 + w - 1, yb + 8, z, x0 + w, yb + 15, z + 6, M_GLASS);
+    }
+    fillBox(x0 + w / 2 - 4, yb + 2, z0, x0 + w / 2 + 4, yb + 18, z0 + t, M_AIR);
+    for (int k = 0; k < d / 2 + 3; k++) {
+        int y = yb + H + k, zA = z0 - 2 + k, zB = z0 + d + 2 - k;
+        if (zA + 3 > zB) break;
+        fillBox(x0 - 2, y, zA, x0 + w + 2, y + 1, zA + 3, roof);
+        fillBox(x0 - 2, y, zB - 3, x0 + w + 2, y + 1, zB, roof);
+        if (z0 + k < z0 + d - k) { fillBox(x0, y, z0 + k, x0 + t, y + 1, z0 + d - k, wall); fillBox(x0 + w - t, y, z0 + k, x0 + w, y + 1, z0 + d - k, wall); }
+    }
+    // мебель
+    int fy = yb + 2;
+    fillBox(x0 + 6, fy, z0 + d - 12, x0 + 20, fy + 5, z0 + d - 5, M_BLUE);
+    fillBox(x0 + w - 16, fy, z0 + 5, x0 + w - 6, fy + 6, z0 + 14, M_WOOD);
+    fillBox(x0 + w / 2 - 4, fy + 5, z0 + d / 2 - 3, x0 + w / 2 + 6, fy + 6, z0 + d / 2 + 4, M_WOOD);
+}
+static void haystack(int cx, int cz, float r) {
+    int y0 = GY + 1; int R = (int)r + 1;
+    for (int y = 0; y <= R; y++) for (int z = -R; z <= R; z++) for (int x = -R; x <= R; x++)
+        if (x * x + z * z + y * y * 1.8f <= r * r && inb(cx + x, y0 + y, cz + z)) W[IDX(cx + x, y0 + y, cz + z)] = M_YELLOW;
+}
+static bool freeSpot(int x, int z, int s) {
+    for (int dz = -s; dz <= s; dz += s) for (int dx = -s; dx <= s; dx += s) if (getv(x + dx, GY + 1, z + dz)) return false;
+    return true;
+}
+
+static void genIndustrial(int s) {
+    switch (s) {
+    case 0:
+        rngS = 101; ground(M_DCONC, M_CONC);
+        for (int z = 0; z < NZ; z++) for (int x = 0; x < NX; x++) if (x < 6 || z < 6 || x >= NX - 6 || z >= NZ - 6) W[IDX(x, GY, z)] = M_GRASS;
+        for (int x = 96; x < 128; x++) for (int z = 6; z < NZ - 6; z++) if (x == 111 || x == 112) { if ((z / 8) % 2 == 0) W[IDX(x, GY, z)] = M_LINE; }
+        break;
+    case 1:
+        building(10, 10, 84, 64, 1, 52, M_METAL, M_DCONC, M_METAL, 2, false);
+        for (int i = 0; i < 16; i++) crate(18 + (int)(rf() * 62), 18 + (int)(rf() * 40), 8 + (int)(rf() * 5));
+        break;
+    case 2:
+        building(130, 10, 84, 64, 1, 46, M_BRICK, M_DCONC, M_DCONC, 3, false);
+        for (int i = 0; i < 6; i++) { int x = 140 + i * 12, z = 20 + (i % 3) * 16; fillBox(x, GY + 3, z, x + 8, GY + 14, z + 10, M_METAL); fillBox(x + 1, GY + 14, z + 1, x + 7, GY + 18, z + 9, M_ORANGE); }
+        break;
+    case 3:
+        tank(34, 130, 14, 52, M_METAL); tank(70, 130, 14, 44, M_WHITE); tank(34, 172, 14, 60, M_METAL); tank(70, 172, 14, 40, M_BLUE);
+        fillBox(48, GY + 10, 129, 56, GY + 13, 132, M_METAL); fillBox(48, GY + 10, 171, 56, GY + 13, 174, M_METAL);
+        fillBox(33, GY + 10, 144, 36, GY + 13, 158, M_METAL);
+        break;
+    case 4: {
+        int y0 = GY + 1;
+        cylinder(180, 170, y0, y0 + 6, 12, 0, M_CONC);
+        cylinder(180, 170, y0 + 6, y0 + 104, 9, 6, M_BRICK);
+        for (int k = 14; k < 100; k += 22) cylinder(180, 170, y0 + k, y0 + k + 4, 9, 6, M_ORANGE);
+        break; }
+    case 5: {
+        const u8 cc[5] = {M_CARRED, M_BLUE, M_GREEN, M_ORANGE, M_YELLOW};
+        for (int i = 0; i < 4; i++) for (int j = 0; j < 3; j++) {
+            int hgt = 1 + (int)(rf() * 3);
+            for (int l = 0; l < hgt; l++) container(130 + i * 27, 88 + j * 14, l, true, cc[rnd() % 5]);
+        }
+        for (int i = 0; i < 3; i++) container(14 + i * 27, 196, 0, false, cc[i]);
+        break; }
+    case 6:
+        building(96, 140, 44, 32, 2, 24, M_TILE, M_CONC, M_DCONC, 3, true);
+        truck(20, 90, true, M_CARRED); truck(60, 92, true, M_BLUE); truck(160, 150, false, M_YELLOW);
+        break;
+    case 7:
+        for (int i = 0; i < 8; i++) lamp(8 + i * 28, 80);
+        fenceLine(6, 214, 100, 215); fenceLine(130, 214, 216, 215);
+        tree(10, 100, 14); tree(210, 100, 14); tree(10, 150, 14); tree(210, 60, 14);
+        countTotal();
+        break;
+    }
+}
+
+static void genVillage(int s) {
+    switch (s) {
+    case 0:
+        rngS = 202; ground(M_GRASS, M_GRASS2);
+        for (int z = 0; z < NZ; z++) for (int x = 0; x < NX; x++) if ((z >= 100 && z < 116) || (x >= 100 && x < 116)) W[IDX(x, GY, z)] = (hash01(x, 1, z) > 0.8f) ? M_SIDEW : M_DIRT;
+        break;
+    case 1: cottage(14, 24, 34, 24, 26, M_WHITE, M_ROOF); cottage(60, 28, 30, 22, 26, M_YELLOW, M_ROOF); break;
+    case 2: cottage(130, 22, 34, 24, 26, M_ORANGE, M_ROOF); cottage(176, 26, 32, 24, 26, M_WHITE, M_BRICK); break;
+    case 3: cottage(16, 140, 32, 22, 26, M_YELLOW, M_ROOF); cottage(60, 144, 30, 22, 26, M_WHITE, M_ROOF); cottage(24, 182, 34, 22, 26, M_TILE, M_ROOF); break;
+    case 4: cottage(134, 142, 34, 24, 26, M_WHITE, M_ROOF); cottage(180, 146, 30, 22, 26, M_ORANGE, M_ROOF); break;
+    case 5: cottage(130, 176, 56, 36, 36, M_CARRED, M_WOOD); haystack(120, 196, 9); haystack(108, 206, 7); haystack(204, 130, 8); break;
+    case 6:
+        carV(40, 104, true, M_BLUE); carV(150, 104, true, M_CARRED); carV(104, 40, false, M_WHITE); carV(104, 160, false, M_GREEN);
+        for (int i = 0; i < 40; i++) { int x = 6 + (int)(rf() * 210), z = 6 + (int)(rf() * 210); if ((x > 92 && x < 124) || (z > 92 && z < 124)) continue; if (freeSpot(x, z, 8)) tree(x, z, 12 + (int)(rf() * 8)); }
+        break;
+    case 7:
+        fenceLine(10, 60, 100, 61); fenceLine(124, 60, 216, 61); fenceLine(10, 134, 100, 135); fenceLine(124, 134, 216, 135);
+        fenceLine(10, 20, 11, 60); fenceLine(124, 100, 125, 134);
+        countTotal();
+        break;
+    }
+}
+
+static void genDowntown(int s) {
+    switch (s) {
+    case 0: rngS = 303; genTerrain(); break;
+    case 1: building(12, 12, 70, 70, 5, 20, M_GLASS, M_CONC, M_DCONC, 3, true); break;
+    case 2: building(142, 12, 66, 70, 4, 20, M_TILE, M_CONC, M_DCONC, 3, true); break;
+    case 3: building(12, 142, 70, 66, 5, 20, M_BLUE, M_CONC, M_DCONC, 3, true); break;
+    case 4: building(142, 142, 66, 66, 3, 20, M_GLASS, M_DCONC, M_DCONC, 3, true); break;
+    case 5: {
+        const u8 cols[6] = {M_CARRED, M_BLUE, M_YELLOW, M_WHITE, M_GREEN, M_ORANGE};
+        for (int i = 0; i < 4; i++) { carV(20 + i * 50, 96, true, cols[i % 6]); carV(96, 30 + i * 52, false, cols[(i + 2) % 6]); carV(40 + i * 40, 118, true, cols[(i + 4) % 6]); }
+        break; }
+    case 6:
+        for (int i = 0; i < 4; i++) { int zz = 30 + i * 52; lamp(91, zz); lamp(133, zz); lamp(zz, 91); lamp(zz, 133); }
+        for (int z = 20; z <= 70; z += 18) { tree(88, z, 12); tree(134, z + 90, 12); }
+        break;
+    case 7: countTotal(); break;
+    }
+}
+
+static void genRange(int s) {
+    int y0 = GY + 1;
+    switch (s) {
+    case 0: rngS = 404; ground(M_DCONC, M_CONC); for (int z = 0; z < NZ; z++) for (int x = 0; x < NX; x++) if (x < 5 || z < 5 || x >= NX - 5 || z >= NZ - 5) W[IDX(x, GY, z)] = M_GRASS; break;
+    case 1: fillBox(20, y0, 70, 100, y0 + 36, 73, M_BRICK); fillBox(104, y0, 70, 108, y0 + 36, 73, M_CONC); break;
+    case 2:
+        for (int l = 0; l < 28; l++) for (int b = 0; b < 3; b++) {
+            if (l % 2 == 0) fillBox(120, y0 + l * 3, 70 + b * 6, 138, y0 + l * 3 + 3, 76 + b * 6, M_WOOD);
+            else fillBox(120 + b * 6, y0 + l * 3, 70, 126 + b * 6, y0 + l * 3 + 3, 88, M_TRUNK);
+        }
+        break;
+    case 3:
+        for (int r = 0; r < 6; r++) for (int i = 0; i < 6 - r; i++) crate(30 + r * 4 + i * 8, 110, 8);
+        for (int r = 1; r < 6; r++) for (int i = 0; i < 6 - r; i++) { int x = 30 + r * 4 + i * 8; fillBox(x, y0 + r * 8, 110, x + 8, y0 + r * 8 + 8, 118, M_WOOD); fillBox(x, y0 + r * 8 + 4, 110, x + 8, y0 + r * 8 + 5, 118, M_TRUNK); }
+        for (int r = 0; r < 6; r++) for (int i = 0; i < 12; i++) { int x = 110 + i * 8; fillBox(x, y0 + r * 8, 110, x + 8, y0 + r * 8 + 8, 118, ((i + r) & 1) ? M_WOOD : M_TRUNK); }
+        break;
+    case 4: {
+        const u8 cols[6] = {M_CARRED, M_BLUE, M_YELLOW, M_WHITE, M_GREEN, M_ORANGE};
+        for (int i = 0; i < 6; i++) carV(14 + i * 34, 150, true, cols[i]);
+        fillBox(190, y0, 60, 198, y0 + 100, 68, M_CONC);
+        for (int i = 0; i < 14; i++) fillBox(30 + i * 10, y0, 180, 32 + i * 10, y0 + 28, 194, M_BRICK);
+        break; }
+    case 5:
+        fillBox(124, y0, 170, 130, y0 + 40, 176, M_CONC); fillBox(190, y0, 170, 196, y0 + 40, 176, M_CONC);
+        fillBox(118, y0 + 40, 166, 202, y0 + 45, 182, M_DCONC);
+        fillBox(118, y0 + 45, 166, 202, y0 + 48, 167, M_METAL); fillBox(118, y0 + 45, 181, 202, y0 + 48, 182, M_METAL);
+        break;
+    case 6: sphereFill(170, y0 + 18, 30, 18, M_METAL); sphereFill(100, y0 + 10, 40, 10, M_CARRED); break;
+    case 7: fillBox(100, y0, 40, 140, y0 + 30, 41, M_GLASS); fillBox(100, y0, 46, 140, y0 + 30, 47, M_GLASS); countTotal(); break;
+    }
+}
+
+static void genStep(int s) {
+    switch (curMap) {
+    case 0: genCity(s); break;
+    case 1: genIndustrial(s); break;
+    case 2: genVillage(s); break;
+    case 3: genDowntown(s); break;
+    default: genRange(s); break;
+    }
+}
+
 // ------------------------------------------------------------------ интерфейс
 struct Settings { float sens = 0.0030f, fov = 75, shake = 1.0f, dist = 70, vol = 0.8f, shadows = 1.0f; } S;
-enum State { ST_LOADING, ST_MENU, ST_SETTINGS, ST_GAME, ST_PAUSE };
+enum State { ST_LOADING, ST_MENU, ST_SETTINGS, ST_GAME, ST_PAUSE, ST_MAPS };
 static State state = ST_LOADING, prevState = ST_MENU, loadTarget = ST_MENU;
 
 static Font gFont; static bool fontOK = false;
@@ -842,9 +1070,9 @@ static int menuList(const char **items, int n, float x, float y0, float size, fl
 // ------------------------------------------------------------------ игрок и инструменты
 struct Player { Vector3 pos{0, 0, 0}, vel{0, 0, 0}; float yaw = 0, pitch = 0; bool ground = false; } pl;
 static int tool = 0; static float cool = 0, swing = 0; static bool swingHit = false;
-static const char *TOOLN[5] = {"КУВАЛДА", "ВИНТОВКА", "ГРАНАТА", "РАКЕТНИЦА", "C4"};
-static const char *TOOLH[5] = {"ЛКМ — удар", "ЛКМ (держать) — огонь", "ЛКМ — бросить", "ЛКМ — выстрел", "ЛКМ — поставить    ПКМ — взорвать"};
-static float gameT = 0; static int skipMouse = 0;
+static const char *TOOLN[8] = {"КУВАЛДА", "ВИНТОВКА", "ГРАНАТА", "РАКЕТНИЦА", "C4", "ДРОБОВИК", "РЕЗАК", "ШАР"};
+static const char *TOOLH[8] = {"ЛКМ — удар", "ЛКМ (держать) — огонь", "ЛКМ — бросить", "ЛКМ — выстрел", "ЛКМ — поставить    ПКМ — взорвать", "ЛКМ — залп", "ЛКМ (держать) — резать", "ЛКМ — бросить разрушающий шар"};
+static float gameT = 0; static int skipMouse = 0; static int gameFrames = 0;
 
 static Vector3 fwdVec() { float cp = cosf(pl.pitch); return Vector3{sinf(pl.yaw) * cp, sinf(pl.pitch), cosf(pl.yaw) * cp}; }
 static bool pcol(Vector3 p) {
@@ -857,7 +1085,7 @@ static bool pcol(Vector3 p) {
 }
 
 static void spawnPlayer() {
-    pl.pos = Vector3{22.2f, 0.9f, 7.6f}; pl.vel = Vector3{0, 0, 0}; pl.yaw = -PI / 2; pl.pitch = 0.05f; pl.ground = false;
+    pl.pos = Vector3{SPAWN[curMap][0], SPAWN[curMap][1], SPAWN[curMap][2]}; pl.vel = Vector3{0, 0, 0}; pl.yaw = SPAWN[curMap][3]; pl.pitch = 0.05f; pl.ground = false;
 }
 
 static void updatePlayer(float dt) {
@@ -904,9 +1132,9 @@ static void updateTools(float dt, Vector3 eye, Vector3 fwd) {
     Vector3 rt = Vector3{-cosf(pl.yaw), 0, sinf(pl.yaw)};
     cool -= dt;
     bool lmb = IsMouseButtonDown(MOUSE_BUTTON_LEFT), lmbP = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-    for (int i = 0; i < 5; i++) if (IsKeyPressed(KEY_ONE + i)) tool = i;
+    for (int i = 0; i < 8; i++) if (IsKeyPressed(KEY_ONE + i)) tool = i;
     float wh = GetMouseWheelMove();
-    if (wh > 0) tool = (tool + 4) % 5; else if (wh < 0) tool = (tool + 1) % 5;
+    if (wh > 0) tool = (tool + 7) % 8; else if (wh < 0) tool = (tool + 1) % 8;
     switch (tool) {
     case 0:
         if (lmbP && cool <= 0) { cool = 0.5f; swing = 0.0001f; swingHit = false; }
@@ -949,6 +1177,40 @@ static void updateTools(float dt, Vector3 eye, Vector3 fwd) {
             shakeAmt = std::max(shakeAmt, 0.1f);
         }
         break;
+    case 5:
+        if (lmbP && cool <= 0) {
+            cool = 0.8f; play(sShot, 1.0f, 0.6f);
+            quiet = true;
+            for (int i = 0; i < 9; i++) {
+                Vector3 dir = Vector3Normalize(Vector3{fwd.x + rr(-0.06f, 0.06f), fwd.y + rr(-0.06f, 0.06f), fwd.z + rr(-0.06f, 0.06f)});
+                Hit h = raycast(eye, dir, 40);
+                Vector3 end = h.ok ? h.pos : Vector3Add(eye, Vector3Scale(dir, 40));
+                tracers.push_back(Tracer{Vector3Add(eye, Vector3Add(Vector3Scale(fwd, 0.7f), Vector3{0, -0.15f, 0})), end, 0.05f});
+                if (h.ok) explode(Vector3Add(h.pos, Vector3Scale(dir, 0.05f)), 2.2f, 2.5f, 10, false, 0.0f);
+            }
+            quiet = false; play(sHit, 0.8f, 0.7f);
+            pl.pitch += 0.03f; shakeAmt = std::max(shakeAmt, 0.12f);
+        }
+        break;
+    case 6:
+        if (lmb && cool <= 0) {
+            cool = 0.03f;
+            Hit h = raycast(eye, fwd, 7.0f);
+            Vector3 end = h.ok ? h.pos : Vector3Add(eye, Vector3Scale(fwd, 7.0f));
+            tracers.push_back(Tracer{Vector3Add(eye, Vector3Add(Vector3Scale(fwd, 0.6f), Vector3{0, -0.12f, 0})), end, 0.04f});
+            if (h.ok) {
+                quiet = true; explode(Vector3Add(h.pos, Vector3Scale(fwd, 0.05f)), 1.7f, 1.0f, 6, false, 0.0f); quiet = false;
+                addDeb(h.pos, Vector3{rr(-2, 2), rr(0, 3), rr(-2, 2)}, Color{255, 170, 60, 255}, 0.05f, 0.3f, 1);
+                addDeb(h.pos, Vector3{rr(-2, 2), rr(0, 3), rr(-2, 2)}, Color{255, 230, 140, 255}, 0.04f, 0.25f, 1);
+            }
+        }
+        break;
+    case 7:
+        if (lmbP && cool <= 0 && balls.size() < 6) {
+            cool = 0.9f; play(sThrow, 0.8f, 0.6f);
+            balls.push_back(Ball{Vector3Add(eye, Vector3Scale(fwd, 0.8f)), Vector3Add(Vector3Scale(fwd, 22.0f), Vector3{pl.vel.x, 1.0f, pl.vel.z}), 15.0f, 0.0f});
+        }
+        break;
     case 4:
         if (lmbP && cool <= 0) {
             cool = 0.3f;
@@ -961,6 +1223,32 @@ static void updateTools(float dt, Vector3 eye, Vector3 fwd) {
 }
 
 static void updateProjectiles(float dt) {
+    for (size_t i = 0; i < balls.size();) {
+        Ball &b = balls[i];
+        b.t -= dt; b.cd -= dt;
+        b.v.y -= 9.8f * dt;
+        const float rad = 0.45f;
+        for (int ax = 0; ax < 3; ax++) {
+            Vector3 np = b.p;
+            float *pv = (ax == 0) ? &np.x : (ax == 1 ? &np.y : &np.z);
+            float *vv = (ax == 0) ? &b.v.x : (ax == 1 ? &b.v.y : &b.v.z);
+            *pv += *vv * dt;
+            float sgn = (*vv >= 0) ? 1.0f : -1.0f;
+            Vector3 probe = np; (ax == 0 ? probe.x : (ax == 1 ? probe.y : probe.z)) += sgn * rad;
+            bool hit = solidM(probe.x, probe.y, probe.z);
+            if (!hit) { Vector3 p2 = probe; float *a2 = (ax == 0) ? &p2.z : &p2.x; *a2 += 0.3f; hit = solidM(p2.x, p2.y, p2.z); }
+            if (hit) {
+                float sp = Vector3Length(b.v);
+                if (sp > 4.0f && b.cd <= 0) {
+                    quiet = true; explode(probe, std::min(8.0f, 3.5f + sp * 0.25f), sp * 0.3f, 70, false, 0.0f); quiet = false;
+                    play(sHit, 0.9f, 0.5f); shakeAmt = std::max(shakeAmt, 0.08f * sp / (1 + Vector3Distance(probe, camPos) * 0.3f));
+                    b.cd = 0.08f;
+                }
+                *vv *= -0.45f; b.v.x *= 0.92f; b.v.z *= 0.92f;
+            } else b.p = np;
+        }
+        if (b.t <= 0 || b.p.y < -5) balls.erase(balls.begin() + i); else i++;
+    }
     for (size_t i = 0; i < bombs.size();) {
         Bomb &b = bombs[i];
         if (!b.stuck) {
@@ -1106,6 +1394,7 @@ static void renderScene(const Camera3D &cam, float aspect, float maxDist) {
     drawWorld(cam, aspect, maxDist);
     if (gShaderOn) BeginShaderMode(gDebSh);
     for (auto &d : debs) if (d.type == 0) DrawCube(d.p, d.s, d.s, d.s, d.c);
+    for (auto &b : balls) DrawSphere(b.p, 0.45f, Color{85, 88, 98, 255});
     if (gShaderOn) EndShaderMode();
     for (auto &b : bombs) {
         if (b.c4) {
@@ -1132,8 +1421,7 @@ static void renderScene(const Camera3D &cam, float aspect, float maxDist) {
 // ------------------------------------------------------------------ загрузка / сброс мира
 static int genStage = 0, meshNext = 0;
 static float dispProg = 0, loadT = 0;
-static const char *STAGE_TXT[GEN_STAGES + 1] = {"Заливаем асфальт и траву", "Строим офисный центр", "Ставим жилые дома", "Кладём кирпич",
-                                                "Достраиваем кварталы", "Завозим склад и ящики", "Возводим второй офис", "Парковка, деревья, фонари", "Собираем геометрию"};
+static const char *STAGE_TXT[GEN_STAGES + 1] = {"Готовим местность", "Возводим главные здания", "Ставим постройки", "Достраиваем кварталы", "Доделываем детали", "Завозим грузы и технику", "Добавляем объекты", "Деревья, фонари, ограды", "Собираем геометрию"};
 static const char *TIPS[] = {"Кувалда пробивает стены вблизи, ракета выносит целые этажи.",
                              "Если убрать опору, дом начнёт падать — целься в основание.",
                              "С4 можно расставить по всему зданию и взорвать одновременно.",
@@ -1143,7 +1431,7 @@ static const char *TIPS[] = {"Кувалда пробивает стены вб�
 static void startGen(State target) {
     for (int i = 0; i < NCH; i++) { if (hasMesh[i]) { UnloadMesh(chunkMesh[i]); hasMesh[i] = false; } inQ[i] = 0; }
     for (auto &b : bodies) if (b.mesh.vertexCount > 0) UnloadMesh(b.mesh);
-    bodies.clear(); debs.clear(); bombs.clear(); rockets.clear(); tracers.clear(); dirtyQ.clear();
+    balls.clear(); bodies.clear(); debs.clear(); bombs.clear(); rockets.clear(); tracers.clear(); dirtyQ.clear();
     destroyed = 0; shakeAmt = 0; genStage = 0; meshNext = 0; dispProg = 0; loadT = 0;
     state = ST_LOADING; loadTarget = target;
 }
@@ -1155,7 +1443,7 @@ static void loadStep() {
 
 static void startGame() {
     spawnPlayer(); tool = 0; cool = 0; swing = 0; gameT = 0;
-    bombs.clear(); rockets.clear(); tracers.clear();
+    bombs.clear(); rockets.clear(); tracers.clear(); balls.clear(); gameFrames = 0;
     state = ST_GAME; DisableCursor(); skipMouse = 2;
 }
 
@@ -1190,9 +1478,9 @@ void main(){
   float sun = max(dot(n, sunDir), 0.0);
   float sh = shadowOn > 0.5 ? shadowF(wpos, n) : 1.0;
   float hemi = 0.5 + 0.5*n.y;
-  vec3 amb = mix(vec3(0.38,0.40,0.48), vec3(0.62,0.68,0.80), hemi);
+  vec3 amb = mix(vec3(0.32,0.34,0.42), vec3(0.52,0.58,0.70), hemi);
   float g = 0.93 + 0.14*hash3(floor(wpos*25.0 - n*0.5));
-  vec3 col = fragColor.rgb * g * (amb + vec3(1.0,0.90,0.74) * sun * 0.66 * sh);
+  vec3 col = fragColor.rgb * g * (amb + vec3(1.0,0.90,0.74) * sun * 0.55 * sh);
   vec3 v = normalize(camPos - wpos); vec3 hv = normalize(sunDir + v);
   col += vec3(1.0,0.95,0.85) * pow(max(dot(n,hv),0.0), 40.0) * 0.10 * sun * sh;
   vec3 bl = boomPos - wpos; float bd = length(bl) + 0.001;
@@ -1286,7 +1574,7 @@ void main(){
         sShot = makeSound(0.15f, 30, 0.5f, 0, 1.0f); sThrow = makeSound(0.12f, 40, 0.2f, 0, 0.6f); sBeep = makeSound(0.12f, 25, 1.0f, 1200, 0.5f);
     }
     startGen(ST_MENU);
-    double tAll = 0; int menuFrames = 0, gameFrames = 0; int dragging = -1;
+    double tAll = 0; int menuFrames = 0; int dragging = -1;
     bool shotLoad = false;
 
     while (!WindowShouldClose()) {
@@ -1326,7 +1614,7 @@ void main(){
             menuFrames++;
             camPos = Vector3{22.4f, 8, 22.4f};
         }
-        if (state == ST_MENU && IsKeyPressed(KEY_ENTER)) startGame();
+        if (state == ST_MENU && IsKeyPressed(KEY_ENTER)) state = ST_MAPS;
         if (state == ST_SETTINGS && IsKeyPressed(KEY_ESCAPE)) { state = prevState; if (state == ST_GAME) DisableCursor(); }
         if (state == ST_PAUSE && IsKeyPressed(KEY_ESCAPE)) { state = ST_GAME; DisableCursor(); skipMouse = 2; }
         if (state != ST_LOADING) processDirty();
@@ -1355,7 +1643,7 @@ void main(){
             char pc[32]; snprintf(pc, sizeof(pc), "%d%%", (int)(dispProg * 100));
             T(pc, lx + bw - TW(pc, 22 * ui), by + 14 * ui, 22 * ui, Color{200, 200, 200, 255});
             if (shots && !shotLoad && dispProg > 0.5f) { shotLoad = true; shot("01_loading.png"); }
-        } else if (state == ST_MENU || ((state == ST_SETTINGS || state == ST_PAUSE) && prevState == ST_MENU && false)) {
+        } else if (state == ST_MENU || state == ST_MAPS) {
             float a = (float)tAll * 0.07f;
             Camera3D cam = {};
             cam.position = Vector3{22.4f + cosf(a) * 36, 12.0f, 22.4f + sinf(a) * 36};
@@ -1367,12 +1655,22 @@ void main(){
             T("VOXSMASH", lx, 80 * ui, 84 * ui, Color{245, 245, 245, 255});
             DrawRectangle((int)lx, (int)(80 * ui + 96 * ui), (int)(130 * ui), (int)(6 * ui), ACC);
             T("ВОКСЕЛЬНАЯ ПЕСОЧНИЦА РАЗРУШЕНИЯ", lx, 80 * ui + 112 * ui, 20 * ui, Color{175, 175, 180, 255});
-            const char *items[3] = {"ИГРАТЬ", "НАСТРОЙКИ", "ВЫХОД"};
-            int c = menuList(items, 3, lx, 330 * ui, 36 * ui, 62 * ui);
-            T("v0.1   оригинальная игра", lx, SH - 44 * ui, 16 * ui, Color{150, 150, 155, 255});
-            if (c == 0) startGame();
-            else if (c == 1) { prevState = ST_MENU; state = ST_SETTINGS; }
-            else if (c == 2) { EndDrawing(); break; }
+            T("v0.2   оригинальная игра", lx, SH - 44 * ui, 16 * ui, Color{150, 150, 155, 255});
+            if (state == ST_MENU) {
+                const char *items[3] = {"ИГРАТЬ", "НАСТРОЙКИ", "ВЫХОД"};
+                int c = menuList(items, 3, lx, 330 * ui, 36 * ui, 62 * ui);
+                if (c == 0) state = ST_MAPS;
+                else if (c == 1) { prevState = ST_MENU; state = ST_SETTINGS; }
+                else if (c == 2) { EndDrawing(); break; }
+            } else {
+                T("ВЫБОР КАРТЫ", lx, 270 * ui, 26 * ui, Color{200, 200, 205, 255});
+                const char *items[6] = {MAPN[0], MAPN[1], MAPN[2], MAPN[3], MAPN[4], "НАЗАД"};
+                for (int i = 0; i < 5; i++) T(MAPD[i], lx + 250 * ui, 320 * ui + i * 52 * ui + 10 * ui, 17 * ui, Color{150, 150, 158, 255});
+                int c = menuList(items, 6, lx, 320 * ui, 30 * ui, 52 * ui);
+                if (c >= 0 && c < 5) { curMap = c; startGen(ST_GAME); }
+                else if (c == 5) state = ST_MENU;
+                if (IsKeyPressed(KEY_ESCAPE)) state = ST_MENU;
+            }
             if (shots && menuFrames == 60) shot("02_menu.png");
         }
         if (state == ST_GAME || state == ST_PAUSE || (state == ST_SETTINGS && prevState != ST_MENU)) {
@@ -1406,10 +1704,24 @@ void main(){
                     DrawRectanglePro(Rectangle{ox + 60 * ui, oy - 60 * ui, 560 * ui, 78 * ui}, Vector2{560 * ui, 39 * ui}, -5, Color{70, 84, 66, 255});
                     DrawRectanglePro(Rectangle{ox - 500 * ui, oy - 150 * ui, 40 * ui, 100 * ui}, Vector2{0, 0}, -5, dark);
                     DrawRectangle((int)(ox - 90 * ui), (int)(oy - 40 * ui), (int)(30 * ui), (int)(90 * ui), mid);
-                } else {
+                } else if (tool == 4) {
                     DrawRectanglePro(Rectangle{ox, oy - 100 * ui, 200 * ui, 110 * ui}, Vector2{100 * ui, 55 * ui}, -8, Color{205, 200, 182, 255});
                     DrawRectanglePro(Rectangle{ox, oy - 100 * ui, 170 * ui, 20 * ui}, Vector2{85 * ui, 8 * ui}, -8, dark);
                     DrawCircle((int)(ox + 70 * ui), (int)(oy - 125 * ui), 8 * ui, fmodf((float)GetTime(), 0.8f) < 0.2f ? RED : Color{90, 20, 20, 255});
+                } else if (tool == 5) {
+                    DrawRectanglePro(Rectangle{ox + 40 * ui, oy - 80 * ui, 460 * ui, 34 * ui}, Vector2{460 * ui, 17 * ui}, -6, dark);
+                    DrawRectanglePro(Rectangle{ox + 40 * ui, oy - 50 * ui, 460 * ui, 34 * ui}, Vector2{460 * ui, 17 * ui}, -6, Color{55, 58, 66, 255});
+                    DrawRectanglePro(Rectangle{ox + 40 * ui, oy - 60 * ui, 170 * ui, 90 * ui}, Vector2{170 * ui, 0}, -6, Color{96, 64, 38, 255});
+                    if (cool > 0.7f) DrawCircle((int)(ox - 430 * ui), (int)(oy - 140 * ui), 44 * ui, Color{255, 210, 110, 230});
+                } else if (tool == 6) {
+                    DrawRectanglePro(Rectangle{ox, oy - 90 * ui, 300 * ui, 80 * ui}, Vector2{300 * ui, 40 * ui}, -4, Color{200, 90, 30, 255});
+                    DrawRectanglePro(Rectangle{ox - 290 * ui, oy - 106 * ui, 80 * ui, 36 * ui}, Vector2{80 * ui, 18 * ui}, -4, dark);
+                    DrawRectangle((int)(ox - 80 * ui), (int)(oy - 40 * ui), (int)(40 * ui), (int)(110 * ui), mid);
+                    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) DrawCircle((int)(ox - 380 * ui), (int)(oy - 112 * ui), 28 * ui, Color{255, 190, 80, 240});
+                } else {
+                    DrawCircle((int)ox, (int)(oy - 90 * ui), 110 * ui, Color{70, 72, 82, 255});
+                    DrawCircle((int)(ox - 34 * ui), (int)(oy - 124 * ui), 36 * ui, Color{120, 124, 136, 255});
+                    DrawRectangle((int)(ox - 6 * ui), (int)(oy - 290 * ui), (int)(12 * ui), (int)(100 * ui), mid);
                 }
             }
             // прицел и HUD
@@ -1423,8 +1735,8 @@ void main(){
             T(buf, 24 * ui, 38 * ui, 26 * ui, Color{255, 255, 255, 240});
             snprintf(buf, sizeof(buf), "%d FPS", GetFPS());
             T(buf, SW - 110 * ui, 20 * ui, 18 * ui, Color{200, 200, 200, 190});
-            for (int i = 0; i < 5; i++) {
-                float sw2 = 78 * ui, x = SW * 0.5f - 2.5f * sw2 + i * sw2, y = SH - 74 * ui;
+            for (int i = 0; i < 8; i++) {
+                float sw2 = 78 * ui, x = SW * 0.5f - 4.0f * sw2 + i * sw2, y = SH - 74 * ui;
                 DrawRectangle((int)x + 3, (int)y, (int)sw2 - 6, (int)(56 * ui), Color{0, 0, 0, (u8)(i == tool ? 190 : 110)});
                 if (i == tool) DrawRectangleLinesEx(Rectangle{x + 3, y, sw2 - 6, 56 * ui}, 2 * ui, ACC);
                 snprintf(buf, sizeof(buf), "%d", i + 1); T(buf, x + 9, y + 4, 16 * ui, Color{190, 190, 190, 255});
@@ -1432,7 +1744,7 @@ void main(){
             }
             float hw = TW(TOOLH[tool], 18 * ui); T(TOOLH[tool], SW * 0.5f - hw * 0.5f, SH - 106 * ui, 18 * ui, Color{235, 235, 235, 220});
             if (gameT < 9.0f && state == ST_GAME) {
-                const char *hl = "WASD — ходить    Shift — бег    Пробел — прыжок    1-5 / колесо — оружие    N — новый город    Esc — пауза";
+                const char *hl = "WASD — ходить    Shift — бег    Пробел — прыжок    1-8 / колесо — оружие    N — новый город    Esc — пауза";
                 float w2 = TW(hl, 16 * ui); T(hl, SW * 0.5f - w2 * 0.5f, 28 * ui + 40 * ui, 16 * ui, Color{255, 255, 255, (u8)(gameT > 7 ? 255 * (9 - gameT) / 2 : 230)});
             }
             if (state == ST_PAUSE) {
@@ -1476,16 +1788,38 @@ void main(){
         // ---------------- сценарий скриншотов
         if (shots && state == ST_MENU && menuFrames == 62) startGame();
         if (shots && state == ST_GAME) {
-            if (gameFrames == 20) shot("03_game.png");
-            if (gameFrames == 21) { explode(Vector3{15.0f, 3.0f, 7.6f}, 22, 11, 900, true, 1.4f); }
-            if (gameFrames == 40) shot("04_after_rocket.png");
-            if (gameFrames == 41) { explode(Vector3{15.0f, 6.5f, 4.0f}, 26, 12, 900, true, 1.6f); explode(Vector3{15.0f, 6.5f, 11.0f}, 26, 12, 900, true, 1.6f); }
-            if (gameFrames == 70) shot("05_collapse1.png");
-            if (gameFrames == 130) shot("06_collapse2.png");
-            if (gameFrames == 240) {
-                shot("07_settled.png");
-                printf("destroyed=%ld total=%ld debs=%zu bodies=%zu fps=%d\n", destroyed, totalBuild, debs.size(), bodies.size(), GetFPS()); fflush(stdout);
-                EndDrawing(); break;
+            bool nextMap = false;
+            if (curMap == 0) {
+                if (gameFrames == 20) shot("03_game.png");
+                if (gameFrames == 21) { explode(Vector3{15.0f, 3.0f, 7.6f}, 22, 11, 900, true, 1.4f); }
+                if (gameFrames == 40) shot("04_after_rocket.png");
+                if (gameFrames == 41) { explode(Vector3{15.0f, 6.5f, 4.0f}, 26, 12, 900, true, 1.6f); explode(Vector3{15.0f, 6.5f, 11.0f}, 26, 12, 900, true, 1.6f); }
+                if (gameFrames == 70) shot("05_collapse1.png");
+                if (gameFrames == 130) shot("06_collapse2.png");
+                if (gameFrames == 240) {
+                    shot("07_settled.png");
+                    printf("map0 destroyed=%ld total=%ld debs=%zu bodies=%zu fps=%d\n", destroyed, totalBuild, debs.size(), bodies.size(), GetFPS()); fflush(stdout);
+                    nextMap = true;
+                }
+            } else {
+                char nm[32];
+                if (gameFrames == 15) { snprintf(nm, sizeof(nm), "m%d_a.png", curMap); shot(nm); }
+                if (gameFrames == 16) {
+                    Vector3 e = {pl.pos.x, pl.pos.y + 1.6f, pl.pos.z}, f = fwdVec();
+                    Hit h = raycast(e, f, 60);
+                    Vector3 c = h.ok ? h.pos : Vector3Add(e, Vector3Scale(f, 10));
+                    explode(c, 26, 12, 900, true, 1.6f); explode(Vector3Add(c, Vector3{0, 2.5f, 0}), 22, 11, 700, true, 1.4f);
+                }
+                if (gameFrames == 45) { snprintf(nm, sizeof(nm), "m%d_b.png", curMap); shot(nm); }
+                if (gameFrames == 120) {
+                    snprintf(nm, sizeof(nm), "m%d_c.png", curMap); shot(nm);
+                    printf("map%d destroyed=%ld total=%ld bodies=%zu fps=%d\n", curMap, destroyed, totalBuild, bodies.size(), GetFPS()); fflush(stdout);
+                    nextMap = true;
+                }
+            }
+            if (nextMap) {
+                if (curMap < 4) { curMap++; startGen(ST_GAME); }
+                else { EndDrawing(); break; }
             }
         }
         EndDrawing();
