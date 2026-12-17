@@ -3,6 +3,7 @@
 #include "raymath.h"
 #include "rlgl.h"
 #include <vector>
+#include <map>
 #include <cstdint>
 #include <cmath>
 #include <cstring>
@@ -140,7 +141,10 @@ static bool hasMesh[NCH];
 static std::vector<int> dirtyQ;
 static u8 inQ[NCH];
 static Material gMat;
-static Shader gWorldSh, gDebSh, gPostSh;
+static Shader gWorldSh, gDebSh, gPostSh, gDepthSh, gSkySh;
+static Material gShMat;
+static RenderTexture2D gShadow; static bool gShadowOn = false; static Matrix gLightVP;
+static const int SHADOW_RES = 2048;
 
 static inline int chunkIndex(int cx, int cy, int cz) { return (cy * CHZ + cz) * CHX + cx; }
 
@@ -173,9 +177,14 @@ struct Deb { Vector3 p, v; Color c; float s, life; u8 type; bool rest; };
 static std::vector<Deb> debs;
 
 struct FallBody {
-    int ox, oz, dx, dy, dz; float py; float vy; std::vector<u8> data; std::vector<int> cells; Mesh mesh; bool alive;
+    int dx = 0, dy = 0, dz = 0; std::vector<u8> data; std::vector<int> cells; std::vector<Vector3> pts;
+    Vector3 comL{0, 0, 0}, pos{0, 0, 0}, v{0, 0, 0}, w{0, 0, 0}; float R[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    float mass = 1, inertia = 1, sleepT = 0, age = 0, impact = 0; Mesh mesh = {}; bool alive = true;
 };
 static std::vector<FallBody> bodies;
+static void shatterBody(FallBody &b, float prob);
+static void carveBody(FallBody &b, Vector3 c, float Rm);
+static float flashAmt = 0, boomI = 0; static Vector3 boomPos = {0, 0, 0};
 
 struct Bomb { Vector3 p, v; float t; bool c4, stuck; };
 static std::vector<Bomb> bombs;
@@ -256,8 +265,8 @@ static void structural(int bx0, int by0, int bz0, int bx1, int by1, int bz1) {
             int id = stack.back(); stack.pop_back();
             int cx = id % NX, cz = (id / NX) % NZ, cy = id / (NX * NZ);
             if (cy <= 0) anchored = true;
-            if (!anchored && comp.size() < 20000) comp.push_back(id);
-            else if (comp.size() >= 20000) anchored = true;
+            if (!anchored && comp.size() < 160000) comp.push_back(id);
+            else if (comp.size() >= 160000) anchored = true;
             for (int k = 0; k < 6; k++) {
                 int nx = cx + dd[k][0], ny = cy + dd[k][1], nz = cz + dd[k][2];
                 if (!inb(nx, ny, nz)) continue;
@@ -271,43 +280,108 @@ static void structural(int bx0, int by0, int bz0, int bx1, int by1, int bz1) {
     }
 }
 
-static void floatingComponent(std::vector<int> &comp) {
-    int n = (int)comp.size();
+static void rebuildBody(FallBody &b) {
+    if (b.mesh.vertexCount > 0) { UnloadMesh(b.mesh); b.mesh = Mesh{}; }
+    b.cells.clear(); b.pts.clear();
+    auto at = [&b](int x, int y, int z) -> u8 {
+        if (x < 0 || y < 0 || z < 0 || x >= b.dx || y >= b.dy || z >= b.dz) return 0;
+        return b.data[(y * b.dz + z) * b.dx + x];
+    };
+    std::vector<int> surf;
+    for (int y = 0; y < b.dy; y++) for (int z = 0; z < b.dz; z++) for (int x = 0; x < b.dx; x++) {
+        if (!at(x, y, z)) continue;
+        b.cells.push_back(x); b.cells.push_back(y); b.cells.push_back(z);
+        if (!at(x - 1, y, z) || !at(x + 1, y, z) || !at(x, y - 1, z) || !at(x, y + 1, z) || !at(x, y, z - 1) || !at(x, y, z + 1)) {
+            surf.push_back(x); surf.push_back(y); surf.push_back(z);
+        }
+    }
+    int n = (int)(b.cells.size() / 3);
+    if (n == 0) { b.alive = false; return; }
+    b.mass = (float)n;
+    double s2 = 0;
+    for (size_t i = 0; i + 2 < b.cells.size(); i += 3) {
+        float dx = (b.cells[i] + 0.5f - b.comL.x) * VS, dy = (b.cells[i + 1] + 0.5f - b.comL.y) * VS, dz = (b.cells[i + 2] + 0.5f - b.comL.z) * VS;
+        s2 += dx * dx + dy * dy + dz * dz;
+    }
+    b.inertia = (float)std::max(s2 * 0.6, 1e-3);
+    size_t stride = std::max<size_t>(1, surf.size() / 3 / 300);
+    for (size_t i = 0; i + 2 < surf.size(); i += 3 * stride)
+        b.pts.push_back(Vector3{(surf[i] + 0.5f - b.comL.x) * VS, (surf[i + 1] + 0.5f - b.comL.y) * VS, (surf[i + 2] + 0.5f - b.comL.z) * VS});
+    const FallBody *pb = &b;
+    b.mesh = buildMesh(0, 0, 0, b.dx, b.dy, b.dz, [pb](int x, int y, int z) -> u8 {
+        if (x < 0 || y < 0 || z < 0 || x >= pb->dx || y >= pb->dy || z >= pb->dz) return 0;
+        return pb->data[(y * pb->dz + z) * pb->dx + x];
+    });
+    if (b.mesh.vertexCount > 0) UploadMesh(&b.mesh, false);
+}
+
+static void debrisFromIds(std::vector<int> &ids, float prob) {
+    for (int id : ids) {
+        int x = id % NX, z = (id / NX) % NZ, y = id / (NX * NZ);
+        u8 m = W[id]; W[id] = 0; destroyed++;
+        markDirty(x, y, z);
+        if (rf() < prob) spawnVoxelDeb(x, y, z, m, Vector3{rr(-1, 1), rr(0, 1.5f), rr(-1, 1)});
+    }
+}
+
+static void makeBody(std::vector<int> &ids) {
     int x0 = NX, y0 = NY, z0 = NZ, x1 = -1, y1 = -1, z1 = -1;
-    for (int id : comp) {
+    for (int id : ids) {
         int x = id % NX, z = (id / NX) % NZ, y = id / (NX * NZ);
         x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y); z0 = std::min(z0, z); z1 = std::max(z1, z);
     }
-    if (n <= 12 || n > 7000) {
-        for (int id : comp) {
-            int x = id % NX, z = (id / NX) % NZ, y = id / (NX * NZ);
-            u8 m = W[id]; W[id] = 0; destroyed++;
-            markDirty(x, y, z);
-            if (n <= 12 || rf() < 0.06f) spawnVoxelDeb(x, y, z, m, Vector3{rr(-1, 1), rr(0, 1.5f), rr(-1, 1)});
-        }
-        return;
-    }
-    FallBody b; b.ox = x0; b.oz = z0; b.dx = x1 - x0 + 1; b.dy = y1 - y0 + 1; b.dz = z1 - z0 + 1;
-    b.py = (float)y0; b.vy = 0; b.alive = true;
+    FallBody b;
+    b.dx = x1 - x0 + 1; b.dy = y1 - y0 + 1; b.dz = z1 - z0 + 1;
     b.data.assign((size_t)b.dx * b.dy * b.dz, 0);
-    for (int id : comp) {
+    double sx = 0, sy = 0, sz = 0;
+    for (int id : ids) {
         int x = id % NX, z = (id / NX) % NZ, y = id / (NX * NZ);
         b.data[((y - y0) * b.dz + (z - z0)) * b.dx + (x - x0)] = W[id];
-        b.cells.push_back(x - x0); b.cells.push_back(y - y0); b.cells.push_back(z - z0);
+        sx += x - x0; sy += y - y0; sz += z - z0;
         W[id] = 0; markDirty(x, y, z);
     }
-    {
-        const FallBody *pb = &b;
-        b.mesh = buildMesh(0, 0, 0, b.dx, b.dy, b.dz, [pb](int x, int y, int z) -> u8 {
-            if (x < 0 || y < 0 || z < 0 || x >= pb->dx || y >= pb->dy || z >= pb->dz) return 0;
-            return pb->data[(y * pb->dz + z) * pb->dx + x];
-        });
-        if (b.mesh.vertexCount > 0) UploadMesh(&b.mesh, false);
+    double n = (double)ids.size();
+    b.comL = Vector3{(float)(sx / n + 0.5), (float)(sy / n + 0.5), (float)(sz / n + 0.5)};
+    b.pos = Vector3{(x0 + b.comL.x) * VS, (y0 + b.comL.y) * VS, (z0 + b.comL.z) * VS};
+    b.v = Vector3{rr(-0.4f, 0.4f), 0, rr(-0.4f, 0.4f)};
+    b.w = Vector3{rr(-0.35f, 0.35f), rr(-0.1f, 0.1f), rr(-0.35f, 0.35f)};
+    rebuildBody(b);
+    if (b.alive) bodies.push_back(b);
+}
+
+static void floatingComponent(std::vector<int> &comp) {
+    int n = (int)comp.size();
+    if (n <= 12) { debrisFromIds(comp, 1.0f); return; }
+    if (bodies.size() >= 70) { debrisFromIds(comp, 0.06f); return; }
+    if (n <= 9000) { makeBody(comp); return; }
+    std::map<int, std::vector<int>> groups;
+    for (int id : comp) {
+        int x = id % NX, z = (id / NX) % NZ, y = id / (NX * NZ);
+        groups[((y / 20) * 16 + (z / 20)) * 16 + (x / 20)].push_back(id);
     }
-    bodies.push_back(b);
+    for (auto &g : groups) {
+        if (g.second.size() <= 12) debrisFromIds(g.second, 1.0f);
+        else if (bodies.size() >= 70) debrisFromIds(g.second, 0.06f);
+        else makeBody(g.second);
+    }
 }
 
 static void explode(Vector3 c, float R, float power, int maxDeb, bool fx, float shake) {
+    for (size_t bi = 0; bi < bodies.size(); bi++) {
+        FallBody &b = bodies[bi];
+        if (!b.alive) continue;
+        float radius = 0.5f * sqrtf((float)(b.dx * b.dx + b.dy * b.dy + b.dz * b.dz)) * VS;
+        Vector3 dv = Vector3Subtract(b.pos, c); float d = Vector3Length(dv);
+        if (d < R * VS + radius) carveBody(b, c, R * VS);
+        if (!b.alive) continue;
+        float pr = R * VS * 2.2f;
+        if (d < pr && d > 0.01f) {
+            b.v = Vector3Add(b.v, Vector3Scale(dv, power * 0.5f / d * (1 - d / pr) / (1.0f + b.mass / 4000.0f)));
+            b.w = Vector3Add(b.w, Vector3{rr(-1, 1), rr(-1, 1), rr(-1, 1)});
+            b.sleepT = 0;
+        }
+    }
+    if (fx) { boomPos = c; boomI = std::max(boomI, 3.0f + R * 0.25f); flashAmt = std::max(flashAmt, std::min(1.0f, shake * 0.3f / (1.0f + Vector3Distance(c, camPos) * 0.12f))); }
     float cx = c.x / VS, cy = c.y / VS, cz = c.z / VS;
     int x0 = std::max(0, (int)floorf(cx - R - 1)), x1 = std::min(NX - 1, (int)ceilf(cx + R + 1));
     int y0 = std::max(1, (int)floorf(cy - R - 1)), y1 = std::min(NY - 1, (int)ceilf(cy + R + 1));
@@ -348,50 +422,149 @@ static void explode(Vector3 c, float R, float power, int maxDeb, bool fx, float 
     else play(sHit, std::min(1.0f, 1.0f / (1 + dist * 0.1f)), rr(0.8f, 1.2f));
 }
 
-static void shatterBody(FallBody &b) {
-    for (size_t i = 0; i + 2 < b.cells.size(); i += 3) {
-        if (rf() > 0.25f) continue;
-        int x = b.cells[i], y = b.cells[i + 1], z = b.cells[i + 2];
-        u8 m = b.data[(y * b.dz + z) * b.dx + x];
-        spawnVoxelDeb(b.ox + x, (int)b.py + y, b.oz + z, m, Vector3{rr(-3, 3), rr(0.5f, 4), rr(-3, 3)});
-    }
-    destroyed += (long)(b.cells.size() / 3);
-    Vector3 c = {(b.ox + b.dx * 0.5f) * VS, (b.py + 1) * VS, (b.oz + b.dz * 0.5f) * VS};
-    smokePuff(c, 30, 2.5f, false);
-    float dist = Vector3Distance(c, camPos);
-    shakeAmt = std::max(shakeAmt, 0.5f / (1 + dist * 0.2f));
-    play(sBoom, std::min(1.0f, 1.0f / (1 + dist * 0.06f)), 0.6f);
+static Vector3 bodyPt(const FallBody &b, Vector3 p) {
+    return Vector3{b.pos.x + b.R[0] * p.x + b.R[1] * p.y + b.R[2] * p.z, b.pos.y + b.R[3] * p.x + b.R[4] * p.y + b.R[5] * p.z,
+                   b.pos.z + b.R[6] * p.x + b.R[7] * p.y + b.R[8] * p.z};
+}
+static Matrix bodyMatrix(const FallBody &b) {
+    Matrix m = {}; float s = VS;
+    m.m0 = b.R[0] * s; m.m1 = b.R[3] * s; m.m2 = b.R[6] * s;
+    m.m4 = b.R[1] * s; m.m5 = b.R[4] * s; m.m6 = b.R[7] * s;
+    m.m8 = b.R[2] * s; m.m9 = b.R[5] * s; m.m10 = b.R[8] * s;
+    Vector3 c = {b.comL.x * s, b.comL.y * s, b.comL.z * s};
+    m.m12 = b.pos.x - (b.R[0] * c.x + b.R[1] * c.y + b.R[2] * c.z);
+    m.m13 = b.pos.y - (b.R[3] * c.x + b.R[4] * c.y + b.R[5] * c.z);
+    m.m14 = b.pos.z - (b.R[6] * c.x + b.R[7] * c.y + b.R[8] * c.z);
+    m.m15 = 1.0f;
+    return m;
 }
 
-static bool bodyHits(const FallBody &b, int yoff) {
-    for (size_t i = 0; i + 2 < b.cells.size(); i += 3)
-        if (solidV(b.ox + b.cells[i], yoff + b.cells[i + 1], b.oz + b.cells[i + 2])) return true;
-    return false;
+static void shatterBody(FallBody &b, float prob) {
+    int n = (int)(b.cells.size() / 3);
+    float p = std::min(prob, 500.0f / std::max(1, n));
+    for (size_t i = 0; i + 2 < b.cells.size(); i += 3) {
+        if (rf() > p) continue;
+        int x = b.cells[i], y = b.cells[i + 1], z = b.cells[i + 2];
+        u8 m = b.data[(y * b.dz + z) * b.dx + x];
+        Vector3 loc = {(x + 0.5f - b.comL.x) * VS, (y + 0.5f - b.comL.y) * VS, (z + 0.5f - b.comL.z) * VS};
+        Vector3 wp = bodyPt(b, loc);
+        Vector3 r = Vector3Subtract(wp, b.pos);
+        Vector3 vel = Vector3Add(Vector3Add(b.v, Vector3CrossProduct(b.w, r)), Vector3{rr(-2, 2), rr(0.5f, 3), rr(-2, 2)});
+        Color c = PAL[m]; float k = rr(0.8f, 1.1f);
+        c.r = (u8)std::min(255.0f, c.r * k); c.g = (u8)std::min(255.0f, c.g * k); c.b = (u8)std::min(255.0f, c.b * k);
+        addDeb(wp, vel, c, VS * rr(0.8f, 1.4f), rr(4.f, 9.f), 0);
+    }
+    destroyed += n;
+    smokePuff(b.pos, 30, 2.5f, false);
+    float dist = Vector3Distance(b.pos, camPos);
+    shakeAmt = std::max(shakeAmt, 0.5f / (1 + dist * 0.2f));
+    play(sBoom, std::min(1.0f, 1.0f / (1 + dist * 0.06f)), 0.6f);
+    b.alive = false;
+}
+
+static void carveBody(FallBody &b, Vector3 c, float Rm) {
+    int removed = 0;
+    for (size_t i = 0; i + 2 < b.cells.size(); i += 3) {
+        int x = b.cells[i], y = b.cells[i + 1], z = b.cells[i + 2];
+        u8 m = b.data[(y * b.dz + z) * b.dx + x];
+        Vector3 loc = {(x + 0.5f - b.comL.x) * VS, (y + 0.5f - b.comL.y) * VS, (z + 0.5f - b.comL.z) * VS};
+        Vector3 wp = bodyPt(b, loc);
+        float d = Vector3Distance(wp, c), lim = Rm * RESIST[m] * (0.88f + 0.24f * hash01(x, y, z));
+        if (d > lim) continue;
+        b.data[(y * b.dz + z) * b.dx + x] = 0; removed++; destroyed++;
+        if (rf() < 0.25f) {
+            Color col = PAL[m];
+            Vector3 dir = Vector3Normalize(Vector3Subtract(wp, c));
+            addDeb(wp, Vector3Add(Vector3Scale(dir, rr(2, 6)), Vector3{0, rr(0.5f, 2.5f), 0}), col, VS * rr(0.8f, 1.3f), rr(4.f, 8.f), 0);
+        }
+    }
+    if (removed > 0) rebuildBody(b);
+}
+
+static void rotateR(float *R, Vector3 w, float dt) {
+    float ang = Vector3Length(w) * dt;
+    if (ang < 1e-7f) return;
+    Vector3 k = Vector3Scale(w, 1.0f / Vector3Length(w));
+    float c = cosf(ang), s = sinf(ang), t = 1 - c;
+    float d[9] = {t * k.x * k.x + c, t * k.x * k.y - s * k.z, t * k.x * k.z + s * k.y,
+                  t * k.x * k.y + s * k.z, t * k.y * k.y + c, t * k.y * k.z - s * k.x,
+                  t * k.x * k.z - s * k.y, t * k.y * k.z + s * k.x, t * k.z * k.z + c};
+    float n[9];
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) n[i * 3 + j] = d[i * 3] * R[j] + d[i * 3 + 1] * R[3 + j] + d[i * 3 + 2] * R[6 + j];
+    // ортонормировка строк
+    Vector3 r0 = Vector3Normalize(Vector3{n[0], n[1], n[2]});
+    Vector3 r1 = Vector3{n[3], n[4], n[5]};
+    r1 = Vector3Normalize(Vector3Subtract(r1, Vector3Scale(r0, Vector3DotProduct(r0, r1))));
+    Vector3 r2 = Vector3CrossProduct(r0, r1);
+    R[0] = r0.x; R[1] = r0.y; R[2] = r0.z; R[3] = r1.x; R[4] = r1.y; R[5] = r1.z; R[6] = r2.x; R[7] = r2.y; R[8] = r2.z;
+}
+
+static void bodyStep(FallBody &b, float dt) {
+    b.v.y -= 9.8f * dt;
+    b.v = Vector3Scale(b.v, 1 - 0.05f * dt); b.w = Vector3Scale(b.w, 1 - 0.8f * dt);
+    b.pos = Vector3Add(b.pos, Vector3Scale(b.v, dt));
+    rotateR(b.R, b.w, dt);
+    Vector3 corr = {0, 0, 0}; int cnt = 0;
+    for (size_t pi = 0; pi < b.pts.size(); pi++) {
+        Vector3 wp = bodyPt(b, b.pts[pi]);
+        int ix = (int)floorf(wp.x / VS), iy = (int)floorf(wp.y / VS), iz = (int)floorf(wp.z / VS);
+        if (!solidV(ix, iy, iz)) continue;
+        Vector3 n = {(float)(solidV(ix - 1, iy, iz) - solidV(ix + 1, iy, iz)), (float)(solidV(ix, iy - 1, iz) - solidV(ix, iy + 1, iz)),
+                     (float)(solidV(ix, iy, iz - 1) - solidV(ix, iy, iz + 1))};
+        float nl = Vector3Length(n);
+        if (nl < 0.01f) n = Vector3{0, 1, 0}; else n = Vector3Scale(n, 1.0f / nl);
+        corr = Vector3Add(corr, n); cnt++;
+        Vector3 r = Vector3Subtract(wp, b.pos);
+        Vector3 vp = Vector3Add(b.v, Vector3CrossProduct(b.w, r));
+        float vn = Vector3DotProduct(vp, n);
+        if (vn >= 0) continue;
+        Vector3 rxn = Vector3CrossProduct(r, n);
+        float den = 1.0f / b.mass + Vector3DotProduct(rxn, rxn) / b.inertia;
+        float e = (-vn > 0.6f) ? 0.2f : 0.0f;
+        float j = -(1.0f + e) * vn / den;
+        b.v = Vector3Add(b.v, Vector3Scale(n, j / b.mass));
+        b.w = Vector3Add(b.w, Vector3Scale(Vector3CrossProduct(r, Vector3Scale(n, j)), 1.0f / b.inertia));
+        Vector3 vt = Vector3Subtract(vp, Vector3Scale(n, vn)); float vtl = Vector3Length(vt);
+        if (vtl > 1e-3f) {
+            Vector3 d = Vector3Scale(vt, -1.0f / vtl);
+            float jt = std::min(0.6f * j, vtl / den * 0.5f);
+            b.v = Vector3Add(b.v, Vector3Scale(d, jt / b.mass));
+            b.w = Vector3Add(b.w, Vector3Scale(Vector3CrossProduct(r, Vector3Scale(d, jt)), 1.0f / b.inertia));
+        }
+        b.impact = std::max(b.impact, -vn);
+    }
+    if (cnt) b.pos = Vector3Add(b.pos, Vector3Scale(corr, 0.02f / cnt));
+}
+
+static void settleBody(FallBody &b) {
+    for (size_t i = 0; i + 2 < b.cells.size(); i += 3) {
+        int x = b.cells[i], y = b.cells[i + 1], z = b.cells[i + 2];
+        u8 m = b.data[(y * b.dz + z) * b.dx + x];
+        for (int a = -1; a <= 1; a++) for (int bb = -1; bb <= 1; bb++) for (int c = -1; c <= 1; c++) {
+            Vector3 loc = {(x + 0.5f + a / 3.0f - b.comL.x) * VS, (y + 0.5f + bb / 3.0f - b.comL.y) * VS, (z + 0.5f + c / 3.0f - b.comL.z) * VS};
+            Vector3 wp = bodyPt(b, loc);
+            int ix = (int)floorf(wp.x / VS), iy = (int)floorf(wp.y / VS), iz = (int)floorf(wp.z / VS);
+            if (inb(ix, iy, iz) && !W[IDX(ix, iy, iz)]) { W[IDX(ix, iy, iz)] = m; markDirty(ix, iy, iz); }
+        }
+    }
+    b.alive = false;
 }
 
 static void updateBodies(float dt) {
-    for (auto &b : bodies) {
+    const int sub = 4; float h = dt / sub;
+    for (size_t i = 0; i < bodies.size(); i++) {
+        FallBody &b = bodies[i];
         if (!b.alive) continue;
-        b.vy += 9.8f * dt;
-        float target = b.py - b.vy * dt / VS;
-        int cur = (int)floorf(b.py), tgt = (int)floorf(target);
-        bool hit = false;
-        for (int l = cur - 1; l >= tgt; l--) {
-            if (bodyHits(b, l)) { hit = true; break; }
-            cur = l;
+        b.age += dt; b.impact = 0;
+        for (int s2 = 0; s2 < sub; s2++) bodyStep(b, h);
+        if (b.impact > 10.0f) { shatterBody(b, 0.3f); continue; }
+        if (b.impact > 4.0f) {
+            smokePuff(b.pos, (int)(b.impact * 1.5f), 1.2f, false);
+            float dist = Vector3Distance(b.pos, camPos);
+            shakeAmt = std::max(shakeAmt, 0.15f * b.impact / (1 + dist * 0.2f));
         }
-        if (hit) {
-            b.py = (float)cur;
-            if (b.vy > 3.5f) shatterBody(b);
-            else {
-                for (size_t i = 0; i + 2 < b.cells.size(); i += 3) {
-                    int x = b.cells[i], y = b.cells[i + 1], z = b.cells[i + 2];
-                    u8 m = b.data[(y * b.dz + z) * b.dx + x];
-                    if (inb(b.ox + x, cur + y, b.oz + z)) { W[IDX(b.ox + x, cur + y, b.oz + z)] = m; markDirty(b.ox + x, cur + y, b.oz + z); }
-                }
-            }
-            b.alive = false;
-        } else b.py = target;
+        if (Vector3Length(b.v) < 0.25f && Vector3Length(b.w) < 0.35f) b.sleepT += dt; else b.sleepT = 0;
+        if (b.sleepT > 0.7f || b.age > 18.0f || b.pos.y < -3) settleBody(b);
     }
     for (size_t i = 0; i < bodies.size();) {
         if (!bodies[i].alive) { if (bodies[i].mesh.vertexCount > 0) UnloadMesh(bodies[i].mesh); bodies.erase(bodies.begin() + i); }
@@ -619,7 +792,7 @@ static void genStep(int s) {
 }
 
 // ------------------------------------------------------------------ интерфейс
-struct Settings { float sens = 0.0030f, fov = 75, shake = 1.0f, dist = 70, vol = 0.8f; } S;
+struct Settings { float sens = 0.0030f, fov = 75, shake = 1.0f, dist = 70, vol = 0.8f, shadows = 1.0f; } S;
 enum State { ST_LOADING, ST_MENU, ST_SETTINGS, ST_GAME, ST_PAUSE };
 static State state = ST_LOADING, prevState = ST_MENU, loadTarget = ST_MENU;
 
@@ -850,8 +1023,7 @@ static void drawWorld(const Camera3D &cam, float aspect, float maxDist) {
     }
     for (auto &b : bodies) {
         if (!b.alive || b.mesh.vertexCount == 0) continue;
-        Matrix m = MatrixMultiply(MatrixScale(VS, VS, VS), MatrixTranslate(b.ox * VS, b.py * VS, b.oz * VS));
-        DrawMesh(b.mesh, gMat, m);
+        DrawMesh(b.mesh, gMat, bodyMatrix(b));
     }
 }
 
@@ -859,28 +1031,76 @@ static void renderScene(const Camera3D &cam, float aspect, float maxDist);
 static RenderTexture2D gRT; static int rtW = 0, rtH = 0;
 static void setU3(Shader &sh, const char *n, Vector3 v) { SetShaderValue(sh, GetShaderLocation(sh, n), &v, SHADER_UNIFORM_VEC3); }
 static void setU1(Shader &sh, const char *n, float v) { SetShaderValue(sh, GetShaderLocation(sh, n), &v, SHADER_UNIFORM_FLOAT); }
+static Vector3 sunDirV() { return Vector3Normalize(Vector3{0.45f, 0.8f, 0.35f}); }
+
+static void shadowPass() {
+    Vector3 sun = sunDirV(), c = {22.4f, 4.0f, 22.4f};
+    Camera3D lc = {};
+    lc.position = Vector3Add(c, Vector3Scale(sun, 60.0f)); lc.target = c; lc.up = Vector3{0, 1, 0};
+    lc.fovy = 70.0f; lc.projection = CAMERA_ORTHOGRAPHIC;
+    BeginTextureMode(gShadow);
+    ClearBackground(WHITE);
+    rlDisableColorBlend();
+    rlSetClipPlanes(10.0, 110.0);
+    BeginMode3D(lc);
+    Matrix lv = rlGetMatrixModelview(), lp = rlGetMatrixProjection();
+    for (int cy = 0; cy < CHY; cy++) for (int cz = 0; cz < CHZ; cz++) for (int cx = 0; cx < CHX; cx++) {
+        int ci = chunkIndex(cx, cy, cz);
+        if (!hasMesh[ci]) continue;
+        Matrix m = MatrixMultiply(MatrixScale(VS, VS, VS), MatrixTranslate(cx * CS * VS, cy * CS * VS, cz * CS * VS));
+        DrawMesh(chunkMesh[ci], gShMat, m);
+    }
+    for (auto &b : bodies) if (b.alive && b.mesh.vertexCount > 0) DrawMesh(b.mesh, gShMat, bodyMatrix(b));
+    BeginShaderMode(gDepthSh);
+    for (auto &d : debs) if (d.type == 0) DrawCube(d.p, d.s, d.s, d.s, WHITE);
+    EndShaderMode();
+    EndMode3D();
+    rlSetClipPlanes(0.05, 300.0);
+    rlEnableColorBlend();
+    EndTextureMode();
+    gLightVP = MatrixMultiply(lv, lp);
+}
+
 static void renderPost(const Camera3D &cam, float aspect, float maxDist) {
     if (!gShaderOn) { renderScene(cam, aspect, maxDist); return; }
     int w = GetScreenWidth(), h = GetScreenHeight();
     if (w != rtW || h != rtH) { if (rtW) UnloadRenderTexture(gRT); gRT = LoadRenderTexture(w, h); rtW = w; rtH = h; SetTextureFilter(gRT.texture, TEXTURE_FILTER_BILINEAR); }
-    Vector3 sun = Vector3Normalize(Vector3{0.45f, 0.8f, 0.35f}), fog = {0.80f, 0.88f, 0.94f};
+    bool shadows = gShadowOn && S.shadows > 0.5f;
+    if (shadows) shadowPass();
+    Vector3 sun = sunDirV(), fog = {0.80f, 0.88f, 0.94f};
     Shader *shs[2] = {&gWorldSh, &gDebSh};
     for (Shader *sh : shs) {
         setU3(*sh, "camPos", cam.position); setU3(*sh, "sunDir", sun); setU3(*sh, "fogColor", fog);
         setU1(*sh, "fogDist", 95.0f);
+        setU1(*sh, "shadowOn", shadows ? 1.0f : 0.0f);
+        setU3(*sh, "boomPos", boomPos); setU1(*sh, "boomI", boomI);
+        int slot = 10; SetShaderValue(*sh, GetShaderLocation(*sh, "shadowMap"), &slot, SHADER_UNIFORM_INT);
+        SetShaderValueMatrix(*sh, GetShaderLocation(*sh, "lightVP"), gLightVP);
     }
     BeginTextureMode(gRT);
     ClearBackground(BLACK);
+    if (shadows) { rlActiveTextureSlot(10); rlEnableTexture(gShadow.texture.id); rlActiveTextureSlot(0); }
     renderScene(cam, aspect, maxDist);
     EndTextureMode();
     float res[2] = {(float)w, (float)h};
     SetShaderValue(gPostSh, GetShaderLocation(gPostSh, "res"), res, SHADER_UNIFORM_VEC2);
+    setU1(gPostSh, "flash", flashAmt);
     BeginShaderMode(gPostSh);
     DrawTextureRec(gRT.texture, Rectangle{0, 0, (float)w, -(float)h}, Vector2{0, 0}, WHITE);
     EndShaderMode();
 }
 static void renderScene(const Camera3D &cam, float aspect, float maxDist) {
-    DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight(), Color{96, 150, 215, 255}, Color{205, 225, 240, 255});
+    if (gShaderOn) {
+        int w = GetScreenWidth(), h = GetScreenHeight();
+        Vector3 f = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
+        Vector3 r = Vector3Normalize(Vector3CrossProduct(f, cam.up)), u = Vector3CrossProduct(r, f);
+        float tv = tanf(cam.fovy * DEG2RAD * 0.5f); float th[2] = {tv * aspect, tv}; float res[2] = {(float)w, (float)h};
+        setU3(gSkySh, "camF", f); setU3(gSkySh, "camR", r); setU3(gSkySh, "camU", u); setU3(gSkySh, "sunDir", sunDirV());
+        SetShaderValue(gSkySh, GetShaderLocation(gSkySh, "tanHV"), th, SHADER_UNIFORM_VEC2);
+        SetShaderValue(gSkySh, GetShaderLocation(gSkySh, "res"), res, SHADER_UNIFORM_VEC2);
+        setU1(gSkySh, "time", (float)GetTime());
+        BeginShaderMode(gSkySh); DrawRectangle(0, 0, w, h, WHITE); EndShaderMode();
+    } else DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight(), Color{96, 150, 215, 255}, Color{205, 225, 240, 255});
     BeginMode3D(cam);
     DrawPlane(Vector3{22.4f, -0.02f, 22.4f}, Vector2{800, 800}, Color{58, 78, 52, 255});
     drawWorld(cam, aspect, maxDist);
@@ -951,52 +1171,112 @@ int main(int argc, char **argv) {
     W.assign((size_t)NX * NY * NZ, 0);
     gMat = LoadMaterialDefault();
     {
-        const char *fsLight =
-            "#version 330\nin vec4 fragColor; in vec3 wpos; out vec4 finalColor;\n"
-            "uniform vec3 camPos; uniform vec3 sunDir; uniform vec3 fogColor; uniform float fogDist;\n"
-            "void main(){\n"
-            " vec3 n=normalize(cross(dFdx(wpos),dFdy(wpos)));\n"
-            " float sun=max(dot(n,sunDir),0.0); float hemi=0.5+0.5*n.y;\n"
-            " vec3 amb=mix(vec3(0.40,0.42,0.50),vec3(0.62,0.68,0.80),hemi);\n"
-            " vec3 col=fragColor.rgb*(amb+vec3(1.0,0.90,0.74)*sun*0.58);\n"
-            " vec3 v=normalize(camPos-wpos); vec3 h=normalize(sunDir+v);\n"
-            " col+=vec3(1.0,0.95,0.85)*pow(max(dot(n,h),0.0),40.0)*0.10*sun;\n"
-            " float d=length(camPos-wpos); float f=1.0-exp(-pow(d/fogDist,1.5));\n"
-            " col=mix(col,fogColor,clamp(f,0.0,1.0));\n"
-            " finalColor=vec4(col,1.0);}\n";
-        const char *vsMesh =
-            "#version 330\nin vec3 vertexPosition; in vec4 vertexColor; uniform mat4 mvp; uniform mat4 matModel;\n"
-            "out vec4 fragColor; out vec3 wpos;\n"
-            "void main(){ fragColor=vertexColor; wpos=(matModel*vec4(vertexPosition,1.0)).xyz; gl_Position=mvp*vec4(vertexPosition,1.0);}\n";
-        const char *vsBatch =
-            "#version 330\nin vec3 vertexPosition; in vec4 vertexColor; uniform mat4 mvp;\n"
-            "out vec4 fragColor; out vec3 wpos;\n"
-            "void main(){ fragColor=vertexColor; wpos=vertexPosition; gl_Position=mvp*vec4(vertexPosition,1.0);}\n";
-        const char *vsPost =
-            "#version 330\nin vec3 vertexPosition; in vec2 vertexTexCoord; uniform mat4 mvp; out vec2 uv;\n"
-            "void main(){ uv=vertexTexCoord; gl_Position=mvp*vec4(vertexPosition,1.0);}\n";
-        const char *fsPost =
-            "#version 330\nin vec2 uv; out vec4 finalColor; uniform sampler2D texture0; uniform vec2 res;\n"
-            "vec3 S(vec2 o){return texture(texture0,uv+o/res).rgb;}\n"
-            "float L(vec3 c){return dot(c,vec3(0.299,0.587,0.114));}\n"
-            "void main(){\n"
-            " vec3 c=S(vec2(0.0)); vec3 n=S(vec2(0,-1)),s=S(vec2(0,1)),e=S(vec2(1,0)),w=S(vec2(-1,0));\n"
-            " float lc=L(c),ln=L(n),ls=L(s),le=L(e),lw=L(w);\n"
-            " float mn=min(lc,min(min(ln,ls),min(le,lw))),mx=max(lc,max(max(ln,ls),max(le,lw)));\n"
-            " float ct=mx-mn; if(ct>0.06){ vec3 avg=(n+s+e+w+c)/5.0; c=mix(c,avg,clamp(ct*3.0,0.0,0.6)); }\n"
-            " vec3 b=vec3(0.0);\n"
-            " for(int i=0;i<12;i++){ float a=float(i)*0.5236; for(int k=1;k<=2;k++){ vec2 o=vec2(cos(a),sin(a))*float(k)*6.0; b+=max(S(o)-0.92,0.0);} }\n"
-            " c+=b/24.0*1.7;\n"
-            " float l=L(c); c=mix(vec3(l),c,1.14); c=clamp(c,0.0,1.0); c=c*c*(3.0-2.0*c)*0.4+c*0.6;\n"
-            " vec2 q=uv-0.5; c*=clamp(1.0-dot(q,q)*0.95,0.0,1.0);\n"
-            " finalColor=vec4(c,1.0);}\n";
+        const char *fsLight = R"GLSL(#version 330
+in vec4 fragColor; in vec3 wpos; out vec4 finalColor;
+uniform vec3 camPos; uniform vec3 sunDir; uniform vec3 fogColor; uniform float fogDist;
+uniform sampler2D shadowMap; uniform mat4 lightVP; uniform float shadowOn;
+uniform vec3 boomPos; uniform float boomI;
+float unpackD(vec4 c){ return dot(c, vec4(1.0, 1.0/255.0, 1.0/65025.0, 1.0/16581375.0)); }
+float hash3(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float shadowF(vec3 p, vec3 n){
+  vec4 lp = lightVP * vec4(p + n*0.06, 1.0); vec3 pc = lp.xyz / lp.w * 0.5 + 0.5;
+  if(pc.x<0.0||pc.x>1.0||pc.y<0.0||pc.y>1.0||pc.z>1.0) return 1.0;
+  float cur = pc.z - 0.0012; vec2 ts = vec2(1.0/2048.0); float s = 0.0;
+  for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++){ float d = unpackD(texture(shadowMap, pc.xy + vec2(x,y)*ts*1.4)); s += (cur <= d) ? 1.0 : 0.0; }
+  return s/9.0;
+}
+void main(){
+  vec3 n = normalize(cross(dFdx(wpos), dFdy(wpos)));
+  float sun = max(dot(n, sunDir), 0.0);
+  float sh = shadowOn > 0.5 ? shadowF(wpos, n) : 1.0;
+  float hemi = 0.5 + 0.5*n.y;
+  vec3 amb = mix(vec3(0.38,0.40,0.48), vec3(0.62,0.68,0.80), hemi);
+  float g = 0.93 + 0.14*hash3(floor(wpos*25.0 - n*0.5));
+  vec3 col = fragColor.rgb * g * (amb + vec3(1.0,0.90,0.74) * sun * 0.66 * sh);
+  vec3 v = normalize(camPos - wpos); vec3 hv = normalize(sunDir + v);
+  col += vec3(1.0,0.95,0.85) * pow(max(dot(n,hv),0.0), 40.0) * 0.10 * sun * sh;
+  vec3 bl = boomPos - wpos; float bd = length(bl) + 0.001;
+  col += fragColor.rgb * vec3(1.0,0.55,0.2) * boomI * max(dot(n, bl/bd), 0.0) / (1.0 + bd*bd*0.12);
+  float d = length(camPos - wpos); float f = 1.0 - exp(-pow(d/fogDist, 1.5));
+  col = mix(col, fogColor, clamp(f, 0.0, 1.0));
+  finalColor = vec4(col, 1.0);
+})GLSL";
+        const char *vsMesh = R"GLSL(#version 330
+in vec3 vertexPosition; in vec4 vertexColor; uniform mat4 mvp; uniform mat4 matModel;
+out vec4 fragColor; out vec3 wpos;
+void main(){ fragColor = vertexColor; wpos = (matModel*vec4(vertexPosition,1.0)).xyz; gl_Position = mvp*vec4(vertexPosition,1.0); })GLSL";
+        const char *vsBatch = R"GLSL(#version 330
+in vec3 vertexPosition; in vec4 vertexColor; uniform mat4 mvp;
+out vec4 fragColor; out vec3 wpos;
+void main(){ fragColor = vertexColor; wpos = vertexPosition; gl_Position = mvp*vec4(vertexPosition,1.0); })GLSL";
+        const char *vsPost = R"GLSL(#version 330
+in vec3 vertexPosition; in vec2 vertexTexCoord; uniform mat4 mvp; out vec2 uv;
+void main(){ uv = vertexTexCoord; gl_Position = mvp*vec4(vertexPosition,1.0); })GLSL";
+        const char *fsPost = R"GLSL(#version 330
+in vec2 uv; out vec4 finalColor; uniform sampler2D texture0; uniform vec2 res; uniform float flash;
+vec3 S(vec2 o){ return texture(texture0, uv + o/res).rgb; }
+float L(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
+void main(){
+  vec3 c = S(vec2(0.0)); vec3 n = S(vec2(0,-1)), s = S(vec2(0,1)), e = S(vec2(1,0)), w = S(vec2(-1,0));
+  float lc=L(c), ln=L(n), ls=L(s), le=L(e), lw=L(w);
+  float mn = min(lc, min(min(ln,ls), min(le,lw))), mx = max(lc, max(max(ln,ls), max(le,lw)));
+  float ct = mx - mn; if(ct > 0.06){ vec3 avg = (n+s+e+w+c)/5.0; c = mix(c, avg, clamp(ct*3.0, 0.0, 0.6)); }
+  vec3 b = vec3(0.0);
+  for(int i=0;i<12;i++){ float a = float(i)*0.5236; for(int k=1;k<=2;k++){ vec2 o = vec2(cos(a),sin(a))*float(k)*6.0; b += max(S(o)-0.92, 0.0); } }
+  c += b/24.0*1.7;
+  vec2 q = uv - 0.5;
+  c += vec3(1.0,0.72,0.45) * flash * 0.45 * clamp(1.0 - dot(q,q)*1.6, 0.0, 1.0);
+  float l = L(c); c = mix(vec3(l), c, 1.14); c = clamp(c, 0.0, 1.0); c = c*c*(3.0-2.0*c)*0.4 + c*0.6;
+  c *= clamp(1.0 - dot(q,q)*0.95, 0.0, 1.0);
+  finalColor = vec4(c, 1.0);
+})GLSL";
+        const char *vsDepth = R"GLSL(#version 330
+in vec3 vertexPosition; uniform mat4 mvp;
+void main(){ gl_Position = mvp*vec4(vertexPosition,1.0); })GLSL";
+        const char *fsDepth = R"GLSL(#version 330
+out vec4 finalColor;
+vec4 packD(float d){ vec4 e = fract(d*vec4(1.0,255.0,65025.0,16581375.0)); e -= e.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0); return e; }
+void main(){ finalColor = packD(gl_FragCoord.z); })GLSL";
+        const char *fsSky = R"GLSL(#version 330
+in vec2 uv; out vec4 finalColor;
+uniform vec3 camR; uniform vec3 camU; uniform vec3 camF; uniform vec2 tanHV; uniform vec2 res; uniform vec3 sunDir; uniform float time;
+float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+float nz(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+float fbm(vec2 p){ float a=0.5, s=0.0; for(int i=0;i<5;i++){ s+=a*nz(p); p*=2.02; a*=0.5; } return s; }
+void main(){
+  vec2 q = gl_FragCoord.xy/res*2.0 - 1.0;
+  vec3 r = normalize(camF + q.x*tanHV.x*camR + q.y*tanHV.y*camU);
+  float y = r.y;
+  vec3 top = vec3(0.16,0.36,0.78), hor = vec3(0.80,0.88,0.94);
+  vec3 col = mix(hor, top, pow(clamp(y,0.0,1.0), 0.55));
+  float sd = max(dot(r, sunDir), 0.0);
+  col += vec3(1.0,0.85,0.6)*(pow(sd,700.0)*3.0 + pow(sd,18.0)*0.22);
+  if(y > 0.0){
+    vec2 p = r.xz/(y+0.15)*1.2 + vec2(time*0.01, 0.0);
+    float c = smoothstep(0.5, 0.8, fbm(p*1.5));
+    col = mix(col, vec3(1.0), c*0.85*clamp(y*3.0,0.0,1.0));
+  } else col = hor*0.8;
+  finalColor = vec4(col, 1.0);
+})GLSL";
         gWorldSh = LoadShaderFromMemory(vsMesh, fsLight);
         gDebSh = LoadShaderFromMemory(vsBatch, fsLight);
         gPostSh = LoadShaderFromMemory(vsPost, fsPost);
+        gDepthSh = LoadShaderFromMemory(vsDepth, fsDepth);
+        gSkySh = LoadShaderFromMemory(vsPost, fsSky);
         unsigned int def = rlGetShaderIdDefault();
-        gShaderOn = gWorldSh.id != def && gDebSh.id != def && gPostSh.id != def && gWorldSh.id > 0;
-        if (gShaderOn) gMat.shader = gWorldSh;
-        printf("shaders: %s\n", gShaderOn ? "ON" : "OFF (fallback)"); fflush(stdout);
+        gShaderOn = gWorldSh.id != def && gDebSh.id != def && gPostSh.id != def && gSkySh.id != def && gWorldSh.id > 0;
+        if (gShaderOn) {
+            gMat.shader = gWorldSh;
+            gShMat = LoadMaterialDefault();
+            if (gDepthSh.id != def && gDepthSh.id > 0) {
+                gShMat.shader = gDepthSh;
+                gShadow = LoadRenderTexture(SHADOW_RES, SHADOW_RES);
+                SetTextureFilter(gShadow.texture, TEXTURE_FILTER_POINT);
+                gShadowOn = gShadow.id > 0;
+            }
+        }
+        printf("shaders: %s shadows: %s\n", gShaderOn ? "ON" : "OFF (fallback)", gShadowOn ? "ON" : "OFF"); fflush(stdout);
     }
     loadFont();
     InitAudioDevice();
@@ -1014,6 +1294,7 @@ int main(int argc, char **argv) {
         int SW = GetScreenWidth(), SH = GetScreenHeight(); float ui = SH / 720.0f;
         tAll += dt;
         if (audioOK) SetMasterVolume(S.vol);
+        flashAmt *= expf(-5.0f * dt); boomI *= expf(-3.5f * dt);
         if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
 
         // ---------------- обновление
@@ -1049,7 +1330,7 @@ int main(int argc, char **argv) {
         if (state == ST_SETTINGS && IsKeyPressed(KEY_ESCAPE)) { state = prevState; if (state == ST_GAME) DisableCursor(); }
         if (state == ST_PAUSE && IsKeyPressed(KEY_ESCAPE)) { state = ST_GAME; DisableCursor(); skipMouse = 2; }
         if (state != ST_LOADING) processDirty();
-        if (state == ST_PAUSE) { updateBodies(dt); updateDebs(dt * 0.0f); }
+        
 
         // ---------------- отрисовка
         BeginDrawing();
@@ -1172,11 +1453,11 @@ int main(int argc, char **argv) {
             T("НАСТРОЙКИ", lx, 70 * ui, 60 * ui, Color{245, 245, 245, 255});
             DrawRectangle((int)lx, (int)(142 * ui), (int)(100 * ui), (int)(6 * ui), ACC);
             struct Row { const char *name; float *v; float lo, hi; const char *fmt; float mul; };
-            Row rows[5] = {{"Чувствительность мыши", &S.sens, 0.0008f, 0.0080f, "%.1f", 1000.0f}, {"Поле зрения", &S.fov, 55, 105, "%.0f", 1}, {"Тряска камеры", &S.shake, 0, 1.5f, "%.0f%%", 100},
-                           {"Дальность прорисовки", &S.dist, 25, 100, "%.0f м", 1}, {"Громкость", &S.vol, 0, 1, "%.0f%%", 100}};
+            Row rows[6] = {{"Чувствительность мыши", &S.sens, 0.0008f, 0.0080f, "%.1f", 1000.0f}, {"Поле зрения", &S.fov, 55, 105, "%.0f", 1}, {"Тряска камеры", &S.shake, 0, 1.5f, "%.0f%%", 100},
+                           {"Дальность прорисовки", &S.dist, 25, 100, "%.0f м", 1}, {"Громкость", &S.vol, 0, 1, "%.0f%%", 100}, {"Тени (0 — выкл, 1 — вкл)", &S.shadows, 0, 1, "%.0f", 1}};
             Vector2 m = GetMousePosition();
-            for (int i = 0; i < 5; i++) {
-                float y = 200 * ui + i * 74 * ui, tx = lx + 420 * ui, tw = 380 * ui;
+            for (int i = 0; i < 6; i++) {
+                float y = 200 * ui + i * 64 * ui, tx = lx + 420 * ui, tw = 380 * ui;
                 T(rows[i].name, lx, y, 26 * ui, Color{225, 225, 225, 255});
                 DrawRectangle((int)tx, (int)(y + 14 * ui), (int)tw, (int)(6 * ui), Color{70, 70, 78, 255});
                 float k = (*rows[i].v - rows[i].lo) / (rows[i].hi - rows[i].lo);
@@ -1189,7 +1470,7 @@ int main(int argc, char **argv) {
             }
             if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) dragging = -1;
             const char *back[1] = {"НАЗАД"};
-            if (menuList(back, 1, lx, 200 * ui + 5 * 74 * ui + 20 * ui, 34 * ui, 60 * ui) == 0) { state = prevState; if (state == ST_GAME) DisableCursor(); }
+            if (menuList(back, 1, lx, 200 * ui + 6 * 64 * ui + 10 * ui, 34 * ui, 60 * ui) == 0) { state = prevState; if (state == ST_GAME) DisableCursor(); }
         }
 
         // ---------------- сценарий скриншотов
