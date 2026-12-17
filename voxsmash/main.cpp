@@ -1073,6 +1073,36 @@ static int tool = 0; static float cool = 0, swing = 0; static bool swingHit = fa
 static const char *TOOLN[8] = {"КУВАЛДА", "ВИНТОВКА", "ГРАНАТА", "РАКЕТНИЦА", "C4", "ДРОБОВИК", "РЕЗАК", "ШАР"};
 static const char *TOOLH[8] = {"ЛКМ — удар", "ЛКМ (держать) — огонь", "ЛКМ — бросить", "ЛКМ — выстрел", "ЛКМ — поставить    ПКМ — взорвать", "ЛКМ — залп", "ЛКМ (держать) — резать", "ЛКМ — бросить разрушающий шар"};
 static float gameT = 0; static int skipMouse = 0; static int gameFrames = 0;
+static bool fakeL = false, fakeLP = false, fakeRP = false, video = false;
+static void videoScript(int g) {
+    fakeL = fakeLP = fakeRP = false;
+    auto in = [&](int a, int b) { return g >= a && g < b; };
+    auto at = [&](int a) { return g == a; };
+    float x = 22.4f;
+    if (g >= 60 && g < 100) x = 22.4f + (17.8f - 22.4f) * (g - 60) / 40.0f;
+    else if (g >= 100 && g < 520) x = 17.8f;
+    else if (g >= 520) x = 17.8f + (22.4f - 17.8f) * std::min(1.0f, (g - 520) / 60.0f);
+    pl.pos.x = x; pl.pos.z = 7.6f; pl.vel.x = pl.vel.z = 0;
+    pl.yaw = -1.5708f + (g < 60 ? 0.35f * sinf(g * 0.08f) : 0.0f);
+    pl.pitch = 0.05f;
+    if (in(320, 345)) pl.pitch = 0.25f;
+    if (in(350, 375)) pl.pitch = 0.4f;
+    if (in(430, 460)) pl.pitch = 0.1f;
+    if (in(470, 520)) { pl.pitch = 0.1f + 0.15f * sinf((g - 470) * 0.2f); pl.yaw += 0.2f * sinf((g - 470) * 0.13f); }
+    if (g >= 540) pl.pitch = 0.3f;
+    if (g < 150) tool = 0; else if (g < 208) tool = 1; else if (g < 238) tool = 5; else if (g < 300) tool = 2;
+    else if (g < 348) tool = 3; else if (g < 375) tool = 3; else if (g < 428) tool = 4; else if (g < 465) tool = 7; else if (g < 525) tool = 6;
+    if (at(100) || at(115) || at(130) || at(145)) fakeLP = true;
+    if (in(160, 205)) fakeL = true;
+    if (at(210) || at(225)) fakeLP = true;
+    if (at(240)) fakeLP = true;
+    if (at(320) || at(350)) fakeLP = true;
+    if (at(380) || at(395)) fakeLP = true;
+    if (at(420)) fakeRP = true;
+    if (at(430) || at(445)) fakeLP = true;
+    if (in(470, 520)) fakeL = true;
+    if (g == 150) tool = 1;
+}
 
 static Vector3 fwdVec() { float cp = cosf(pl.pitch); return Vector3{sinf(pl.yaw) * cp, sinf(pl.pitch), cosf(pl.yaw) * cp}; }
 static bool pcol(Vector3 p) {
@@ -1131,7 +1161,7 @@ static void detonateC4() {
 static void updateTools(float dt, Vector3 eye, Vector3 fwd) {
     Vector3 rt = Vector3{-cosf(pl.yaw), 0, sinf(pl.yaw)};
     cool -= dt;
-    bool lmb = IsMouseButtonDown(MOUSE_BUTTON_LEFT), lmbP = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    bool lmb = fakeL || IsMouseButtonDown(MOUSE_BUTTON_LEFT), lmbP = fakeLP || IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
     for (int i = 0; i < 8; i++) if (IsKeyPressed(KEY_ONE + i)) tool = i;
     float wh = GetMouseWheelMove();
     if (wh > 0) tool = (tool + 7) % 8; else if (wh < 0) tool = (tool + 1) % 8;
@@ -1217,7 +1247,7 @@ static void updateTools(float dt, Vector3 eye, Vector3 fwd) {
             Hit h = raycast(eye, fwd, 6.0f);
             if (h.ok) { bombs.push_back(Bomb{Vector3Add(h.pos, Vector3Scale(h.n, 0.06f)), Vector3{0, 0, 0}, 9999.0f, true, true}); play(sBeep, 0.5f, 1.0f); }
         }
-        if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) detonateC4();
+        if (fakeRP || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) detonateC4();
         break;
     }
 }
@@ -1448,7 +1478,9 @@ static void startGame() {
 }
 
 int main(int argc, char **argv) {
-    bool shots = (argc > 1 && strcmp(argv[1], "--shots") == 0);
+    video = (argc > 1 && strcmp(argv[1], "--video") == 0);
+    bool shots = (argc > 1 && strcmp(argv[1], "--shots") == 0) || video;
+    int vf = 0;
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | (shots ? 0 : (FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT)));
     SetTraceLogLevel(LOG_WARNING);
     InitWindow(1280, 720, "VOXSMASH");
@@ -1602,6 +1634,7 @@ void main(){
                 Vector2 md = GetMouseDelta();
                 if (skipMouse > 0) { skipMouse--; md = Vector2{0, 0}; }
                 pl.yaw -= md.x * S.sens; pl.pitch = Clamp(pl.pitch - md.y * S.sens, -1.5f, 1.5f);
+                if (video) videoScript(gameFrames);
                 updatePlayer(dt);
                 Vector3 eye = {pl.pos.x, pl.pos.y + 1.6f, pl.pos.z};
                 camPos = eye;
@@ -1734,7 +1767,7 @@ void main(){
             DrawRectangle((int)(24 * ui), (int)(24 * ui), (int)(260 * ui * pct / 100.0f), (int)(8 * ui), ACC);
             T(buf, 24 * ui, 38 * ui, 26 * ui, Color{255, 255, 255, 240});
             snprintf(buf, sizeof(buf), "%d FPS", GetFPS());
-            T(buf, SW - 110 * ui, 20 * ui, 18 * ui, Color{200, 200, 200, 190});
+            if (!video) T(buf, SW - 110 * ui, 20 * ui, 18 * ui, Color{200, 200, 200, 190});
             for (int i = 0; i < 8; i++) {
                 float sw2 = 78 * ui, x = SW * 0.5f - 4.0f * sw2 + i * sw2, y = SH - 74 * ui;
                 DrawRectangle((int)x + 3, (int)y, (int)sw2 - 6, (int)(56 * ui), Color{0, 0, 0, (u8)(i == tool ? 190 : 110)});
@@ -1787,7 +1820,8 @@ void main(){
 
         // ---------------- сценарий скриншотов
         if (shots && state == ST_MENU && menuFrames == 62) startGame();
-        if (shots && state == ST_GAME) {
+        if (video && state == ST_GAME && gameFrames >= 650) { EndDrawing(); break; }
+        if (shots && !video && state == ST_GAME) {
             bool nextMap = false;
             if (curMap == 0) {
                 if (gameFrames == 20) shot("03_game.png");
@@ -1821,6 +1855,10 @@ void main(){
                 if (curMap < 4) { curMap++; startGen(ST_GAME); }
                 else { EndDrawing(); break; }
             }
+        }
+        if (video) {
+            char vp[64]; snprintf(vp, sizeof(vp), "frames/f%05d.jpg", vf++);
+            rlDrawRenderBatchActive(); Image vim = LoadImageFromScreen(); ExportImage(vim, vp); UnloadImage(vim);
         }
         EndDrawing();
     }

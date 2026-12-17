@@ -51,3 +51,26 @@ jobs:
           mkdir -p out; cp run/shots/* out/ 2>/dev/null || true; cp build.log run.log out/ 2>/dev/null || true
           cd out && git init -q && git checkout -q -b voxshots && git config user.email a@b.c && git config user.name ci
           git add -A && git commit -qm shots && git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" voxshots
+
+  video:
+    if: contains(github.event.head_commit.message, '[video]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Запись видео
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake g++ ffmpeg xvfb libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev libgl1-mesa-dri libglx-mesa0 fonts-dejavu-core
+          cmake -S voxsmash -B build -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build build -j4 2>&1 | tail -3
+          mkdir -p run/frames && cd run
+          export LIBGL_ALWAYS_SOFTWARE=1
+          timeout 3000 xvfb-run -a -s "-screen 0 1280x720x24" ../build/voxsmash --video 2>&1 | tail -5
+          ls frames | wc -l
+          ffmpeg -y -loglevel error -framerate 30 -i frames/f%05d.jpg -c:v libx264 -pix_fmt yuv420p -crf 22 voxsmash.mp4
+          ls -la voxsmash.mp4
+      - name: Видео в ветку voxvideo
+        run: |
+          mkdir -p out; cp run/voxsmash.mp4 out/
+          cd out && git init -q && git checkout -q -b voxvideo && git config user.email a@b.c && git config user.name ci
+          git add -A && git commit -qm video && git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" voxvideo
