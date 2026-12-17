@@ -1264,6 +1264,7 @@ static int menuList(const char **items, int n, float x, float y0, float size, fl
 
 // ------------------------------------------------------------------ игрок и инструменты
 struct Player { Vector3 pos{0, 0, 0}, vel{0, 0, 0}; float yaw = 0, pitch = 0; bool ground = false; } pl;
+static float vmKick = 0, vmBob = 0;
 static int tool = 0; static float cool = 0, swing = 0; static bool swingHit = false;
 static const char *TOOLN[8] = {"КУВАЛДА", "ВИНТОВКА", "ГРАНАТА", "РАКЕТНИЦА", "C4", "ДРОБОВИК", "РЕЗАК", "ШАР"};
 static const char *TOOLH[8] = {"ЛКМ — удар", "ЛКМ (держать) — огонь", "ЛКМ — бросить", "ЛКМ — выстрел", "ЛКМ — поставить    ПКМ — взорвать", "ЛКМ — залп", "ЛКМ (держать) — резать", "ЛКМ — бросить разрушающий шар"};
@@ -1572,7 +1573,6 @@ static Vector3 sunDirV() { return Vector3Normalize(Vector3{0.45f, 0.8f, 0.35f});
 
 // ------------------------------------------------------------------ 3D-модели инструментов (вид от первого лица)
 static RenderTexture2D gVM; static int vmW = 0, vmH = 0; static bool drawVM = false;
-static float vmKick = 0, vmBob = 0;
 static Color MC(u8 m, float k = 1.0f) {
     Color c = PAL[m];
     return Color{(u8)std::min(255.0f, c.r * k), (u8)std::min(255.0f, c.g * k), (u8)std::min(255.0f, c.b * k), 255};
