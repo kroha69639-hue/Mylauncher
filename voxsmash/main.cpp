@@ -1736,7 +1736,7 @@ void main(){
   if(kind == 7){ finalColor = vec4(albedo*1.35, 1.0); return; }
   if(kind == 1){            // кожа
     float sk = fbm(op*70.0); float bl = vn3(op*22.0);
-    base = albedo*(0.90+0.22*sk); base = mix(base, base*vec3(1.10,0.86,0.84), bl);
+    base = albedo*(0.80+0.20*sk); base = mix(base, base*vec3(1.10,0.86,0.84), bl);
     float pores = vn3(op*520.0)*0.55 + vn3(op*170.0)*0.45;
     float crease = 1.0 - abs(sin(op.y*420.0 + sk*5.0))*0.6;
     N = bump(N, wpos, pores*0.8 + crease*0.25, 0.00035);
@@ -1747,7 +1747,7 @@ void main(){
     vec3 H = normalize(L+V); float nh = max(dot(N,H),0.0);
     float fr = pow(1.0-nv0, 4.0);
     float oil = 0.4+0.6*vn3(op*40.0);
-    vec3 spec = sunC*sunVis*(pow(nh,24.0)*0.07 + pow(nh,110.0)*0.22*oil);
+    vec3 spec = sunC*sunVis*(pow(nh,24.0)*0.04 + pow(nh,110.0)*0.12*oil);
     col = base*(amb*0.95 + sunC*sunVis*dif) + spec + fr*ambT*0.22 + base*vec3(0.55,0.15,0.08)*0.10*(1.0-nv0*0.6);
     col *= 0.92 + 0.08*smoothstep(0.0,0.3,nv0);
   } else if(kind == 8){     // ноготь
@@ -1843,7 +1843,7 @@ static void hand(V3 G, int mode, bool right) {
 static void forearm(V3 G, int mode, bool right) {
     float s = right ? 1.0f : -1.0f;
     V3 pc = mode == 0 ? PA(G, 0.046f, 0.0f, 0.012f) : PA(G, -0.012f, -0.046f, 0.0f);
-    V3 wr = PA(pc, s * 0.030f, -0.036f, 0.060f), el = PA(wr, s * 0.17f, -0.30f, 0.60f);
+    V3 wr = PA(pc, s * 0.030f, -0.036f, 0.060f), el = PA(wr, s * 0.26f, -0.40f, 0.42f);
     rod(pc, wr, 0.027f, 0.029f, VSKIN2); ball(wr, 0.029f, VSKIN2);
     V3 dir = Vector3Normalize(Vector3Subtract(el, wr));
     ell(PA(pc, s * 0.012f, -0.006f, 0.030f), 0.010f, 0.010f, 0.030f, VSKIN);
@@ -2110,7 +2110,7 @@ static void renderPost(const Camera3D &cam, float aspect, float maxDist) {
                 if (getv((int)floorf(q.x / VS), (int)floorf(q.y / VS), (int)floorf(q.z / VS))) { tgt = 0.0f; break; }
             }
             vmSun += (tgt - vmSun) * 0.2f;
-            float svv[3] = {sv.x, sv.y, sv.z}, sc[3] = {1.0f, 0.90f, 0.74f}, at[3] = {0.80f, 0.86f, 0.98f}, ab[3] = {0.52f, 0.50f, 0.52f};
+            float svv[3] = {sv.x, sv.y, sv.z}, sc[3] = {1.0f, 0.90f, 0.74f}, at[3] = {0.70f, 0.76f, 0.88f}, ab[3] = {0.42f, 0.41f, 0.44f};
             SetShaderValue(gVMSh, lSunV, svv, SHADER_UNIFORM_VEC3); SetShaderValue(gVMSh, lSunC, sc, SHADER_UNIFORM_VEC3);
             SetShaderValue(gVMSh, lAmbT, at, SHADER_UNIFORM_VEC3); SetShaderValue(gVMSh, lAmbB, ab, SHADER_UNIFORM_VEC3);
             SetShaderValue(gVMSh, lSunVis, &vmSun, SHADER_UNIFORM_FLOAT);
