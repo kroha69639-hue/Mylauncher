@@ -1742,7 +1742,7 @@ void main(){
     N = bump(N, wpos, pores*0.8 + crease*0.25, 0.00035);
     float nl = dot(N,L); float wrap = clamp((nl+0.5)/1.5, 0.0, 1.0);
     float term = 1.0 - clamp(nl*1.3+0.45, 0.0, 1.0);
-    vec3 dif = wrap*mix(vec3(1.0), vec3(1.0,0.46,0.34), term);
+    vec3 dif = wrap*mix(vec3(1.0), vec3(1.0,0.55,0.42), term);
     vec3 amb = mix(ambB, ambT, N.y*0.5+0.5);
     vec3 H = normalize(L+V); float nh = max(dot(N,H),0.0);
     float fr = pow(1.0-nv0, 4.0);
@@ -1801,7 +1801,7 @@ void main(){
     lSunV = GetShaderLocation(gVMSh, "sunV"); lSunC = GetShaderLocation(gVMSh, "sunC"); lAmbT = GetShaderLocation(gVMSh, "ambT"); lAmbB = GetShaderLocation(gVMSh, "ambB"); lSunVis = GetShaderLocation(gVMSh, "sunVis");
 }
 // Кисть. mode 0: хват вокруг вертикальной рукояти в точке G; mode 1: рука снизу держит горизонтальную трубку вдоль z.
-static void fingerTip(V3 tip, V3 out, float rr) { ell(PA(tip, out.x * rr * 0.8f, out.y * rr * 0.8f, out.z * rr * 0.8f), rr * 0.78f, rr * 0.30f, rr * 0.9f, VNAIL); }
+static void fingerTip(V3 tip, V3 out, float rr) { ell(PA(tip, out.x * rr * 0.62f, out.y * rr * 0.62f, out.z * rr * 0.62f), rr * 0.52f, rr * 0.22f, rr * 0.62f, VNAIL); }
 static void hand(V3 G, int mode, bool right) {
     (void)right;
     if (mode == 0) {
@@ -2110,7 +2110,7 @@ static void renderPost(const Camera3D &cam, float aspect, float maxDist) {
                 if (getv((int)floorf(q.x / VS), (int)floorf(q.y / VS), (int)floorf(q.z / VS))) { tgt = 0.0f; break; }
             }
             vmSun += (tgt - vmSun) * 0.2f;
-            float svv[3] = {sv.x, sv.y, sv.z}, sc[3] = {1.0f, 0.90f, 0.74f}, at[3] = {0.62f, 0.68f, 0.80f}, ab[3] = {0.36f, 0.35f, 0.38f};
+            float svv[3] = {sv.x, sv.y, sv.z}, sc[3] = {1.0f, 0.90f, 0.74f}, at[3] = {0.80f, 0.86f, 0.98f}, ab[3] = {0.52f, 0.50f, 0.52f};
             SetShaderValue(gVMSh, lSunV, svv, SHADER_UNIFORM_VEC3); SetShaderValue(gVMSh, lSunC, sc, SHADER_UNIFORM_VEC3);
             SetShaderValue(gVMSh, lAmbT, at, SHADER_UNIFORM_VEC3); SetShaderValue(gVMSh, lAmbB, ab, SHADER_UNIFORM_VEC3);
             SetShaderValue(gVMSh, lSunVis, &vmSun, SHADER_UNIFORM_FLOAT);
