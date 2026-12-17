@@ -24,7 +24,7 @@ static const int GY = 3;                   // верхний слой земли
 
 enum Mat : u8 { M_AIR = 0, M_ASPH, M_GRASS, M_DIRT, M_CONC, M_BRICK, M_WOOD, M_METAL, M_GLASS, M_ROOF, M_WHITE,
                 M_CARRED, M_BLACK, M_YELLOW, M_LEAF, M_TRUNK, M_BLUE, M_SIDEW, M_LINE, M_ORANGE, M_DCONC, M_TILE,
-                M_GRASS2, M_GREEN, M_LEAF2, M_COUNT };
+                M_GRASS2, M_GREEN, M_LEAF2, M_SKIN, M_COUNT };
 
 static Color PAL[32];
 static bool gShaderOn = false;
@@ -74,7 +74,7 @@ static void initPalette() {
     s(M_YELLOW, 236, 196, 44, 1.0f); s(M_LEAF, 52, 116, 52, 1.3f);   s(M_TRUNK, 96, 64, 42, 1.0f);
     s(M_BLUE, 54, 96, 176, 0.9f);   s(M_SIDEW, 186, 182, 170, 0.8f); s(M_LINE, 232, 222, 130, 0.9f);
     s(M_ORANGE, 238, 120, 36, 1.0f); s(M_DCONC, 120, 120, 122, 0.75f); s(M_TILE, 200, 210, 214, 0.95f);
-    s(M_GRASS2, 96, 156, 70, 1.15f); s(M_GREEN, 60, 140, 90, 1.0f); s(M_LEAF2, 92, 152, 64, 1.3f);
+    s(M_GRASS2, 96, 156, 70, 1.15f); s(M_GREEN, 60, 140, 90, 1.0f); s(M_LEAF2, 92, 152, 64, 1.3f); s(M_SKIN, 226, 172, 132, 1.0f);
 }
 
 // ------------------------------------------------------------------ построение мешей
@@ -791,14 +791,20 @@ static void carV(int x, int z, bool alongX, u8 col) {
         if (alongX) fillBox(x + u0, ya, z + v0, x + u1, yb2, z + v1, m);
         else fillBox(x + v0, ya, z + u0, x + v1, yb2, z + u1, m);
     };
-    B(0, y0 + 2, 0, 24, y0 + 7, 11, col);
-    B(7, y0 + 7, 1, 17, y0 + 11, 10, M_GLASS);
-    B(7, y0 + 11, 1, 17, y0 + 12, 10, col);
-    B(24, y0 + 2, 1, 25, y0 + 4, 10, M_METAL); B(-1, y0 + 2, 1, 0, y0 + 4, 10, M_METAL);
+    B(0, y0 + 2, 0, 24, y0 + 7, 11, col); B(0, y0 + 2, 0, 24, y0 + 3, 11, M_BLACK);
+    B(18, y0 + 6, 0, 24, y0 + 7, 11, col); B(6, y0 + 7, 1, 18, y0 + 11, 10, M_GLASS);
+    B(5, y0 + 7, 1, 7, y0 + 10, 10, col); B(17, y0 + 7, 1, 19, y0 + 9, 10, M_GLASS);
+    B(7, y0 + 10, 1, 8, y0 + 11, 10, col); B(8, y0 + 11, 1, 16, y0 + 12, 10, col); B(16, y0 + 10, 1, 17, y0 + 11, 10, col);
+    B(11, y0 + 7, 0, 12, y0 + 11, 1, col); B(11, y0 + 7, 10, 12, y0 + 11, 11, col);
+    B(24, y0 + 2, 1, 25, y0 + 4, 10, M_METAL); B(-1, y0 + 2, 1, 0, y0 + 4, 10, M_METAL); B(24, y0 + 4, 3, 25, y0 + 6, 8, M_BLACK);
     B(8, y0 + 3, 0, 9, y0 + 7, 1, M_BLACK); B(16, y0 + 3, 0, 17, y0 + 7, 1, M_BLACK); B(8, y0 + 3, 10, 9, y0 + 7, 11, M_BLACK); B(16, y0 + 3, 10, 17, y0 + 7, 11, M_BLACK);
-    B(23, y0 + 3, 1, 24, y0 + 5, 3, M_YELLOW); B(23, y0 + 3, 8, 24, y0 + 5, 10, M_YELLOW);
-    B(0, y0 + 3, 1, 1, y0 + 5, 3, M_ORANGE); B(0, y0 + 3, 8, 1, y0 + 5, 10, M_ORANGE);
-    for (int u : {3, 16}) { B(u, y0, 0, u + 5, y0 + 4, 2, M_BLACK); B(u, y0, 9, u + 5, y0 + 4, 11, M_BLACK); }
+    B(23, y0 + 4, 1, 24, y0 + 6, 3, M_YELLOW); B(23, y0 + 4, 8, 24, y0 + 6, 10, M_YELLOW);
+    B(0, y0 + 4, 1, 1, y0 + 6, 3, M_ORANGE); B(0, y0 + 4, 8, 1, y0 + 6, 10, M_ORANGE); B(0, y0 + 3, 4, 1, y0 + 4, 7, M_WHITE);
+    B(15, y0 + 7, -1, 16, y0 + 8, 0, M_BLACK); B(15, y0 + 7, 11, 16, y0 + 8, 12, M_BLACK);
+    for (int u : {2, 17}) {
+        B(u + 1, y0, 0, u + 4, y0 + 5, 2, M_BLACK); B(u, y0 + 1, 0, u + 5, y0 + 4, 2, M_BLACK); B(u + 2, y0 + 2, 0, u + 3, y0 + 3, 1, M_METAL);
+        B(u + 1, y0, 9, u + 4, y0 + 5, 11, M_BLACK); B(u, y0 + 1, 9, u + 5, y0 + 4, 11, M_BLACK); B(u + 2, y0 + 2, 10, u + 3, y0 + 3, 11, M_METAL);
+    }
 }
 static void crate(int x, int z, int s) {
     int y0 = GY + 1;
@@ -821,6 +827,7 @@ static void fenceLine(int x0, int z0, int x1, int z1) {
 
 static long totalBuild = 1;
 static const int GEN_STAGES = 8;
+static void decorateCity();
 static void genCity(int s) {
     switch (s) {
     case 0: rngS = 777; genTerrain(); break;
@@ -850,6 +857,7 @@ static void genCity(int s) {
         tree(96, 8, 14); tree(96, 214, 14); tree(214, 100, 14);
         for (int i = 0; i < 4; i++) { int zz = (i < 2) ? 30 + i * 30 : 150 + (i - 2) * 30; lamp(91, zz); lamp(133, zz); lamp(zz, 91); lamp(zz, 133); }
         crate(80, 20, 9); crate(80, 29, 9); crate(81, 20, 8); crate(205, 120, 9);
+        decorateCity();
         fenceLine(10, 94, 40, 95); fenceLine(150, 66, 200, 67);
         totalBuild = 1;
         for (int y = GY + 1; y < NY; y++) for (int z = 0; z < NZ; z++) for (int x = 0; x < NX; x++) if (W[IDX(x, y, z)]) totalBuild++;
@@ -966,6 +974,100 @@ static bool freeSpot(int x, int z, int s) {
     for (int dz = -s; dz <= s; dz += s) for (int dx = -s; dx <= s; dx += s) if (getv(x + dx, GY + 1, z + dz)) return false;
     return true;
 }
+// ---- реалистичные модели: люди, техника, уличные объекты
+static void person(int x, int z, u8 shirt, u8 pants, u8 hair) {
+    int y0 = GY + 1;
+    fillBox(x + 1, y0, z, x + 3, y0 + 5, z + 2, pants); fillBox(x + 3, y0, z, x + 5, y0 + 5, z + 2, pants);
+    fillBox(x + 1, y0, z - 1, x + 3, y0 + 1, z + 2, M_BLACK); fillBox(x + 3, y0, z - 1, x + 5, y0 + 1, z + 2, M_BLACK);
+    fillBox(x + 1, y0 + 5, z, x + 5, y0 + 9, z + 2, shirt);
+    fillBox(x, y0 + 5, z, x + 1, y0 + 9, z + 2, shirt); fillBox(x + 5, y0 + 5, z, x + 6, y0 + 9, z + 2, shirt);
+    fillBox(x, y0 + 4, z, x + 1, y0 + 5, z + 2, M_SKIN); fillBox(x + 5, y0 + 4, z, x + 6, y0 + 5, z + 2, M_SKIN);
+    fillBox(x + 1, y0 + 9, z, x + 5, y0 + 12, z + 3, M_SKIN);
+    fillBox(x + 1, y0 + 11, z, x + 5, y0 + 12, z + 3, hair); fillBox(x + 1, y0 + 9, z, x + 5, y0 + 12, z + 1, hair);
+    fillBox(x + 2, y0 + 10, z + 2, x + 3, y0 + 11, z + 3, M_BLACK); fillBox(x + 3, y0 + 10, z + 2, x + 4, y0 + 11, z + 3, M_BLACK);
+}
+static void placePeople(int n, int x0, int z0, int x1, int z1) {
+    const u8 sh[6] = {M_CARRED, M_BLUE, M_GREEN, M_ORANGE, M_YELLOW, M_WHITE}, pa[3] = {M_BLACK, M_BLUE, M_DCONC}, ha[3] = {M_BLACK, M_TRUNK, M_YELLOW};
+    for (int i = 0, tries = 0; i < n && tries < 200; tries++) {
+        int x = x0 + (int)(rf() * (x1 - x0)), z = z0 + (int)(rf() * (z1 - z0));
+        if (!freeSpot(x + 3, z + 1, 4)) continue;
+        person(x, z, sh[rnd() % 6], pa[rnd() % 3], ha[rnd() % 3]); i++;
+    }
+}
+static void bench(int x, int z, bool alongX) {
+    int y0 = GY + 1;
+    auto B = [&](int u0, int ya, int v0, int u1, int yb2, int v1, u8 m) {
+        if (alongX) fillBox(x + u0, ya, z + v0, x + u1, yb2, z + v1, m); else fillBox(x + v0, ya, z + u0, x + v1, yb2, z + u1, m);
+    };
+    B(0, y0 + 3, 0, 12, y0 + 4, 4, M_WOOD); B(0, y0 + 4, 0, 12, y0 + 8, 1, M_WOOD);
+    B(1, y0, 0, 2, y0 + 3, 4, M_METAL); B(10, y0, 0, 11, y0 + 3, 4, M_METAL);
+}
+static void bin(int x, int z) { int y0 = GY + 1; cylinder(x, z, y0, y0 + 6, 2.2f, 0, M_GREEN); cylinder(x, z, y0 + 6, y0 + 7, 2.6f, 0, M_BLACK); }
+static void barrel(int x, int z, int level) { int y0 = GY + 1 + level * 9; cylinder(x, z, y0, y0 + 9, 2.8f, 0, M_CARRED); cylinder(x, z, y0 + 3, y0 + 4, 3.0f, 0, M_BLACK); cylinder(x, z, y0 + 6, y0 + 7, 3.0f, 0, M_BLACK); }
+static void hydrant(int x, int z) {
+    int y0 = GY + 1;
+    fillBox(x, y0, z, x + 3, y0 + 6, z + 3, M_CARRED); fillBox(x - 1, y0 + 3, z + 1, x + 4, y0 + 4, z + 2, M_CARRED); fillBox(x + 1, y0 + 6, z + 1, x + 2, y0 + 7, z + 2, M_YELLOW);
+}
+static void trafficLight(int x, int z) {
+    int y0 = GY + 1;
+    fillBox(x, y0, z, x + 1, y0 + 26, z + 1, M_METAL); fillBox(x - 10, y0 + 24, z, x + 1, y0 + 25, z + 1, M_METAL);
+    fillBox(x - 12, y0 + 18, z - 1, x - 9, y0 + 25, z + 2, M_BLACK);
+    fillBox(x - 11, y0 + 23, z + 2, x - 10, y0 + 24, z + 3, M_CARRED); fillBox(x - 11, y0 + 21, z + 2, x - 10, y0 + 22, z + 3, M_YELLOW); fillBox(x - 11, y0 + 19, z + 2, x - 10, y0 + 20, z + 3, M_GREEN);
+}
+static void busStop(int x, int z) {
+    int y0 = GY + 1;
+    fillBox(x, y0 + 14, z, x + 20, y0 + 15, z + 6, M_METAL);
+    for (int px : {0, 19}) for (int pz : {0, 5}) fillBox(x + px, y0, z + pz, x + px + 1, y0 + 14, z + pz + 1, M_METAL);
+    fillBox(x + 1, y0 + 3, z, x + 19, y0 + 14, z + 1, M_GLASS);
+    fillBox(x + 3, y0 + 8, z + 4, x + 17, y0 + 9, z + 5, M_BLUE);
+    bench(x + 4, z + 2, true);
+}
+static void fountain(int cx, int cz) {
+    int y0 = GY + 1;
+    cylinder(cx, cz, y0, y0 + 3, 12, 10, M_CONC); cylinder(cx, cz, y0, y0 + 2, 10, 0, M_BLUE);
+    cylinder(cx, cz, y0 + 2, y0 + 10, 2, 0, M_CONC); cylinder(cx, cz, y0 + 10, y0 + 12, 5, 0, M_CONC); cylinder(cx, cz, y0 + 12, y0 + 13, 4, 0, M_BLUE);
+}
+static void windmill(int cx, int cz) {
+    int y0 = GY + 1;
+    for (int k = 0; k < 44; k++) { float r = 8.0f - k * 0.07f; cylinder(cx, cz, y0 + k, y0 + k + 1, r, r - 2.0f, k < 6 ? M_BRICK : M_WHITE); }
+    cylinder(cx, cz, y0, y0 + 2, 8, 0, M_CONC);
+    for (int k = 0; k < 7; k++) cylinder(cx, cz, y0 + 44 + k, y0 + 45 + k, 5.0f - k * 0.7f, 0, M_ROOF);
+    fillBox(cx - 2, y0 + 46, cz - 10, cx + 2, y0 + 50, cz - 5, M_WOOD);
+    fillBox(cx - 1, y0 + 26, cz - 12, cx + 1, y0 + 70, cz - 11, M_WOOD); fillBox(cx - 22, y0 + 47, cz - 12, cx + 22, y0 + 49, cz - 11, M_WOOD);
+    fillBox(cx + 1, y0 + 52, cz - 12, cx + 9, y0 + 68, cz - 11, M_WHITE); fillBox(cx - 9, y0 + 28, cz - 12, cx - 1, y0 + 44, cz - 11, M_WHITE);
+    fillBox(cx - 21, y0 + 49, cz - 12, cx - 7, y0 + 57, cz - 11, M_WHITE); fillBox(cx + 7, y0 + 40, cz - 12, cx + 21, y0 + 48, cz - 11, M_WHITE);
+}
+static void crane(int x, int z) {
+    int y0 = GY + 1;
+    for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) fillBox(x + a * 5, y0, z + b * 5, x + a * 5 + 1, y0 + 96, z + b * 5 + 1, M_YELLOW);
+    for (int k = 4; k < 96; k += 8) { fillBox(x, y0 + k, z, x + 6, y0 + k + 1, z + 1, M_YELLOW); fillBox(x, y0 + k, z + 5, x + 6, y0 + k + 1, z + 6, M_YELLOW); fillBox(x, y0 + k, z, x + 1, y0 + k + 1, z + 6, M_YELLOW); fillBox(x + 5, y0 + k, z, x + 6, y0 + k + 1, z + 6, M_YELLOW); }
+    fillBox(x - 36, y0 + 96, z + 2, x + 56, y0 + 99, z + 4, M_YELLOW); fillBox(x - 36, y0 + 99, z + 2, x + 56, y0 + 100, z + 3, M_YELLOW);
+    fillBox(x - 40, y0 + 88, z + 1, x - 30, y0 + 99, z + 5, M_CONC); fillBox(x - 2, y0 + 92, z - 2, x + 8, y0 + 98, z + 8, M_ORANGE);
+    fillBox(x + 40, y0 + 56, z + 3, x + 41, y0 + 96, z + 4, M_BLACK); fillBox(x + 38, y0 + 52, z + 2, x + 44, y0 + 56, z + 5, M_YELLOW);
+}
+static void van(int x, int z, bool alongX, u8 col) {
+    int y0 = GY + 1;
+    auto B = [&](int u0, int ya, int v0, int u1, int yb2, int v1, u8 m) {
+        if (alongX) fillBox(x + u0, ya, z + v0, x + u1, yb2, z + v1, m); else fillBox(x + v0, ya, z + u0, x + v1, yb2, z + u1, m);
+    };
+    B(0, y0 + 2, 0, 26, y0 + 16, 12, col); B(0, y0 + 2, 0, 26, y0 + 4, 12, M_BLACK);
+    B(25, y0 + 9, 1, 26, y0 + 14, 11, M_GLASS); B(15, y0 + 10, 0, 25, y0 + 14, 1, M_GLASS); B(15, y0 + 10, 11, 25, y0 + 14, 12, M_GLASS);
+    B(26, y0 + 2, 1, 27, y0 + 4, 11, M_METAL); B(-1, y0 + 2, 1, 0, y0 + 4, 11, M_METAL);
+    B(25, y0 + 5, 1, 26, y0 + 7, 3, M_YELLOW); B(25, y0 + 5, 9, 26, y0 + 7, 11, M_YELLOW);
+    B(0, y0 + 5, 1, 1, y0 + 7, 3, M_ORANGE); B(0, y0 + 5, 9, 1, y0 + 7, 11, M_ORANGE);
+    for (int u : {3, 19}) { B(u + 1, y0, 0, u + 4, y0 + 5, 2, M_BLACK); B(u, y0 + 1, 0, u + 5, y0 + 4, 2, M_BLACK); B(u + 2, y0 + 2, 0, u + 3, y0 + 3, 1, M_METAL);
+                             B(u + 1, y0, 10, u + 4, y0 + 5, 12, M_BLACK); B(u, y0 + 1, 10, u + 5, y0 + 4, 12, M_BLACK); B(u + 2, y0 + 2, 11, u + 3, y0 + 3, 12, M_METAL); }
+}
+
+
+
+static void decorateCity() {
+    for (int z : {45, 165}) { bench(91, z, false); bench(133, z + 8, false); }
+    bin(92, 78); bin(132, 180); bin(92, 138); hydrant(93, 70); hydrant(133, 170);
+    trafficLight(92, 92); trafficLight(133, 92); trafficLight(92, 133); trafficLight(133, 133);
+    busStop(60, 86); van(150, 118, true, M_WHITE);
+    placePeople(10, 78, 20, 92, 200); placePeople(4, 135, 94, 215, 128);
+}
 
 static void genIndustrial(int s) {
     switch (s) {
@@ -1008,6 +1110,10 @@ static void genIndustrial(int s) {
     case 7:
         for (int i = 0; i < 8; i++) lamp(8 + i * 28, 80);
         fenceLine(6, 214, 100, 215); fenceLine(130, 214, 216, 215);
+        crane(80, 100); van(40, 100, true, M_BLUE); van(150, 150, false, M_CARRED);
+        for (int i = 0; i < 4; i++) for (int j = 0; j < 3 - i; j++) barrel(120 + i * 6 + j * 0, 56 + j * 0, 0);
+        for (int i = 0; i < 5; i++) barrel(175 + i * 6, 190, 0); for (int i = 0; i < 4; i++) barrel(178 + i * 6, 190, 1);
+        placePeople(8, 90, 76, 200, 140);
         tree(10, 100, 14); tree(210, 100, 14); tree(10, 150, 14); tree(210, 60, 14);
         countTotal();
         break;
@@ -1032,6 +1138,8 @@ static void genVillage(int s) {
     case 7:
         fenceLine(10, 60, 100, 61); fenceLine(124, 60, 216, 61); fenceLine(10, 134, 100, 135); fenceLine(124, 134, 216, 135);
         fenceLine(10, 20, 11, 60); fenceLine(124, 100, 125, 134);
+        windmill(160, 80); fountain(60, 108); bench(40, 96, true); bench(80, 118, true); van(180, 104, true, M_YELLOW);
+        placePeople(10, 10, 10, 214, 214);
         countTotal();
         break;
     }
@@ -1052,7 +1160,11 @@ static void genDowntown(int s) {
         for (int i = 0; i < 4; i++) { int zz = 30 + i * 52; lamp(91, zz); lamp(133, zz); lamp(zz, 91); lamp(zz, 133); }
         for (int z = 20; z <= 70; z += 18) { tree(88, z, 12); tree(134, z + 90, 12); }
         break;
-    case 7: countTotal(); break;
+    case 7:
+        fountain(112, 112); bench(96, 96, true); bench(128, 126, true);
+        trafficLight(92, 92); trafficLight(133, 92); trafficLight(92, 133); trafficLight(133, 133);
+        busStop(60, 86); placePeople(14, 78, 20, 92, 200); placePeople(8, 135, 94, 215, 128);
+        countTotal(); break;
     }
 }
 
@@ -1084,7 +1196,11 @@ static void genRange(int s) {
         fillBox(118, y0 + 45, 166, 202, y0 + 48, 167, M_METAL); fillBox(118, y0 + 45, 181, 202, y0 + 48, 182, M_METAL);
         break;
     case 6: sphereFill(170, y0 + 18, 30, 18, M_METAL); sphereFill(100, y0 + 10, 40, 10, M_CARRED); break;
-    case 7: fillBox(100, y0, 40, 140, y0 + 30, 41, M_GLASS); fillBox(100, y0, 46, 140, y0 + 30, 47, M_GLASS); countTotal(); break;
+    case 7:
+        const u8 SHC[5] = {M_CARRED, M_BLUE, M_GREEN, M_ORANGE, M_YELLOW};
+        for (int i = 0; i < 10; i++) person(30 + i * 16, 130, SHC[i % 5], M_BLACK, M_TRUNK);
+        for (int i = 0; i < 4; i++) for (int j = 0; j < 4 - i; j++) barrel(186 + i * 6 + j * 3, 110 + j * 0, i);
+        fillBox(100, y0, 40, 140, y0 + 30, 41, M_GLASS); fillBox(100, y0, 46, 140, y0 + 30, 47, M_GLASS); countTotal(); break;
     }
 }
 
@@ -1291,19 +1407,19 @@ static void updateTools(float dt, Vector3 eye, Vector3 fwd) {
                 explode(Vector3Add(h.pos, Vector3Scale(dir, 0.05f)), 2.5f, 2.0f, 16, false, 0.04f);
                 for (int i = 0; i < 3; i++) addDeb(h.pos, Vector3{rr(-2, 2), rr(0, 3), rr(-2, 2)}, Color{255, 220, 120, 255}, 0.05f, 0.25f, 1);
             }
-            play(sShot, 0.5f, rr(0.9f, 1.1f));
+            play(sShot, 0.5f, rr(0.9f, 1.1f)); vmKick = std::max(vmKick, 0.6f);
             pl.pitch += 0.004f; shakeAmt = std::max(shakeAmt, 0.02f);
         }
         break;
     case 2:
         if (lmbP && cool <= 0) {
-            cool = 0.6f; play(sThrow, 0.6f, 1.0f);
+            cool = 0.6f; play(sThrow, 0.6f, 1.0f); vmKick = 0.6f;
             bombs.push_back(Bomb{Vector3Add(eye, Vector3Scale(fwd, 0.4f)), Vector3Add(Vector3Scale(fwd, 14.0f), Vector3{pl.vel.x, 2.0f, pl.vel.z}), 2.2f, false, false});
         }
         break;
     case 3:
         if (lmbP && cool <= 0) {
-            cool = 1.0f; play(sShot, 0.9f, 0.5f);
+            cool = 1.0f; play(sShot, 0.9f, 0.5f); vmKick = 1.0f;
             rockets.push_back(Rocket{Vector3Add(eye, Vector3Scale(fwd, 0.6f)), Vector3Scale(fwd, 45.0f), 5.0f});
             shakeAmt = std::max(shakeAmt, 0.1f);
         }
@@ -1320,7 +1436,7 @@ static void updateTools(float dt, Vector3 eye, Vector3 fwd) {
                 if (h.ok) explode(Vector3Add(h.pos, Vector3Scale(dir, 0.05f)), 2.2f, 2.5f, 10, false, 0.0f);
             }
             quiet = false; play(sHit, 0.8f, 0.7f);
-            pl.pitch += 0.03f; shakeAmt = std::max(shakeAmt, 0.12f);
+            pl.pitch += 0.03f; shakeAmt = std::max(shakeAmt, 0.12f); vmKick = 1.0f;
         }
         break;
     case 6:
@@ -1338,7 +1454,7 @@ static void updateTools(float dt, Vector3 eye, Vector3 fwd) {
         break;
     case 7:
         if (lmbP && cool <= 0 && balls.size() < 6) {
-            cool = 0.9f; play(sThrow, 0.8f, 0.6f);
+            cool = 0.9f; play(sThrow, 0.8f, 0.6f); vmKick = 0.8f;
             balls.push_back(Ball{Vector3Add(eye, Vector3Scale(fwd, 0.8f)), Vector3Add(Vector3Scale(fwd, 22.0f), Vector3{pl.vel.x, 1.0f, pl.vel.z}), 15.0f, 0.0f});
         }
         break;
@@ -1454,6 +1570,165 @@ static void setU3(Shader &sh, const char *n, Vector3 v) { SetShaderValue(sh, Get
 static void setU1(Shader &sh, const char *n, float v) { SetShaderValue(sh, GetShaderLocation(sh, n), &v, SHADER_UNIFORM_FLOAT); }
 static Vector3 sunDirV() { return Vector3Normalize(Vector3{0.45f, 0.8f, 0.35f}); }
 
+// ------------------------------------------------------------------ 3D-модели инструментов (вид от первого лица)
+static RenderTexture2D gVM; static int vmW = 0, vmH = 0; static bool drawVM = false;
+static float vmKick = 0, vmBob = 0;
+static Color MC(u8 m, float k = 1.0f) {
+    Color c = PAL[m];
+    return Color{(u8)std::min(255.0f, c.r * k), (u8)std::min(255.0f, c.g * k), (u8)std::min(255.0f, c.b * k), 255};
+}
+static const Color VSKIN = {226, 172, 132, 255}, VSLEEVE = {46, 66, 108, 255}, VGLOVE = {34, 36, 40, 255}, VDARK = {28, 29, 33, 255}, VMID = {70, 74, 84, 255};
+static void cb(float x, float y, float z, float sx, float sy, float sz, Color c) { DrawCube(Vector3{x, y, z}, sx, sy, sz, c); }
+static void limb(Vector3 a, Vector3 b, float th, Color c) {
+    Vector3 d = Vector3Subtract(b, a); float len = Vector3Length(d);
+    if (len < 1e-4f) return;
+    Vector3 m = Vector3Scale(Vector3Add(a, b), 0.5f);
+    float yaw = atan2f(d.x, d.z) * RAD2DEG, pitch = -asinf(d.y / len) * RAD2DEG;
+    rlPushMatrix(); rlTranslatef(m.x, m.y, m.z); rlRotatef(yaw, 0, 1, 0); rlRotatef(pitch, 1, 0, 0);
+    DrawCube(Vector3{0, 0, 0}, th, th, len, c);
+    rlPopMatrix();
+}
+static void arm(Vector3 hand, bool right) {
+    float s = right ? 1.0f : -1.0f;
+    Vector3 sh = {hand.x + s * 0.30f, hand.y - 0.42f, hand.z + 0.50f};
+    Vector3 dir = Vector3Normalize(Vector3Subtract(sh, hand));
+    Vector3 wrist = Vector3Add(hand, Vector3Scale(dir, 0.07f));
+    limb(sh, wrist, 0.085f, VSLEEVE);
+    limb(wrist, hand, 0.062f, VSKIN);
+    cb(hand.x, hand.y, hand.z, 0.065f, 0.06f, 0.07f, VSKIN);
+}
+static void cyl(float x, float y, float z, float rx, float r0, float r1, float h, Color c) {   // цилиндр вдоль -z
+    rlPushMatrix(); rlTranslatef(x, y, z); rlRotatef(rx, 1, 0, 0);
+    DrawCylinder(Vector3{0, 0, 0}, r0, r1, h, 14, c);
+    rlPopMatrix();
+}
+static void drawViewModel() {
+    float t = (float)GetTime();
+    float spd = std::min(1.0f, hypotf(pl.vel.x, pl.vel.z) / 4.5f);
+    float bx = sinf(vmBob) * 0.010f * spd, by = fabsf(cosf(vmBob)) * 0.012f * spd + sinf(t * 1.3f) * 0.002f;
+    Vector3 base = {0.27f + bx, -0.25f + by, -0.52f + vmKick * 0.06f};
+    float kickA = vmKick * 4.0f;
+    Color wood = MC(M_WOOD, 0.9f), woodD = MC(M_TRUNK, 0.9f), steel = MC(M_METAL, 0.85f), steelL = MC(M_METAL, 1.2f);
+    switch (tool) {
+    case 0: {   // кувалда
+        arm(base, true);
+        float p = swing > 0 ? swing / 0.4f : 0, ang;
+        if (swing <= 0) ang = -12 + sinf(t * 1.5f) * 1.0f;
+        else if (p < 0.3f) ang = -12 + 55 * (p / 0.3f);
+        else if (p < 0.7f) ang = 43 - 125 * ((p - 0.3f) / 0.4f);
+        else ang = -82 + 70 * ((p - 0.7f) / 0.3f);
+        rlPushMatrix(); rlTranslatef(base.x, base.y, base.z); rlRotatef(ang, 1, 0, 0); rlRotatef(-10, 0, 0, 1);
+        cb(0, 0.30f, 0, 0.034f, 0.66f, 0.034f, wood); cb(0, 0.10f, 0, 0.044f, 0.22f, 0.044f, VGLOVE); cb(0, -0.012f, 0, 0.055f, 0.024f, 0.055f, VDARK);
+        cb(0, 0.68f, 0, 0.26f, 0.10f, 0.11f, steel); cb(0.13f, 0.68f, 0, 0.035f, 0.118f, 0.122f, steelL); cb(-0.13f, 0.68f, 0, 0.035f, 0.118f, 0.122f, steelL);
+        cb(0, 0.615f, 0, 0.07f, 0.05f, 0.07f, VDARK); cb(0, 0.745f, 0, 0.12f, 0.02f, 0.09f, steelL);
+        rlPopMatrix();
+        break; }
+    case 1: {   // винтовка
+        arm(Vector3{base.x - 0.01f, base.y - 0.06f, base.z + 0.07f}, true); arm(Vector3{base.x - 0.20f, base.y + 0.01f, base.z - 0.28f}, false);
+        rlPushMatrix(); rlTranslatef(base.x - 0.03f, base.y + 0.02f, base.z); rlRotatef(kickA, 1, 0, 0);
+        cb(0, 0, -0.06f, 0.055f, 0.075f, 0.32f, VMID); cb(0, 0.045f, -0.06f, 0.03f, 0.012f, 0.30f, VDARK);
+        cb(0, -0.005f, -0.34f, 0.05f, 0.06f, 0.26f, VDARK); cb(0, 0.032f, -0.34f, 0.024f, 0.01f, 0.26f, VMID);
+        cb(0, 0.005f, -0.62f, 0.022f, 0.022f, 0.30f, VDARK); cb(0, 0.005f, -0.78f, 0.034f, 0.034f, 0.05f, VMID);
+        cb(0, -0.035f, 0.20f, 0.05f, 0.09f, 0.26f, VDARK); cb(0, -0.035f, 0.335f, 0.055f, 0.10f, 0.02f, VMID);
+        rlPushMatrix(); rlTranslatef(0, -0.10f, 0.05f); rlRotatef(14, 1, 0, 0); cb(0, 0, 0, 0.038f, 0.13f, 0.05f, VDARK); rlPopMatrix();
+        rlPushMatrix(); rlTranslatef(0, -0.11f, -0.10f); rlRotatef(-8, 1, 0, 0); cb(0, 0, 0, 0.034f, 0.14f, 0.055f, VMID); rlPopMatrix();
+        cb(0, 0.075f, -0.10f, 0.045f, 0.045f, 0.16f, VDARK); cb(0, 0.075f, -0.185f, 0.036f, 0.036f, 0.012f, MC(M_GLASS, 0.9f));
+        cb(0, 0.062f, -0.62f, 0.008f, 0.03f, 0.008f, VDARK);
+        rlPopMatrix();
+        if (cool > 0.05f) {
+            EndShaderMode();
+            rlPushMatrix(); rlTranslatef(base.x - 0.03f, base.y + 0.025f, base.z - 0.82f);
+            DrawSphere(Vector3{0, 0, 0}, 0.05f + 0.03f * rf(), Color{255, 230, 140, 255}); DrawSphere(Vector3{0, 0, -0.06f}, 0.03f, Color{255, 255, 220, 255});
+            rlPopMatrix();
+            BeginShaderMode(gDebSh);
+        }
+        break; }
+    case 5: {   // дробовик
+        arm(Vector3{base.x - 0.01f, base.y - 0.05f, base.z + 0.06f}, true); arm(Vector3{base.x - 0.18f, base.y - 0.01f, base.z - 0.30f}, false);
+        rlPushMatrix(); rlTranslatef(base.x - 0.03f, base.y + 0.02f, base.z); rlRotatef(kickA * 1.4f, 1, 0, 0);
+        cb(0, 0, -0.02f, 0.06f, 0.08f, 0.22f, VMID);
+        cb(-0.014f, 0.018f, -0.48f, 0.024f, 0.024f, 0.66f, steel); cb(0.014f, 0.018f, -0.48f, 0.024f, 0.024f, 0.66f, steel);
+        cb(0, 0.036f, -0.48f, 0.012f, 0.008f, 0.66f, VDARK); cb(0, 0.045f, -0.80f, 0.008f, 0.02f, 0.008f, steelL);
+        cb(0, -0.020f, -0.34f, 0.055f, 0.045f, 0.24f, wood);
+        rlPushMatrix(); rlTranslatef(0, -0.045f, 0.22f); rlRotatef(-10, 1, 0, 0); cb(0, 0, 0, 0.052f, 0.11f, 0.30f, wood); cb(0, -0.01f, 0.16f, 0.056f, 0.13f, 0.02f, VDARK); rlPopMatrix();
+        rlPushMatrix(); rlTranslatef(0, -0.08f, 0.04f); rlRotatef(12, 1, 0, 0); cb(0, 0, 0, 0.036f, 0.11f, 0.05f, wood); rlPopMatrix();
+        rlPopMatrix();
+        if (cool > 0.68f) {
+            EndShaderMode();
+            rlPushMatrix(); rlTranslatef(base.x - 0.03f, base.y + 0.03f, base.z - 0.88f);
+            DrawSphere(Vector3{0, 0, 0}, 0.09f + 0.04f * rf(), Color{255, 220, 120, 255}); DrawSphere(Vector3{0, 0, -0.08f}, 0.05f, Color{255, 255, 230, 255});
+            rlPopMatrix();
+            BeginShaderMode(gDebSh);
+        }
+        break; }
+    case 2: {   // граната
+        Vector3 h = {base.x - 0.03f, base.y + 0.03f, base.z - 0.02f};
+        arm(h, true);
+        rlPushMatrix(); rlTranslatef(h.x, h.y + 0.05f, h.z - 0.01f); rlRotatef(sinf(t * 1.4f) * 2.0f, 0, 0, 1);
+        DrawSphere(Vector3{0, 0.03f, 0}, 0.052f, MC(M_GREEN, 0.6f));
+        cb(0, 0.095f, 0, 0.034f, 0.03f, 0.034f, steel); cb(0.02f, 0.10f, 0, 0.012f, 0.012f, 0.05f, steelL); cb(0.035f, 0.075f, 0, 0.012f, 0.06f, 0.028f, steelL);
+        cb(-0.02f, 0.11f, 0.0f, 0.022f, 0.004f, 0.022f, MC(M_YELLOW, 1.0f));
+        for (int i = 0; i < 3; i++) cb(0, 0.0f + i * 0.03f, 0, 0.108f, 0.004f, 0.108f, MC(M_GREEN, 0.45f));
+        rlPopMatrix();
+        break; }
+    case 3: {   // ракетница
+        arm(Vector3{base.x - 0.01f, base.y - 0.07f, base.z + 0.05f}, true); arm(Vector3{base.x - 0.22f, base.y - 0.04f, base.z - 0.30f}, false);
+        rlPushMatrix(); rlTranslatef(base.x - 0.08f, base.y + 0.075f, base.z); rlRotatef(kickA * 0.6f, 1, 0, 0);
+        cyl(0, 0, 0.42f, -90, 0.062f, 0.062f, 1.35f, MC(M_GREEN, 0.75f));
+        cyl(0, 0, 0.50f, -90, 0.085f, 0.062f, 0.18f, VDARK); cyl(0, 0, -0.80f, -90, 0.062f, 0.075f, 0.12f, VDARK);
+        cyl(0, 0, -0.55f, -90, 0.066f, 0.066f, 0.04f, MC(M_YELLOW, 1.0f)); cyl(0, 0, -0.15f, -90, 0.066f, 0.066f, 0.04f, MC(M_YELLOW, 1.0f));
+        cb(0, 0.085f, -0.20f, 0.05f, 0.05f, 0.18f, VDARK); cb(0, 0.085f, -0.285f, 0.04f, 0.04f, 0.012f, MC(M_GLASS, 0.9f));
+        cb(0.03f, -0.085f, 0.0f, 0.04f, 0.15f, 0.06f, VDARK); cb(0.03f, -0.07f, -0.32f, 0.036f, 0.12f, 0.05f, VDARK);
+        cb(0, 0.02f, 0.52f, 0.12f, 0.13f, 0.05f, MC(M_ORANGE, 0.8f));
+        rlPopMatrix();
+        break; }
+    case 4: {   // C4 и пульт
+        arm(Vector3{base.x - 0.04f, base.y + 0.00f, base.z - 0.06f}, true); arm(Vector3{base.x - 0.27f, base.y + 0.00f, base.z - 0.10f}, false);
+        rlPushMatrix(); rlTranslatef(base.x - 0.04f, base.y + 0.03f, base.z - 0.06f); rlRotatef(-20, 1, 0, 0);
+        cb(0, 0, 0, 0.06f, 0.022f, 0.12f, VDARK); cb(0, 0.014f, -0.02f, 0.02f, 0.012f, 0.02f, Color{210, 30, 30, 255}); cb(0.018f, 0.012f, 0.03f, 0.012f, 0.01f, 0.012f, MC(M_GREEN, 1.4f));
+        cb(-0.02f, 0.05f, 0.05f, 0.006f, 0.1f, 0.006f, VMID);
+        rlPopMatrix();
+        rlPushMatrix(); rlTranslatef(base.x - 0.27f, base.y + 0.03f, base.z - 0.10f); rlRotatef(-12, 1, 0, 0); rlRotatef(10, 0, 1, 0);
+        cb(0, 0, 0, 0.16f, 0.05f, 0.09f, Color{210, 200, 176, 255}); cb(0, 0.028f, 0, 0.13f, 0.006f, 0.065f, Color{170, 160, 140, 255});
+        cb(0.04f, 0.034f, 0, 0.05f, 0.012f, 0.03f, Color{20, 24, 20, 255}); cb(0.04f, 0.041f, 0, 0.03f, 0.004f, 0.012f, MC(M_GREEN, 1.6f));
+        cb(-0.06f, 0.034f, 0.0f, 0.014f, 0.01f, 0.014f, Color{200, 40, 40, 255}); cb(-0.085f, 0.0f, 0.03f, 0.004f, 0.004f, 0.08f, Color{200, 40, 40, 255});
+        rlPopMatrix();
+        break; }
+    case 6: {   // плазменный резак
+        arm(Vector3{base.x - 0.02f, base.y - 0.06f, base.z + 0.03f}, true); arm(Vector3{base.x - 0.20f, base.y - 0.01f, base.z - 0.22f}, false);
+        rlPushMatrix(); rlTranslatef(base.x - 0.05f, base.y + 0.03f, base.z - 0.02f);
+        cyl(0, 0, 0.10f, -90, 0.034f, 0.034f, 0.38f, MC(M_ORANGE, 0.95f)); cyl(0, 0, -0.28f, -90, 0.034f, 0.016f, 0.12f, steel);
+        cyl(0, 0, -0.40f, -90, 0.016f, 0.011f, 0.10f, steelL); cyl(0, 0, 0.0f, -90, 0.038f, 0.038f, 0.03f, VDARK); cyl(0, 0, -0.22f, -90, 0.038f, 0.038f, 0.03f, VDARK);
+        cb(0, -0.07f, 0.08f, 0.032f, 0.11f, 0.05f, VDARK); cb(0, -0.02f, 0.25f, 0.03f, 0.03f, 0.22f, VDARK);
+        cb(0, 0.05f, -0.05f, 0.05f, 0.03f, 0.12f, VMID); cb(0, 0.068f, -0.05f, 0.02f, 0.006f, 0.02f, MC(M_GREEN, 1.5f));
+        rlPopMatrix();
+        if (fakeL || IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            EndShaderMode();
+            rlPushMatrix(); rlTranslatef(base.x - 0.05f, base.y + 0.03f, base.z - 0.58f);
+            DrawSphere(Vector3{0, 0, 0}, 0.025f + 0.012f * rf(), Color{255, 245, 200, 255});
+            cyl(0, 0, 0, -90, 0.012f, 0.0f, 0.18f + 0.06f * rf(), Color{255, 170, 60, 255});
+            rlPopMatrix();
+            BeginShaderMode(gDebSh);
+        }
+        break; }
+    default: {  // разрушающий шар на цепи
+        Vector3 h = {base.x - 0.02f, base.y + 0.02f, base.z - 0.02f};
+        arm(h, true);
+        float sw = sinf(t * 2.0f) * 0.02f + sinf(vmBob) * 0.03f * spd;
+        cb(h.x, h.y + 0.06f, h.z, 0.03f, 0.16f, 0.03f, wood);
+        Vector3 top = {h.x, h.y + 0.02f, h.z};
+        Vector3 ball = {h.x + sw, h.y - 0.34f, h.z - 0.08f};
+        for (int i = 0; i < 8; i++) {
+            float k = i / 7.0f; Vector3 p = Vector3Lerp(top, Vector3{ball.x, ball.y + 0.09f, ball.z}, k);
+            cb(p.x, p.y, p.z, (i & 1) ? 0.012f : 0.03f, 0.04f, (i & 1) ? 0.03f : 0.012f, steelL);
+        }
+        DrawSphere(ball, 0.105f, MC(M_METAL, 0.7f));
+        for (int i = 0; i < 6; i++) { float a = i * 1.0472f; cb(ball.x + cosf(a) * 0.115f, ball.y + sinf(a) * 0.115f, ball.z, 0.04f, 0.04f, 0.04f, VDARK); }
+        cb(ball.x, ball.y, ball.z + 0.115f, 0.04f, 0.04f, 0.04f, VDARK); cb(ball.x, ball.y, ball.z - 0.115f, 0.04f, 0.04f, 0.04f, VDARK);
+        break; }
+    }
+}
+
 static void shadowPass() {
     Vector3 sun = sunDirV(), c = {22.4f, 4.0f, 22.4f};
     Camera3D lc = {};
@@ -1503,6 +1778,26 @@ static void renderPost(const Camera3D &cam, float aspect, float maxDist) {
     if (shadows) { rlActiveTextureSlot(10); rlEnableTexture(gShadow.texture.id); rlActiveTextureSlot(0); }
     renderScene(cam, aspect, maxDist);
     EndTextureMode();
+    if (drawVM) {
+        if (w != vmW || h != vmH) { if (vmW) UnloadRenderTexture(gVM); gVM = LoadRenderTexture(w, h); vmW = w; vmH = h; SetTextureFilter(gVM.texture, TEXTURE_FILTER_BILINEAR); }
+        setU3(gDebSh, "camPos", Vector3{0, 0, 0}); setU3(gDebSh, "sunDir", Vector3Normalize(Vector3{0.5f, 0.7f, 0.5f}));
+        setU1(gDebSh, "fogDist", 1000.0f); setU1(gDebSh, "shadowOn", 0.0f); setU1(gDebSh, "boomI", 0.0f);
+        BeginTextureMode(gVM);
+        ClearBackground(BLANK);
+        Camera3D vc = {};
+        vc.position = Vector3{0, 0, 0}; vc.target = Vector3{0, 0, -1}; vc.up = Vector3{0, 1, 0}; vc.fovy = 62; vc.projection = CAMERA_PERSPECTIVE;
+        rlSetClipPlanes(0.02, 6.0);
+        BeginMode3D(vc);
+        BeginShaderMode(gDebSh);
+        drawViewModel();
+        EndShaderMode();
+        EndMode3D();
+        rlSetClipPlanes(0.05, 300.0);
+        EndTextureMode();
+        BeginTextureMode(gRT);
+        DrawTextureRec(gVM.texture, Rectangle{0, 0, (float)w, -(float)h}, Vector2{0, 0}, WHITE);
+        EndTextureMode();
+    }
     float res[2] = {(float)w, (float)h};
     SetShaderValue(gPostSh, GetShaderLocation(gPostSh, "res"), res, SHADER_UNIFORM_VEC2);
     setU1(gPostSh, "flash", flashAmt);
@@ -1666,8 +1961,8 @@ void main(){
   vec3 amb = mix(vec3(0.32,0.34,0.42), vec3(0.52,0.58,0.70), hemi);
   vec3 nl = normalize(cross(dFdx(vpos), dFdy(vpos)));
   int mid = int(fragColor.a*255.0/8.0);
-  vec3 base = matTex(mid, fragColor.rgb, vpos, nl);
-  float g = 0.96 + 0.08*hash3(floor(vpos*25.0 - nl*0.5));
+  vec3 base = (mid >= 31) ? fragColor.rgb : matTex(mid, fragColor.rgb, vpos, nl);
+  float g = (mid >= 31) ? 1.0 : 0.96 + 0.08*hash3(floor(vpos*25.0 - nl*0.5));
   vec3 col = base * g * (amb + vec3(1.0,0.90,0.74) * sun * 0.55 * sh);
   vec3 v = normalize(camPos - wpos); vec3 hv = normalize(sunDir + v);
   col += vec3(1.0,0.95,0.85) * pow(max(dot(n,hv),0.0), 40.0) * 0.10 * sun * sh;
@@ -1794,6 +2089,7 @@ void main(){
                 updatePlayer(dt);
                 Vector3 eye = {pl.pos.x, pl.pos.y + 1.6f, pl.pos.z};
                 camPos = eye;
+                vmBob += dt * (3.0f + 5.0f * std::min(1.0f, hypotf(pl.vel.x, pl.vel.z) / 4.5f)); vmKick *= expf(-12.0f * dt);
                 updateTools(dt, eye, fwdVec());
                 updateProjectiles(dt);
                 updateBodies(dt); updateDebs(dt);
@@ -1837,6 +2133,7 @@ void main(){
             Camera3D cam = {};
             cam.position = Vector3{22.4f + cosf(a) * 36, 12.0f, 22.4f + sinf(a) * 36};
             cam.target = Vector3{22.4f, 3.5f, 22.4f}; cam.up = Vector3{0, 1, 0}; cam.fovy = 55; cam.projection = CAMERA_PERSPECTIVE;
+            drawVM = false;
             renderPost(cam, (float)SW / SH, 140);
             DrawRectangleGradientH(0, 0, (int)(620 * ui), SH, Color{8, 8, 10, 240}, Color{8, 8, 10, 0});
             DrawRectangleGradientV(0, SH - (int)(120 * ui), SW, (int)(120 * ui), Color{0, 0, 0, 0}, Color{0, 0, 0, 150});
@@ -1869,9 +2166,10 @@ void main(){
             Camera3D cam = {};
             cam.position = Vector3Add(eye, off); cam.target = Vector3Add(cam.position, fwdVec());
             cam.up = Vector3{0, 1, 0}; cam.fovy = S.fov; cam.projection = CAMERA_PERSPECTIVE;
+            drawVM = true;
             renderPost(cam, (float)SW / SH, S.dist);
-            // модель инструмента
-            {
+            // модель инструмента (2D запасной вариант)
+            if (!gShaderOn) {
                 float ox = SW * 0.80f, oy = SH * 1.02f + (tool == 1 ? cool * 40 * ui : 0);
                 Color dark = {40, 42, 48, 255}, mid = {90, 94, 104, 255};
                 if (tool == 0) {
