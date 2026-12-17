@@ -24,7 +24,7 @@ static const int GY = 3;                   // верхний слой земли
 
 enum Mat : u8 { M_AIR = 0, M_ASPH, M_GRASS, M_DIRT, M_CONC, M_BRICK, M_WOOD, M_METAL, M_GLASS, M_ROOF, M_WHITE,
                 M_CARRED, M_BLACK, M_YELLOW, M_LEAF, M_TRUNK, M_BLUE, M_SIDEW, M_LINE, M_ORANGE, M_DCONC, M_TILE,
-                M_GRASS2, M_GREEN, M_COUNT };
+                M_GRASS2, M_GREEN, M_LEAF2, M_COUNT };
 
 static Color PAL[32];
 static bool gShaderOn = false;
@@ -74,7 +74,7 @@ static void initPalette() {
     s(M_YELLOW, 236, 196, 44, 1.0f); s(M_LEAF, 52, 116, 52, 1.3f);   s(M_TRUNK, 96, 64, 42, 1.0f);
     s(M_BLUE, 54, 96, 176, 0.9f);   s(M_SIDEW, 186, 182, 170, 0.8f); s(M_LINE, 232, 222, 130, 0.9f);
     s(M_ORANGE, 238, 120, 36, 1.0f); s(M_DCONC, 120, 120, 122, 0.75f); s(M_TILE, 200, 210, 214, 0.95f);
-    s(M_GRASS2, 96, 156, 70, 1.15f); s(M_GREEN, 60, 140, 90, 1.0f);
+    s(M_GRASS2, 96, 156, 70, 1.15f); s(M_GREEN, 60, 140, 90, 1.0f); s(M_LEAF2, 92, 152, 64, 1.3f);
 }
 
 // ------------------------------------------------------------------ построение мешей
@@ -89,7 +89,7 @@ static Mesh buildMesh(int x0, int y0, int z0, int x1, int y1, int z1, G g) {
                 u8 m = g(x, y, z);
                 if (!m) continue;
                 float nz = 0.93f + 0.14f * hash01(x, y, z);
-                float pat = matPattern(m, x, y, z);
+                float pat = gShaderOn ? 1.0f : matPattern(m, x, y, z);
                 for (int d = 0; d < 6; d++) {
                     int a = d >> 1; int sg = (d & 1) ? -1 : 1;
                     int n[3] = {x, y, z}; n[a] += sg;
@@ -113,7 +113,7 @@ static Mesh buildMesh(int x0, int y0, int z0, int x1, int y1, int z1, G g) {
                         float f = shade * (0.50f + 0.17f * ao[k]) * nz * pat;
                         Color c = PAL[m];
                         C.push_back((u8)std::min(255.0f, c.r * f)); C.push_back((u8)std::min(255.0f, c.g * f));
-                        C.push_back((u8)std::min(255.0f, c.b * f)); C.push_back(255);
+                        C.push_back((u8)std::min(255.0f, c.b * f)); C.push_back(gShaderOn ? (u8)(m * 8 + 4) : (u8)255);
                     }
                     unsigned short tri[6];
                     if (ao[0] + ao[2] < ao[1] + ao[3]) { unsigned short t[6] = {1, 2, 3, 1, 3, 0}; memcpy(tri, t, sizeof(tri)); }
@@ -652,7 +652,60 @@ static void genTerrain() {
             if (roadH && !roadV && (z == 111 || z == 112) && (x / 10) % 2 == 0) m = M_LINE;
             if (roadV && !roadH && (x == 111 || x == 112) && (z / 10) % 2 == 0) m = M_LINE;
             W[IDX(x, GY, z)] = m;
-        } else if ((swH && !roadV) || (swV && !roadH) || (swH && swV)) W[IDX(x, GY, z)] = M_SIDEW;
+            if ((z >= 84 && z < 88 || z >= 136 && z < 140) && roadV && !roadH && (x / 3) % 2 == 0) W[IDX(x, GY, z)] = M_WHITE;
+            if ((x >= 84 && x < 88 || x >= 136 && x < 140) && roadH && !roadV && (z / 3) % 2 == 0) W[IDX(x, GY, z)] = M_WHITE;
+        } else if ((swH && !roadV) || (swV && !roadH) || (swH && swV)) { W[IDX(x, GY, z)] = M_SIDEW; W[IDX(x, GY + 1, z)] = M_SIDEW; }
+    }
+}
+
+static void cylinder(int cx, int cz, int y0, int y1, float r, float ri, u8 m);
+static void buildingDetails(int x0, int z0, int w, int d, int floors, int fh, u8 wall, u8 slab, u8 roof, int t) {
+    int yb = GY + 1, H = floors * fh, z1 = z0 + d, x1 = x0 + w;
+    auto ring = [&](int ya, int yb2, int out, u8 m) {
+        fillBox(x0 - out, ya, z0 - out, x1 + out, yb2, z0, m);
+        fillBox(x0 - out, ya, z1, x1 + out, yb2, z1 + out, m);
+        fillBox(x0 - out, ya, z0, x0, yb2, z1, m);
+        fillBox(x1, ya, z0, x1 + out, yb2, z1, m);
+    };
+    ring(yb, yb + 5, 1, M_DCONC);
+    for (int f = 1; f < floors; f++) ring(yb + f * fh - 1, yb + f * fh + 1, 1, slab);
+    ring(yb + H + 3, yb + H + 5, 1, slab);
+    fillBox(x0 - 1, yb + 5, z0 - 1, x0 + 2, yb + H, z0 + 2, slab); fillBox(x1 - 2, yb + 5, z0 - 1, x1 + 1, yb + H, z0 + 2, slab);
+    fillBox(x0 - 1, yb + 5, z1 - 2, x0 + 2, yb + H, z1 + 1, slab); fillBox(x1 - 2, yb + 5, z1 - 2, x1 + 1, yb + H, z1 + 1, slab);
+    for (int f = 0; f < floors; f++) {
+        int wy = yb + f * fh + 6;
+        for (int x = x0 + 10; x + 6 < x1 - 8; x += 13) {
+            fillBox(x - 1, wy + 7, z0 - 1, x + 7, wy + 8, z0, M_WHITE); fillBox(x - 1, wy - 1, z0 - 2, x + 7, wy, z0, M_WHITE);
+            fillBox(x - 1, wy, z0 - 1, x, wy + 7, z0, M_WHITE); fillBox(x + 6, wy, z0 - 1, x + 7, wy + 7, z0, M_WHITE);
+            fillBox(x + 3, wy, z0, x + 4, wy + 7, z0 + 1, M_WHITE);
+            fillBox(x - 1, wy + 7, z1, x + 7, wy + 8, z1 + 1, M_WHITE); fillBox(x - 1, wy - 1, z1, x + 7, wy, z1 + 2, M_WHITE);
+            fillBox(x - 1, wy, z1, x, wy + 7, z1 + 1, M_WHITE); fillBox(x + 6, wy, z1, x + 7, wy + 7, z1 + 1, M_WHITE);
+            fillBox(x + 3, wy, z1 - 1, x + 4, wy + 7, z1, M_WHITE);
+        }
+        for (int z = z0 + 10; z + 6 < z1 - 8; z += 13) {
+            fillBox(x0 - 1, wy + 7, z - 1, x0, wy + 8, z + 7, M_WHITE); fillBox(x0 - 2, wy - 1, z - 1, x0, wy, z + 7, M_WHITE);
+            fillBox(x0 - 1, wy, z - 1, x0, wy + 7, z, M_WHITE); fillBox(x0 - 1, wy, z + 6, x0, wy + 7, z + 7, M_WHITE);
+            fillBox(x0, wy, z + 3, x0 + 1, wy + 7, z + 4, M_WHITE);
+            fillBox(x1, wy + 7, z - 1, x1 + 1, wy + 8, z + 7, M_WHITE); fillBox(x1, wy - 1, z - 1, x1 + 2, wy, z + 7, M_WHITE);
+            fillBox(x1, wy, z - 1, x1 + 1, wy + 7, z, M_WHITE); fillBox(x1, wy, z + 6, x1 + 1, wy + 7, z + 7, M_WHITE);
+            fillBox(x1 - 1, wy, z + 3, x1, wy + 7, z + 4, M_WHITE);
+        }
+    }
+    int cx = x0 + w / 2;
+    fillBox(cx - 8, yb, z0 - 3, cx + 8, yb + 2, z0, M_SIDEW); fillBox(cx - 8, yb, z1, cx + 8, yb + 2, z1 + 3, M_SIDEW);
+    fillBox(cx - 9, yb + 19, z0 - 4, cx + 9, yb + 21, z0, roof); fillBox(cx - 9, yb + 19, z1, cx + 9, yb + 21, z1 + 4, roof);
+    fillBox(cx - 9, yb + 5, z0 - 4, cx - 8, yb + 19, z0 - 3, M_WHITE); fillBox(cx + 8, yb + 5, z0 - 4, cx + 9, yb + 19, z0 - 3, M_WHITE);
+    fillBox(cx - 9, yb + 5, z1 + 3, cx - 8, yb + 19, z1 + 4, M_WHITE); fillBox(cx + 8, yb + 5, z1 + 3, cx + 9, yb + 19, z1 + 4, M_WHITE);
+    fillBox(cx - 6, yb + 2, z0 - 4, cx + 6, yb + 18, z0 + t, M_AIR); fillBox(cx - 6, yb + 2, z1 - t, cx + 6, yb + 18, z1 + 4, M_AIR);
+    fillBox(cx - 6, yb + 18, z0 - 1, cx + 6, yb + 19, z0 + 1, M_WHITE);
+    if (w >= 40 && d >= 30) {
+        int rt = yb + H;
+        fillBox(x0 + 10, rt, z0 + 10, x0 + 20, rt + 6, z0 + 16, M_METAL); fillBox(x0 + 11, rt + 6, z0 + 11, x0 + 19, rt + 7, z0 + 15, M_BLACK);
+        fillBox(x1 - 24, rt, z0 + 12, x1 - 14, rt + 6, z0 + 18, M_METAL);
+        fillBox(x0 + 28, rt, z0 + d / 2, x0 + 40, rt + 10, z0 + d / 2 + 10, wall);
+        for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) fillBox(x0 + w / 2 - 4 + a * 7, rt, z1 - 18 + b * 7, x0 + w / 2 - 3 + a * 7, rt + 5, z1 - 17 + b * 7, M_METAL);
+        cylinder(x0 + w / 2, z1 - 14, rt + 5, rt + 14, 5, 0, M_WOOD);
+        fillBox(x1 - 10, rt, z0 + 8, x1 - 9, rt + 26, z0 + 9, M_METAL); fillBox(x1 - 13, rt + 20, z0 + 8, x1 - 6, rt + 21, z0 + 9, M_METAL);
     }
 }
 
@@ -711,18 +764,26 @@ static void building(int x0, int z0, int w, int d, int floors, int fh, u8 wall, 
             }
         }
     }
+    if (furnish) buildingDetails(x0, z0, w, d, floors, fh, wall, slab, roof, t);
 }
 
 // ---- мелкие объекты
 static void tree(int cx, int cz, int h) {
     int y0 = GY + 1;
-    fillBox(cx, y0, cz, cx + 2, y0 + h, cz + 2, M_TRUNK);
-    int ty = y0 + h; float R = 5.0f + rf() * 2.0f; int ri = (int)R + 1;
-    for (int dy = -ri; dy <= ri; dy++) for (int dz = -ri; dz <= ri; dz++) for (int dx = -ri; dx <= ri; dx++) {
-        if (dx * dx + dy * dy * 1.3f + dz * dz >= R * R) continue;
-        int x = cx + 1 + dx, y = ty + dy, z = cz + 1 + dz;
-        if (inb(x, y, z) && !W[IDX(x, y, z)]) W[IDX(x, y, z)] = M_LEAF;
+    fillBox(cx - 1, y0, cz - 1, cx + 3, y0 + 3, cz + 3, M_TRUNK);
+    fillBox(cx, y0 + 3, cz, cx + 2, y0 + h, cz + 2, M_TRUNK);
+    float R = 5.0f + rf() * 2.0f;
+    for (int k = 0; k < 4; k++) {
+        int ox = (k == 0) ? 0 : (int)rr(-4, 4), oz = (k == 0) ? 0 : (int)rr(-4, 4), oy = (k == 0) ? 0 : (int)rr(-4, 2);
+        float r = (k == 0) ? R : R * rr(0.65f, 0.85f); int ri = (int)r + 1;
+        int ty = y0 + h + oy;
+        for (int dy = -ri; dy <= ri; dy++) for (int dz = -ri; dz <= ri; dz++) for (int dx = -ri; dx <= ri; dx++) {
+            if (dx * dx + dy * dy * 1.3f + dz * dz >= r * r) continue;
+            int x = cx + 1 + ox + dx, y = ty + dy, z = cz + 1 + oz + dz;
+            if (inb(x, y, z) && !W[IDX(x, y, z)]) W[IDX(x, y, z)] = (hash01(x, y, z) < 0.35f) ? M_LEAF2 : M_LEAF;
+        }
     }
+    for (int i = 0; i < 3; i++) { int bx = (i - 1) * 2; fillBox(cx + bx, y0 + h - 3, cz, cx + bx + 1, y0 + h, cz + 1, M_TRUNK); }
 }
 static void carV(int x, int z, bool alongX, u8 col) {
     int y0 = GY + 1;
@@ -733,6 +794,8 @@ static void carV(int x, int z, bool alongX, u8 col) {
     B(0, y0 + 2, 0, 24, y0 + 7, 11, col);
     B(7, y0 + 7, 1, 17, y0 + 11, 10, M_GLASS);
     B(7, y0 + 11, 1, 17, y0 + 12, 10, col);
+    B(24, y0 + 2, 1, 25, y0 + 4, 10, M_METAL); B(-1, y0 + 2, 1, 0, y0 + 4, 10, M_METAL);
+    B(8, y0 + 3, 0, 9, y0 + 7, 1, M_BLACK); B(16, y0 + 3, 0, 17, y0 + 7, 1, M_BLACK); B(8, y0 + 3, 10, 9, y0 + 7, 11, M_BLACK); B(16, y0 + 3, 10, 17, y0 + 7, 11, M_BLACK);
     B(23, y0 + 3, 1, 24, y0 + 5, 3, M_YELLOW); B(23, y0 + 3, 8, 24, y0 + 5, 10, M_YELLOW);
     B(0, y0 + 3, 1, 1, y0 + 5, 3, M_ORANGE); B(0, y0 + 3, 8, 1, y0 + 5, 10, M_ORANGE);
     for (int u : {3, 16}) { B(u, y0, 0, u + 5, y0 + 4, 2, M_BLACK); B(u, y0, 9, u + 5, y0 + 4, 11, M_BLACK); }
@@ -871,6 +934,22 @@ static void cottage(int x0, int z0, int w, int d, int H, u8 wall, u8 roof) {
         fillBox(x0 - 2, y, zA, x0 + w + 2, y + 1, zA + 3, roof);
         fillBox(x0 - 2, y, zB - 3, x0 + w + 2, y + 1, zB, roof);
         if (z0 + k < z0 + d - k) { fillBox(x0, y, z0 + k, x0 + t, y + 1, z0 + d - k, wall); fillBox(x0 + w - t, y, z0 + k, x0 + w, y + 1, z0 + d - k, wall); }
+    }
+    {   // детали коттеджа
+        int cxx = x0 + w / 2;
+        fillBox(cxx - 9, yb, z0 - 6, cxx + 9, yb + 2, z0, M_WOOD);
+        fillBox(cxx - 9, yb + 2, z0 - 6, cxx - 8, yb + 18, z0 - 5, M_WHITE); fillBox(cxx + 8, yb + 2, z0 - 6, cxx + 9, yb + 18, z0 - 5, M_WHITE);
+        fillBox(cxx - 10, yb + 18, z0 - 7, cxx + 10, yb + 20, z0 + 1, roof);
+        fillBox(cxx - 4, yb + 2, z0 - 6, cxx + 4, yb + 18, z0 + t, M_AIR);
+        fillBox(cxx - 4, yb + 18, z0 - 1, cxx + 4, yb + 19, z0 + 1, M_WHITE);
+        for (int x = x0 + 8; x + 6 < x0 + w - 6; x += 12) {
+            if (x + 6 > cxx - 10 && x < cxx + 10) continue;
+            fillBox(x - 2, yb + 8, z0 - 1, x - 1, yb + 15, z0, M_TRUNK); fillBox(x + 7, yb + 8, z0 - 1, x + 8, yb + 15, z0, M_TRUNK);
+            fillBox(x - 1, yb + 6, z0 - 2, x + 7, yb + 8, z0, M_WOOD); fillBox(x, yb + 8, z0 - 2, x + 6, yb + 9, z0 - 1, M_CARRED);
+            fillBox(x - 1, yb + 15, z0 - 1, x + 7, yb + 16, z0, M_WHITE);
+        }
+        int chx = x0 + w - 9, chz = z0 + d / 2 - 7;
+        fillBox(chx, yb + H - 1, chz, chx + 4, yb + H + d / 2 + 5, chz + 4, M_BRICK); fillBox(chx - 1, yb + H + d / 2 + 5, chz - 1, chx + 5, yb + H + d / 2 + 6, chz + 5, M_DCONC);
     }
     // мебель
     int fy = yb + 2;
@@ -1074,7 +1153,29 @@ static const char *TOOLN[8] = {"КУВАЛДА", "ВИНТОВКА", "ГРАНА
 static const char *TOOLH[8] = {"ЛКМ — удар", "ЛКМ (держать) — огонь", "ЛКМ — бросить", "ЛКМ — выстрел", "ЛКМ — поставить    ПКМ — взорвать", "ЛКМ — залп", "ЛКМ (держать) — резать", "ЛКМ — бросить разрушающий шар"};
 static float gameT = 0; static int skipMouse = 0; static int gameFrames = 0;
 static bool fakeL = false, fakeLP = false, fakeRP = false, video = false;
+static int videoMap = 0;
+static void videoScript2(int g) {
+    fakeL = fakeLP = fakeRP = false;
+    auto in = [&](int a, int b) { return g >= a && g < b; };
+    auto at = [&](int a) { return g == a; };
+    float k = std::min(1.0f, g / 200.0f);
+    pl.pos.x = 21.6f + (19.0f - 21.6f) * k; pl.pos.z = 25.0f + 4.0f * k; pl.vel.x = pl.vel.z = 0;
+    float ky = std::min(1.0f, g / 150.0f);
+    pl.yaw = 0.0f + (-0.9f) * ky + (g < 150 ? 0.15f * sinf(g * 0.07f) : 0.0f);
+    pl.pitch = 0.08f;
+    if (in(205, 245)) pl.pitch = 0.2f;
+    if (g < 160) tool = 0; else if (g < 200) tool = 5; else if (g < 260) tool = 3; else if (g < 300) tool = 2;
+    else if (g < 370) tool = 7; else if (g < 430) tool = 4; else tool = 6;
+    if (at(170) || at(185)) fakeLP = true;
+    if (at(210) || at(240)) fakeLP = true;
+    if (at(270)) fakeLP = true;
+    if (at(320) || at(335) || at(350)) fakeLP = true;
+    if (at(380) || at(395)) fakeLP = true;
+    if (at(415)) fakeRP = true;
+    if (in(440, 500)) { fakeL = true; pl.yaw += 0.25f * sinf((g - 440) * 0.12f); }
+}
 static void videoScript(int g) {
+    if (videoMap == 2) { videoScript2(g); return; }
     fakeL = fakeLP = fakeRP = false;
     auto in = [&](int a, int b) { return g >= a && g < b; };
     auto at = [&](int a) { return g == a; };
@@ -1341,7 +1442,9 @@ static void drawWorld(const Camera3D &cam, float aspect, float maxDist) {
     }
     for (auto &b : bodies) {
         if (!b.alive || b.mesh.vertexCount == 0) continue;
+        { float one = 1.0f; SetShaderValue(gWorldSh, GetShaderLocation(gWorldSh, "isBody"), &one, SHADER_UNIFORM_FLOAT); }
         DrawMesh(b.mesh, gMat, bodyMatrix(b));
+        { float zero = 0.0f; SetShaderValue(gWorldSh, GetShaderLocation(gWorldSh, "isBody"), &zero, SHADER_UNIFORM_FLOAT); }
     }
 }
 
@@ -1479,6 +1582,8 @@ static void startGame() {
 
 int main(int argc, char **argv) {
     video = (argc > 1 && strcmp(argv[1], "--video") == 0);
+    if (video && argc > 2) videoMap = atoi(argv[2]);
+    if (video) curMap = videoMap;
     bool shots = (argc > 1 && strcmp(argv[1], "--shots") == 0) || video;
     int vf = 0;
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | (shots ? 0 : (FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT)));
@@ -1492,7 +1597,55 @@ int main(int argc, char **argv) {
     gMat = LoadMaterialDefault();
     {
         const char *fsLight = R"GLSL(#version 330
-in vec4 fragColor; in vec3 wpos; out vec4 finalColor;
+in vec4 fragColor; in vec3 wpos; in vec3 vpos; out vec4 finalColor;
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
+vec2 uvOf(vec3 p, vec3 n){ vec3 a=abs(n); if(a.y>=a.x && a.y>=a.z) return p.xz; if(a.x>=a.z) return p.zy; return p.xy; }
+vec3 matTex(int m, vec3 c, vec3 p, vec3 n){
+  vec2 q = uvOf(p, n);
+  float lum = dot(c, vec3(0.3,0.59,0.11));
+  if(m==5){
+    float rowH = 0.0875; float row = floor(q.y/rowH);
+    float bx = (q.x + mod(row,2.0)*0.125)/0.25; vec2 cell = vec2(floor(bx), row);
+    vec2 f = vec2(fract(bx), fract(q.y/rowH));
+    float mort = clamp(step(f.x,0.05)+step(f.y,0.13), 0.0, 1.0);
+    vec3 br = c*(0.82+0.34*h21(cell))*(0.92+0.16*vn(q*70.0));
+    vec3 mo = vec3(0.78,0.76,0.70)*lum*1.5;
+    return mix(br, mo, mort*0.9);
+  }
+  if(m==1){ float s=h21(floor(q*45.0)); vec3 r=c*(0.82+0.3*s)*(0.93+0.14*vn(q*4.0)); if(s>0.96) r+=0.10; return r; }
+  if(m==2||m==22){ float bl=vn(vec2(q.x*55.0,q.y*7.0)); float bl2=vn(vec2(q.x*7.0,q.y*55.0)); return c*(0.72+0.55*(bl*0.5+bl2*0.5)); }
+  if(m==3){ float s=vn(q*22.0); float pb=step(0.93,h21(floor(q*30.0))); return c*(0.7+0.5*s)+0.08*pb; }
+  if(m==4||m==20){
+    float seam = step(fract(q.x/0.8),0.012)+step(fract(q.y/0.8),0.012);
+    float tie = step(length(fract(q/0.4)-0.5),0.02);
+    return c*(0.88+0.2*h21(floor(q*60.0)))*(0.94+0.1*vn(q*5.0))*(1.0-0.18*clamp(seam,0.0,1.0))*(1.0-0.2*tie);
+  }
+  if(m==6){
+    float across = q.y, along = q.x; if(abs(n.y)>0.5){ across=q.y; along=q.x; }
+    float pr = floor(across/0.1); float gap = step(fract(across/0.1),0.07);
+    float tint = 0.82+0.3*h21(vec2(pr, floor(along/0.8)));
+    float grain = 0.85+0.3*vn(vec2(along*7.0, across*90.0));
+    return c*tint*grain*(1.0-0.35*gap);
+  }
+  if(m==7){ float rg=0.5+0.5*sin(q.x*75.0); float sc=vn(vec2(q.x*2.0,q.y*70.0)); return c*(0.80+0.28*rg)*(0.9+0.2*sc); }
+  if(m==8){ float st=smoothstep(0.0,0.12,fract((q.x+q.y)*2.5)); vec3 r=c*(0.88+0.22*st); return mix(r, vec3(0.75,0.88,1.0)*lum*1.4, 0.18*(1.0-st)); }
+  if(m==9){
+    float rowH=0.1; float row=floor(q.y/rowH); float bx=(q.x+mod(row,2.0)*0.1)/0.2; vec2 cell=vec2(floor(bx),row);
+    float edge=smoothstep(0.0,0.25,fract(q.y/rowH)); return c*(0.74+0.4*h21(cell))*(0.6+0.4*edge);
+  }
+  if(m==10||m==21){
+    if(m==21){ vec2 g=fract(q/0.2); float gr=step(g.x,0.05)+step(g.y,0.05); return mix(c*(0.95+0.08*h21(floor(q/0.2))), vec3(0.85,0.85,0.82)*lum*1.1, clamp(gr,0.0,1.0)); }
+    return c*(0.94+0.1*vn(q*60.0));
+  }
+  if(m==11||m==13||m==16||m==19||m==23) return c*(0.95+0.09*vn(q*35.0));
+  if(m==12) return c*(0.75+0.5*step(0.5,fract(q.x*22.0)));
+  if(m==14||m==24){ float s=vn(q*38.0); float d=h21(floor(q*20.0)); return c*(0.62+0.7*s)*(0.9+0.2*d); }
+  if(m==15){ return c*(0.65+0.7*vn(vec2(q.x*35.0,q.y*3.0))); }
+  if(m==17){ vec2 g=fract(q/0.5); float gr=step(g.x,0.015)+step(g.y,0.015); return c*(0.92+0.14*h21(floor(q*40.0)))*(1.0-0.22*clamp(gr,0.0,1.0)); }
+  return c*(0.95+0.1*vn(q*30.0));
+}
 uniform vec3 camPos; uniform vec3 sunDir; uniform vec3 fogColor; uniform float fogDist;
 uniform sampler2D shadowMap; uniform mat4 lightVP; uniform float shadowOn;
 uniform vec3 boomPos; uniform float boomI;
@@ -1511,24 +1664,27 @@ void main(){
   float sh = shadowOn > 0.5 ? shadowF(wpos, n) : 1.0;
   float hemi = 0.5 + 0.5*n.y;
   vec3 amb = mix(vec3(0.32,0.34,0.42), vec3(0.52,0.58,0.70), hemi);
-  float g = 0.93 + 0.14*hash3(floor(wpos*25.0 - n*0.5));
-  vec3 col = fragColor.rgb * g * (amb + vec3(1.0,0.90,0.74) * sun * 0.55 * sh);
+  vec3 nl = normalize(cross(dFdx(vpos), dFdy(vpos)));
+  int mid = int(fragColor.a*255.0/8.0);
+  vec3 base = matTex(mid, fragColor.rgb, vpos, nl);
+  float g = 0.96 + 0.08*hash3(floor(vpos*25.0 - nl*0.5));
+  vec3 col = base * g * (amb + vec3(1.0,0.90,0.74) * sun * 0.55 * sh);
   vec3 v = normalize(camPos - wpos); vec3 hv = normalize(sunDir + v);
   col += vec3(1.0,0.95,0.85) * pow(max(dot(n,hv),0.0), 40.0) * 0.10 * sun * sh;
   vec3 bl = boomPos - wpos; float bd = length(bl) + 0.001;
-  col += fragColor.rgb * vec3(1.0,0.55,0.2) * boomI * max(dot(n, bl/bd), 0.0) / (1.0 + bd*bd*0.12);
+  col += base * vec3(1.0,0.55,0.2) * boomI * max(dot(n, bl/bd), 0.0) / (1.0 + bd*bd*0.12);
   float d = length(camPos - wpos); float f = 1.0 - exp(-pow(d/fogDist, 1.5));
   col = mix(col, fogColor, clamp(f, 0.0, 1.0));
   finalColor = vec4(col, 1.0);
 })GLSL";
         const char *vsMesh = R"GLSL(#version 330
-in vec3 vertexPosition; in vec4 vertexColor; uniform mat4 mvp; uniform mat4 matModel;
-out vec4 fragColor; out vec3 wpos;
-void main(){ fragColor = vertexColor; wpos = (matModel*vec4(vertexPosition,1.0)).xyz; gl_Position = mvp*vec4(vertexPosition,1.0); })GLSL";
+in vec3 vertexPosition; in vec4 vertexColor; uniform mat4 mvp; uniform mat4 matModel; uniform float isBody;
+out vec4 fragColor; out vec3 wpos; out vec3 vpos;
+void main(){ fragColor = vertexColor; wpos = (matModel*vec4(vertexPosition,1.0)).xyz; vpos = isBody > 0.5 ? vertexPosition*0.2 : wpos; gl_Position = mvp*vec4(vertexPosition,1.0); })GLSL";
         const char *vsBatch = R"GLSL(#version 330
 in vec3 vertexPosition; in vec4 vertexColor; uniform mat4 mvp;
-out vec4 fragColor; out vec3 wpos;
-void main(){ fragColor = vertexColor; wpos = vertexPosition; gl_Position = mvp*vec4(vertexPosition,1.0); })GLSL";
+out vec4 fragColor; out vec3 wpos; out vec3 vpos;
+void main(){ fragColor = vertexColor; wpos = vertexPosition; vpos = vertexPosition; gl_Position = mvp*vec4(vertexPosition,1.0); })GLSL";
         const char *vsPost = R"GLSL(#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; uniform mat4 mvp; out vec2 uv;
 void main(){ uv = vertexTexCoord; gl_Position = mvp*vec4(vertexPosition,1.0); })GLSL";
@@ -1820,7 +1976,7 @@ void main(){
 
         // ---------------- сценарий скриншотов
         if (shots && state == ST_MENU && menuFrames == 62) startGame();
-        if (video && state == ST_GAME && gameFrames >= 650) { EndDrawing(); break; }
+        if (video && state == ST_GAME && gameFrames >= (videoMap == 2 ? 560 : 650)) { EndDrawing(); break; }
         if (shots && !video && state == ST_GAME) {
             bool nextMap = false;
             if (curMap == 0) {
@@ -1857,7 +2013,7 @@ void main(){
             }
         }
         if (video) {
-            char vp[64]; snprintf(vp, sizeof(vp), "frames/f%05d.jpg", vf++);
+            char vp[64]; snprintf(vp, sizeof(vp), "frames%d/f%05d.jpg", videoMap, vf++);
             rlDrawRenderBatchActive(); Image vim = LoadImageFromScreen(); ExportImage(vim, vp); UnloadImage(vim);
         }
         EndDrawing();
