@@ -798,7 +798,7 @@ static void genCity(int s) {
 static int curMap = 0;
 static const char *MAPN[5] = {"ГОРОД", "ПРОМЗОНА", "ПОСЁЛОК", "ДАУНТАУН", "ПОЛИГОН"};
 static const char *MAPD[5] = {"офисы, дома, машины", "склады, цистерны, труба", "домики, амбар, стога", "высотки со стеклом", "стенды для сноса"};
-static const float SPAWN[5][4] = {{20.0f, 0.9f, 7.6f, -1.5708f}, {22.4f, 0.9f, 19.0f, 0.0f}, {21.6f, 0.9f, 25.0f, 0.0f}, {20.0f, 0.9f, 7.6f, -1.5708f}, {22.4f, 0.9f, 6.0f, 0.0f}};
+static const float SPAWN[5][4] = {{22.4f, 0.9f, 7.6f, -1.5708f}, {22.4f, 0.9f, 19.0f, 0.0f}, {21.6f, 0.9f, 25.0f, 0.0f}, {22.4f, 0.9f, 7.6f, -1.5708f}, {22.4f, 0.9f, 6.0f, 0.0f}};
 
 static void countTotal() {
     totalBuild = 1;
