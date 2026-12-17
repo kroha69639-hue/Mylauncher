@@ -1745,23 +1745,23 @@ void main(){
     float dj = 1.0; float crease = 0.0;
     if(shape == 1 && osz.x < 0.0145){ dj = min(op.y, osz.y - op.y);
       crease = exp(-pow((dj-0.0035)/0.0013, 2.0)) + 0.75*exp(-pow((dj-0.0088)/0.0011, 2.0)); crease *= 0.55 + 0.9*vn3(op*300.0); }
-    base = albedo*(0.84+0.20*sk); base = mix(base, base*vec3(1.10,0.84,0.82), bl*0.9);
+    base = mix(albedo, vec3(dot(albedo, vec3(0.33))), 0.22)*0.97; base = base*(0.90+0.14*sk); base = mix(base, base*vec3(1.05,0.90,0.88), bl*0.7);
     base = mix(base, base*vec3(1.06,0.86,0.84), clamp(crease*0.8 + smoothstep(0.0055, 0.0, dj)*0.35, 0.0, 1.0));
     float vein = smoothstep(0.045, 0.0, abs(fbm(op*14.0 + vec3(3.0,1.0,7.0)) - 0.46)); base = mix(base, base*vec3(0.80,0.84,0.97), vein*0.35);
-    float fr0 = h31(floor(op*260.0)); base = mix(base, base*vec3(0.78,0.62,0.52), step(0.985, fr0)*0.55);   // веснушки
-    base *= 0.94 + 0.10*cells;
-    float hv = cells*0.7 + micro*0.35 + vn3(op*520.0)*0.25 - crease*1.4;
-    N = bump(N, wpos, hv, 0.00042);
+    float fr0 = h31(floor(op*260.0)); base = mix(base, base*vec3(0.78,0.62,0.52), step(0.993, fr0)*0.35);   // веснушки
+    base *= 0.975 + 0.05*cells;
+    float hv = cells*0.45 + micro*0.12 + vn3(op*520.0)*0.12 - crease*1.2;
+    N = bump(N, wpos, hv, 0.00016);
     float nl = dot(N,L); float wrap = clamp((nl+0.5)/1.5, 0.0, 1.0);
     float term = 1.0 - clamp(nl*1.3+0.45, 0.0, 1.0);
-    vec3 dif = wrap*mix(vec3(1.0), vec3(1.0,0.50,0.36), term);
+    vec3 dif = wrap*mix(vec3(1.0), vec3(1.0,0.62,0.48), term);
     vec3 amb = mix(ambB, ambT, N.y*0.5+0.5);
     vec3 H = normalize(L+V); float nh = max(dot(N,H),0.0);
     float fr = pow(1.0-nv0, 4.0);
     float oil = 0.35+0.65*vn3(op*60.0);
     vec3 spec = sunC*sunVis*(pow(nh,18.0)*0.05 + pow(nh,70.0)*0.16*oil*(0.6+0.4*cells));
     float cav = 1.0 - 0.28*crease;
-    col = base*cav*(amb*0.95 + sunC*sunVis*dif) + spec + fr*ambT*0.26 + base*vec3(0.60,0.17,0.09)*0.12*(1.0-nv0*0.6);
+    col = base*cav*(amb*0.95 + sunC*sunVis*dif) + spec + fr*ambT*0.26 + base*vec3(0.60,0.25,0.15)*0.05*(1.0-nv0*0.6);
     float soft = pow(1.0-nv0, 2.0); col += vec3(0.9,0.75,0.65)*ambT*soft*0.06;
   } else if(kind == 8){     // ноготь
     float tt = clamp(op.x/max(osz.x,1e-4)*0.5+0.5, 0.0, 1.0);
