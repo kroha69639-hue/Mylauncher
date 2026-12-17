@@ -1606,7 +1606,7 @@ static void drawViewModel() {
     float t = (float)GetTime();
     float spd = std::min(1.0f, hypotf(pl.vel.x, pl.vel.z) / 4.5f);
     float bx = sinf(vmBob) * 0.010f * spd, by = fabsf(cosf(vmBob)) * 0.012f * spd + sinf(t * 1.3f) * 0.002f;
-    Vector3 base = {0.27f + bx, -0.25f + by, -0.52f + vmKick * 0.06f};
+    Vector3 base = {0.24f + bx, -0.22f + by, -0.46f + vmKick * 0.06f};
     float kickA = vmKick * 4.0f;
     Color wood = MC(M_WOOD, 0.9f), woodD = MC(M_TRUNK, 0.9f), steel = MC(M_METAL, 0.85f), steelL = MC(M_METAL, 1.2f);
     switch (tool) {
@@ -1785,7 +1785,7 @@ static void renderPost(const Camera3D &cam, float aspect, float maxDist) {
         BeginTextureMode(gVM);
         ClearBackground(BLANK);
         Camera3D vc = {};
-        vc.position = Vector3{0, 0, 0}; vc.target = Vector3{0, 0, -1}; vc.up = Vector3{0, 1, 0}; vc.fovy = 62; vc.projection = CAMERA_PERSPECTIVE;
+        vc.position = Vector3{0, 0, 0}; vc.target = Vector3{0, 0, -1}; vc.up = Vector3{0, 1, 0}; vc.fovy = 78; vc.projection = CAMERA_PERSPECTIVE;
         rlSetClipPlanes(0.02, 6.0);
         BeginMode3D(vc);
         BeginShaderMode(gDebSh);
