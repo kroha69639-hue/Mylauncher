@@ -1709,12 +1709,12 @@ static void vmSetup() {
     if (vmInit) return;
     vmInit = true;
     const char *vs = R"GLSL(#version 330
-in vec3 vertexPosition; in vec3 vertexNormal; uniform mat4 mvp; uniform mat4 matModel; uniform float taper; uniform vec3 osz;
-out vec3 wpos; out vec3 wn; out vec3 op;
+in vec3 vertexPosition; in vec3 vertexNormal; in vec4 vertexColor; uniform mat4 mvp; uniform mat4 matModel; uniform float taper; uniform vec3 osz;
+out vec3 wpos; out vec3 wn; out vec3 op; out vec4 vcol;
 void main(){ vec3 p = vertexPosition; if(abs(taper-1.0) > 1e-4){ p.xz *= mix(1.0, taper, clamp(p.y, 0.0, 1.0)); }
-  op = p*osz; wpos = (matModel*vec4(p,1.0)).xyz; wn = transpose(inverse(mat3(matModel)))*vertexNormal; gl_Position = mvp*vec4(p,1.0); })GLSL";
+  op = p*osz; vcol = vertexColor; wpos = (matModel*vec4(p,1.0)).xyz; wn = transpose(inverse(mat3(matModel)))*vertexNormal; gl_Position = mvp*vec4(p,1.0); })GLSL";
     const char *fs = R"GLSL(#version 330
-in vec3 wpos; in vec3 wn; in vec3 op; out vec4 finalColor;
+in vec3 wpos; in vec3 wn; in vec3 op; in vec4 vcol; out vec4 finalColor;
 uniform vec3 albedo; uniform int kind; uniform int shape; uniform vec3 osz; uniform vec3 sunV; uniform vec3 sunC; uniform vec3 ambT; uniform vec3 ambB; uniform float sunVis;
 float h31(vec3 p){ p = fract(p*0.3183099 + vec3(0.1,0.2,0.3)); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
 float vn3(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -1745,12 +1745,14 @@ void main(){
     float dj = 1.0; float crease = 0.0;
     if(shape == 1 && osz.x < 0.0145){ dj = min(op.y, osz.y - op.y);
       crease = exp(-pow((dj-0.0035)/0.0013, 2.0)) + 0.75*exp(-pow((dj-0.0088)/0.0011, 2.0)); crease *= 0.55 + 0.9*vn3(op*300.0); }
+    float redv = smoothstep(0.0055, 0.0, dj)*0.35;
+    if(shape == 2){ crease = vcol.r*(0.55+0.9*vn3(op*300.0)); redv = vcol.g*0.40; }
     base = mix(albedo, vec3(dot(albedo, vec3(0.33))), 0.22)*0.97; base = base*(0.90+0.14*sk); base = mix(base, base*vec3(1.05,0.90,0.88), bl*0.7);
-    base = mix(base, base*vec3(1.06,0.86,0.84), clamp(crease*0.8 + smoothstep(0.0055, 0.0, dj)*0.35, 0.0, 1.0));
+    base = mix(base, base*vec3(1.06,0.86,0.84), clamp(crease*0.8 + redv, 0.0, 1.0));
     float vein = smoothstep(0.045, 0.0, abs(fbm(op*14.0 + vec3(3.0,1.0,7.0)) - 0.46)); base = mix(base, base*vec3(0.80,0.84,0.97), vein*0.35);
     float fr0 = h31(floor(op*260.0)); base = mix(base, base*vec3(0.78,0.62,0.52), step(0.993, fr0)*0.35);   // веснушки
     base *= 0.975 + 0.05*cells;
-    float hairV = (shape == 1 && osz.x > 0.02) ? smoothstep(0.80, 0.93, vn3(op*vec3(1500.0, 90.0, 1500.0))) : smoothstep(0.90, 0.97, vn3(op*850.0))*0.5;
+    float hairV = (shape == 2) ? smoothstep(0.80, 0.93, vn3(op*1300.0))*vcol.b : (shape == 1 && osz.x > 0.02) ? smoothstep(0.80, 0.93, vn3(op*vec3(1500.0, 90.0, 1500.0))) : smoothstep(0.90, 0.97, vn3(op*850.0))*0.5;
     base = mix(base, base*vec3(0.42,0.34,0.30), hairV*0.38);
     float hv = cells*0.45 + micro*0.12 + vn3(op*520.0)*0.12 - crease*1.2;
     N = bump(N, wpos, hv, 0.00016);
@@ -1762,7 +1764,7 @@ void main(){
     float fr = pow(1.0-nv0, 4.0);
     float oil = 0.35+0.65*vn3(op*60.0);
     vec3 spec = sunC*sunVis*(pow(nh,18.0)*0.05 + pow(nh,70.0)*0.16*oil*(0.6+0.4*cells));
-    float cav = 1.0 - 0.28*crease;
+    float cav = (1.0 - 0.28*crease) * (shape == 2 ? mix(0.42, 1.0, vcol.a) : 1.0);
     col = base*cav*(amb*0.78 + sunC*sunVis*dif*1.08) + spec + fr*ambT*0.26 + base*vec3(0.60,0.25,0.15)*0.05*(1.0-nv0*0.6);
     float soft = pow(1.0-nv0, 2.0); col += vec3(0.9,0.75,0.65)*ambT*soft*0.06;
   } else if(kind == 8){     // ноготь
@@ -1827,80 +1829,196 @@ static void oell(V3 c, V3 U, V3 Nn, float su, float sn, float sw, Color col) {  
     R.m0 = U.x; R.m1 = U.y; R.m2 = U.z; R.m4 = Nn.x; R.m5 = Nn.y; R.m6 = Nn.z; R.m8 = W.x; R.m9 = W.y; R.m10 = W.z;
     vmDraw(mSph, MatrixMultiply(MatrixMultiply(MatrixScale(su, sn, sw), R), MatrixTranslate(c.x, c.y, c.z)), col, 1.0f, V3{su, sn, sw});
 }
-// палец из 5 точек: корень, 3 сустава и кончик; outN - направление «тыльной» стороны
-static void finger(const V3 *pts, float r0, V3 outN) {
-    float rk[5] = {1.0f, 0.95f, 0.88f, 0.80f, 0.74f};
-    for (int k = 0; k < 4; k++) rod(pts[k], pts[k + 1], r0 * rk[k], r0 * rk[k + 1], VSKIN);
-    for (int k = 1; k < 4; k++) ball(pts[k], r0 * rk[k] * 1.02f, VSKIN);
-    ball(pts[0], r0, VSKIN2);
-    V3 d = Vector3Normalize(Vector3Subtract(pts[4], pts[3]));
-    ell(PA(pts[4], d.x * r0 * 0.15f, d.y * r0 * 0.15f, d.z * r0 * 0.15f), r0 * 0.76f, r0 * 0.76f, r0 * 0.76f, VSKIN);
+// ---- единая гладкая кисть: поле расстояний (SDF) + surface nets, нормали и AO считаются на CPU
+struct HPose {
+    V3 f[4][5]; float fr[4]; V3 th[4]; float thr[4]; V3 pc, he, hl, wr, wr2, dors; int mode; float s;
+};
+static const float FRK[5] = {1.0f, 0.95f, 0.88f, 0.80f, 0.74f};
+static HPose poseOf(int mode, bool right) {
+    HPose H = {}; H.mode = mode; H.s = right ? 1.0f : -1.0f; float s = H.s;
+    const float lenK[4] = {1.0f, 1.08f, 0.98f, 0.80f}; const float r0[4] = {0.0092f, 0.0097f, 0.0090f, 0.0074f};
+    const float R = 0.030f;
+    for (int i = 0; i < 4; i++) H.fr[i] = r0[i];
+    if (mode == 0) {
+        H.pc = P(0.036f, 0.0f, 0.022f); H.he = P(0.0045f, 0.036f, 0.022f); H.hl = P(0.040f, -0.004f, 0.036f); H.dors = Vector3Normalize(P(0.8f, 0.1f, 0.6f));
+        for (int i = 0; i < 4; i++) {
+            float y = 0.039f - i * 0.0255f, a0 = 6, a1 = 6 + 205 * lenK[i];
+            for (int k = 0; k < 5; k++) { float a = (a0 + (a1 - a0) * k / 4.0f) * DEG2RAD; float RR = R * (1.0f - 0.02f * k); H.f[i][k] = P(RR * cosf(a), y + (k == 4 ? -0.002f : 0.0f), -RR * sinf(a) + (k == 4 ? 0.004f : 0.0f)); }
+        }
+        H.th[0] = P(0.042f, 0.034f, 0.020f); H.th[1] = P(0.008f, 0.064f, 0.026f); H.th[2] = P(-0.020f, 0.066f, 0.026f); H.th[3] = P(-0.040f, 0.056f, 0.006f);
+    } else {
+        H.pc = P(-0.012f, -0.046f, 0.0f); H.he = P(0.022f, 0.0045f, 0.036f); H.hl = P(-0.012f + s * 0.020f, -0.050f, 0.020f); H.dors = P(0.0f, -1.0f, 0.0f);
+        for (int i = 0; i < 4; i++) {
+            float z = 0.039f - i * 0.0255f, a0 = -125, a1 = -125 + 215 * lenK[i];
+            for (int k = 0; k < 5; k++) { float a = (a0 + (a1 - a0) * k / 4.0f) * DEG2RAD; float RR = R * (1.0f - 0.02f * k); H.f[i][k] = P(RR * cosf(a), RR * sinf(a), z); }
+        }
+        H.th[0] = P(-0.042f, -0.042f, 0.030f); H.th[1] = P(-0.030f, 0.008f, -0.030f); H.th[2] = P(-0.026f, 0.026f, -0.056f); H.th[3] = P(-0.008f, 0.040f, -0.066f);
+    }
+    const float tr[4] = {0.0128f, 0.0118f, 0.0108f, 0.0098f}; for (int k = 0; k < 4; k++) H.thr[k] = tr[k];
+    H.wr = PA(H.hl, s * 0.028f, -0.034f, 0.050f);
+    V3 el = PA(H.wr, s * 0.26f, -0.40f, 0.42f);
+    H.wr2 = P(H.wr.x + (el.x - H.wr.x) * 0.075f, H.wr.y + (el.y - H.wr.y) * 0.075f, H.wr.z + (el.z - H.wr.z) * 0.075f);
+    return H;
+}
+static inline float d2v(V3 v) { return v.x * v.x + v.y * v.y + v.z * v.z; }
+static float sdRC(V3 p, V3 a, V3 b, float r1, float r2) {
+    V3 ba = Vector3Subtract(b, a); float l2 = d2v(ba), rr = r1 - r2, a2 = l2 - rr * rr, il2 = 1.0f / l2;
+    V3 pa = Vector3Subtract(p, a); float y = Vector3DotProduct(pa, ba), z = y - l2;
+    float x2 = d2v(Vector3Subtract(Vector3Scale(pa, l2), Vector3Scale(ba, y))), y2 = y * y * l2, z2 = z * z * l2;
+    float k = (rr > 0 ? 1.0f : -1.0f) * rr * rr * x2;
+    if ((z > 0 ? 1.0f : -1.0f) * a2 * z2 > k) return sqrtf(x2 + z2) * il2 - r2;
+    if ((y > 0 ? 1.0f : -1.0f) * a2 * y2 < k) return sqrtf(x2 + y2) * il2 - r1;
+    return (sqrtf(x2 * a2 * il2) + y * rr) * il2 - r1;
+}
+static inline float smin(float a, float b, float k) { float h = std::max(k - fabsf(a - b), 0.0f) / k; return std::min(a, b) - h * h * k * 0.25f; }
+static float sdRBox(V3 p, V3 c, V3 he, float r) {
+    V3 q = {fabsf(p.x - c.x) - he.x, fabsf(p.y - c.y) - he.y, fabsf(p.z - c.z) - he.z};
+    V3 m = {std::max(q.x, 0.0f), std::max(q.y, 0.0f), std::max(q.z, 0.0f)};
+    return Vector3Length(m) + std::min(std::max(q.x, std::max(q.y, q.z)), 0.0f) - r;
+}
+static float handSDF(const HPose &H, V3 p) {
+    float palm = sdRBox(p, H.pc, H.he, 0.0085f);
+    float fore = sdRC(p, H.hl, H.wr2, 0.020f, 0.0235f);
+    float d = smin(palm, fore, 0.012f);
+    for (int i = 0; i < 4; i++) { V3 kn = Vector3Add(H.f[i][0], Vector3Scale(H.dors, 0.002f)); d = smin(d, Vector3Length(Vector3Subtract(p, kn)) - 0.0076f, 0.006f); }
+    float res = d;
+    {   // большой палец
+        V3 c = Vector3Scale(Vector3Add(H.th[0], H.th[3]), 0.5f);
+        if (Vector3Length(Vector3Subtract(p, c)) < 0.12f) {
+            float td = sdRC(p, H.th[0], H.th[1], H.thr[0] + 0.004f, H.thr[1]);
+            td = std::min(td, sdRC(p, H.th[1], H.th[2], H.thr[1], H.thr[2])); td = std::min(td, sdRC(p, H.th[2], H.th[3], H.thr[2], H.thr[3]));
+            res = std::min(res, smin(d, td, 0.010f));
+        }
+    }
+    for (int i = 0; i < 4; i++) {
+        V3 c = Vector3Scale(Vector3Add(H.f[i][0], H.f[i][4]), 0.5f);
+        if (Vector3Length(Vector3Subtract(p, c)) > 0.09f) continue;
+        float fd = 1e9f;
+        for (int k = 0; k < 4; k++) fd = std::min(fd, sdRC(p, H.f[i][k], H.f[i][k + 1], H.fr[i] * FRK[k], H.fr[i] * FRK[k + 1]));
+        res = std::min(res, smin(d, fd, 0.007f));
+    }
+    return res;
+}
+static Mesh buildHand(const HPose &H) {
+    V3 lo = H.pc, hi = H.pc;
+    auto ext = [&](V3 v) { lo = P(std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z)); hi = P(std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)); };
+    for (int i = 0; i < 4; i++) for (int k = 0; k < 5; k++) ext(H.f[i][k]);
+    for (int k = 0; k < 4; k++) ext(H.th[k]);
+    ext(H.hl); ext(H.wr2); ext(PA(H.pc, 0.05f, 0.05f, 0.05f)); ext(PA(H.pc, -0.05f, -0.05f, -0.05f));
+    lo = PA(lo, -0.03f, -0.03f, -0.03f); hi = PA(hi, 0.03f, 0.03f, 0.03f);
+    float h = 0.0019f; int nx, ny, nz; std::vector<float> val; std::vector<int> cid;
+    MB b; std::vector<unsigned char> col;
+    for (int attempt = 0; attempt < 4; attempt++) {
+        nx = (int)((hi.x - lo.x) / h) + 2; ny = (int)((hi.y - lo.y) / h) + 2; nz = (int)((hi.z - lo.z) / h) + 2;
+        val.assign((size_t)nx * ny * nz, 0.0f);
+        for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) val[((size_t)k * ny + j) * nx + i] = handSDF(H, P(lo.x + i * h, lo.y + j * h, lo.z + k * h));
+        cid.assign((size_t)(nx - 1) * (ny - 1) * (nz - 1), -1);
+        b.P.clear(); b.N.clear(); b.I.clear();
+        auto V = [&](int i, int j, int k) { return val[((size_t)k * ny + j) * nx + i]; };
+        static const int ce[12][2] = {{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
+        for (int k = 0; k < nz - 1; k++) for (int j = 0; j < ny - 1; j++) for (int i = 0; i < nx - 1; i++) {
+            float c[8]; int mask = 0;
+            for (int q = 0; q < 8; q++) { c[q] = V(i + (q & 1), j + ((q >> 1) & 1), k + ((q >> 2) & 1)); if (c[q] < 0) mask |= 1 << q; }
+            if (mask == 0 || mask == 255) continue;
+            V3 acc = {0, 0, 0}; int cnt = 0;
+            for (int e = 0; e < 12; e++) {
+                int a = ce[e][0], bb = ce[e][1]; if ((c[a] < 0) == (c[bb] < 0)) continue;
+                float t = c[a] / (c[a] - c[bb]);
+                V3 pa = {(float)(a & 1), (float)((a >> 1) & 1), (float)((a >> 2) & 1)}, pb = {(float)(bb & 1), (float)((bb >> 1) & 1), (float)((bb >> 2) & 1)};
+                acc = Vector3Add(acc, Vector3Lerp(pa, pb, t)); cnt++;
+            }
+            acc = Vector3Scale(acc, 1.0f / cnt);
+            V3 pos = P(lo.x + (i + acc.x) * h, lo.y + (j + acc.y) * h, lo.z + (k + acc.z) * h);
+            cid[((size_t)k * (ny - 1) + j) * (nx - 1) + i] = (int)(b.P.size() / 3);
+            b.P.push_back(pos.x); b.P.push_back(pos.y); b.P.push_back(pos.z);
+            float e = 0.0009f;
+            V3 g = {handSDF(H, P(pos.x + e, pos.y, pos.z)) - handSDF(H, P(pos.x - e, pos.y, pos.z)), handSDF(H, P(pos.x, pos.y + e, pos.z)) - handSDF(H, P(pos.x, pos.y - e, pos.z)), handSDF(H, P(pos.x, pos.y, pos.z + e)) - handSDF(H, P(pos.x, pos.y, pos.z - e))};
+            g = Vector3Normalize(g); b.N.push_back(g.x); b.N.push_back(g.y); b.N.push_back(g.z);
+        }
+        if (b.P.size() / 3 < 62000) break;
+        h *= 1.25f;
+    }
+    auto CI = [&](int i, int j, int k) { return cid[((size_t)k * (ny - 1) + j) * (nx - 1) + i]; };
+    for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+        float v0 = val[((size_t)k * ny + j) * nx + i];
+        for (int ax = 0; ax < 3; ax++) {
+            int i2 = i + (ax == 0), j2 = j + (ax == 1), k2 = k + (ax == 2);
+            if (i2 >= nx || j2 >= ny || k2 >= nz) continue;
+            float v1 = val[((size_t)k2 * ny + j2) * nx + i2];
+            if ((v0 < 0) == (v1 < 0)) continue;
+            int u = (ax + 1) % 3, w = (ax + 2) % 3; int q[4];
+            bool okc = true;
+            int base[3] = {i, j, k};
+            for (int m = 0; m < 4; m++) {
+                int cc[3] = {base[0], base[1], base[2]};
+                cc[u] -= (m & 1); cc[w] -= (m >> 1);
+                if (cc[0] < 0 || cc[1] < 0 || cc[2] < 0 || cc[0] >= nx - 1 || cc[1] >= ny - 1 || cc[2] >= nz - 1) { okc = false; break; }
+                q[m] = CI(cc[0], cc[1], cc[2]); if (q[m] < 0) { okc = false; break; }
+            }
+            if (!okc) continue;
+            mbTri(b, q[0], q[1], q[3]); mbTri(b, q[0], q[3], q[2]);
+        }
+    }
+    // цвета вершин: R - складка сустава, G - покраснение, B - волоски, A - окклюзия
+    int nv = (int)(b.P.size() / 3); col.resize((size_t)nv * 4);
+    for (int v = 0; v < nv; v++) {
+        V3 p = {b.P[v * 3], b.P[v * 3 + 1], b.P[v * 3 + 2]}, n = {b.N[v * 3], b.N[v * 3 + 1], b.N[v * 3 + 2]};
+        float cr = 0, rd = 0;
+        for (int i = 0; i < 4; i++) {
+            for (int k = 1; k < 4; k++) {
+                float rj = H.fr[i] * FRK[k], dd = Vector3Length(Vector3Subtract(p, H.f[i][k])) - rj;
+                cr = std::max(cr, expf(-powf(dd / 0.0008f, 2.0f))); rd = std::max(rd, expf(-powf(Vector3Length(Vector3Subtract(p, H.f[i][k])) / (rj + 0.004f), 2.0f)) * 0.6f);
+            }
+            rd = std::max(rd, expf(-powf(Vector3Length(Vector3Subtract(p, H.f[i][4])) / 0.011f, 2.0f)));
+        }
+        for (int k = 1; k < 3; k++) { float dd = Vector3Length(Vector3Subtract(p, H.th[k])) - H.thr[k]; cr = std::max(cr, expf(-powf(dd / 0.0008f, 2.0f))); }
+        V3 ax = Vector3Subtract(H.wr2, H.hl); float L = Vector3Length(ax); float tt = Vector3DotProduct(Vector3Subtract(p, H.hl), ax) / (L * L);
+        float hair = std::max(std::min(1.0f, std::max(0.0f, (tt - 0.1f) / 0.5f)), (Vector3Length(Vector3Subtract(p, H.pc)) < 0.05f ? 0.6f : 0.0f) * std::min(1.0f, std::max(0.0f, (Vector3DotProduct(n, H.dors) - 0.2f) / 0.6f)));
+        float d1 = handSDF(H, Vector3Add(p, Vector3Scale(n, 0.004f))), d2 = handSDF(H, Vector3Add(p, Vector3Scale(n, 0.012f)));
+        float ao = 0.5f * (std::min(1.0f, std::max(0.0f, d1 / 0.004f)) + std::min(1.0f, std::max(0.0f, d2 / 0.012f)));
+        col[v * 4] = (unsigned char)(cr * 255); col[v * 4 + 1] = (unsigned char)(std::min(1.0f, rd) * 255); col[v * 4 + 2] = (unsigned char)(hair * 255); col[v * 4 + 3] = (unsigned char)(ao * 255);
+    }
+    Mesh m = {};
+    m.vertexCount = nv; m.triangleCount = (int)(b.I.size() / 3);
+    m.vertices = (float *)MemAlloc((unsigned)(b.P.size() * 4)); m.normals = (float *)MemAlloc((unsigned)(b.N.size() * 4));
+    m.colors = (unsigned char *)MemAlloc((unsigned)col.size()); m.indices = (unsigned short *)MemAlloc((unsigned)(b.I.size() * 2));
+    memcpy(m.vertices, b.P.data(), b.P.size() * 4); memcpy(m.normals, b.N.data(), b.N.size() * 4); memcpy(m.colors, col.data(), col.size()); memcpy(m.indices, b.I.data(), b.I.size() * 2);
+    UploadMesh(&m, false);
+    return m;
+}
+static Mesh gHandM[2][2]; static bool gHandOK[2][2];
+static void nailOn(V3 G, V3 a, V3 b2, float r, V3 outN) {
+    V3 d = Vector3Normalize(Vector3Subtract(b2, a));
     V3 Nn = Vector3Normalize(Vector3Subtract(outN, Vector3Scale(d, Vector3DotProduct(outN, d))));
-    V3 cen = P(pts[3].x * 0.30f + pts[4].x * 0.70f + Nn.x * r0 * 0.70f, pts[3].y * 0.30f + pts[4].y * 0.70f + Nn.y * r0 * 0.70f, pts[3].z * 0.30f + pts[4].z * 0.70f + Nn.z * r0 * 0.70f);
-    oell(cen, d, Nn, r0 * 0.88f, r0 * 0.20f, r0 * 0.62f, VNAIL);
+    V3 c = P(G.x + a.x * 0.30f + b2.x * 0.70f + Nn.x * r * 0.62f, G.y + a.y * 0.30f + b2.y * 0.70f + Nn.y * r * 0.62f, G.z + a.z * 0.30f + b2.z * 0.70f + Nn.z * r * 0.62f);
+    oell(c, d, Nn, r * 0.88f, r * 0.18f, r * 0.62f, VNAIL);
 }
 static void hand(V3 G, int mode, bool right) {
-    (void)right;
-    const float lenK[4] = {1.0f, 1.08f, 0.98f, 0.80f}, radK[4] = {0.86f, 0.90f, 0.84f, 0.72f};
-    if (mode == 0) {
-        V3 pc = PA(G, 0.046f, 0.0f, 0.012f);
-        rbox(pc, 0.046f, 0.088f, 0.034f, VSKIN);
-        ell(PA(pc, 0.010f, 0.0f, 0.016f), 0.022f, 0.046f, 0.014f, VSKIN);            // тыл кисти
-        ell(P(G.x + 0.036f, G.y + 0.004f, G.z + 0.000f), 0.014f, 0.044f, 0.016f, VSKIN2);   // край ладони
-        for (int i = 0; i < 4; i++) cap(P(pc.x + 0.008f, pc.y + 0.036f - i * 0.0255f, pc.z + 0.022f), P(pc.x + 0.004f, pc.y + 0.036f - i * 0.0255f, pc.z - 0.010f), 0.0046f, VSKIN2);   // сухожилия
-        const float R = 0.0265f;
-        for (int i = 0; i < 4; i++) {
-            float y = G.y + 0.039f - i * 0.0255f; float r0 = 0.0118f * radK[i];
-            float a0 = 6, a1 = 6 + 205 * lenK[i];
-            V3 pts[5]; for (int k = 0; k < 5; k++) { float a = (a0 + (a1 - a0) * k / 4.0f) * DEG2RAD; float RR = R * (1.0f - 0.02f * k); pts[k] = P(G.x + RR * cosf(a), y + (k == 4 ? -0.002f : 0.0f), G.z - RR * sinf(a) + (k == 4 ? 0.004f : 0.0f)); }
-            V3 outN = Vector3Normalize(P(pts[3].x + pts[4].x - 2 * G.x, 0, pts[3].z + pts[4].z - 2 * G.z));
-            finger(pts, r0, outN);
-        }
-        V3 t0 = PA(pc, -0.004f, 0.034f, 0.008f), t1 = P(G.x + 0.008f, G.y + 0.064f, G.z + 0.026f), t2 = P(G.x - 0.020f, G.y + 0.066f, G.z + 0.026f), t3 = P(G.x - 0.040f, G.y + 0.056f, G.z + 0.006f);
-        ell(PA(pc, -0.002f, 0.034f, 0.010f), 0.017f, 0.026f, 0.013f, VSKIN);
-        rod(t0, t1, 0.0128f, 0.0116f, VSKIN); rod(t1, t2, 0.0116f, 0.0108f, VSKIN); rod(t2, t3, 0.0108f, 0.0098f, VSKIN);
-        ball(t1, 0.0118f, VSKIN); ball(t2, 0.0110f, VSKIN); ball(t3, 0.0098f, VSKIN);
-        { V3 d = Vector3Normalize(Vector3Subtract(t3, t2)); V3 Nn = Vector3Normalize(Vector3Subtract(P(0.3f, 0.7f, 0.6f), Vector3Scale(d, Vector3DotProduct(P(0.3f, 0.7f, 0.6f), d))));
-          oell(P(t2.x * 0.3f + t3.x * 0.7f + Nn.x * 0.0085f, t2.y * 0.3f + t3.y * 0.7f + Nn.y * 0.0085f, t2.z * 0.3f + t3.z * 0.7f + Nn.z * 0.0085f), d, Nn, 0.0105f, 0.0026f, 0.0076f, VNAIL); }
-    } else {
-        V3 pc = PA(G, -0.012f, -0.046f, 0.0f);
-        rbox(pc, 0.090f, 0.040f, 0.096f, VSKIN);
-        ell(PA(pc, 0.0f, -0.012f, 0.0f), 0.040f, 0.018f, 0.046f, VSKIN2);
-        const float R = 0.0275f;
-        for (int i = 0; i < 4; i++) {
-            float z = G.z + 0.039f - i * 0.0255f; float r0 = 0.0118f * radK[i];
-            float a0 = -125, a1 = -125 + 215 * lenK[i];
-            V3 pts[5]; for (int k = 0; k < 5; k++) { float a = (a0 + (a1 - a0) * k / 4.0f) * DEG2RAD; float RR = R * (1.0f - 0.02f * k); pts[k] = P(G.x + RR * cosf(a), G.y + RR * sinf(a), z); }
-            V3 outN = Vector3Normalize(P(pts[3].x + pts[4].x - 2 * G.x, pts[3].y + pts[4].y - 2 * G.y, 0));
-            finger(pts, r0, outN);
-        }
-        V3 a = PA(pc, -0.03f, 0.004f, 0.030f), b = P(G.x - 0.030f, G.y + 0.008f, G.z - 0.030f), c = P(G.x - 0.026f, G.y + 0.026f, G.z - 0.056f), d2 = P(G.x - 0.008f, G.y + 0.040f, G.z - 0.066f);
-        ell(PA(pc, -0.030f, 0.004f, 0.018f), 0.020f, 0.020f, 0.032f, VSKIN);
-        rod(a, b, 0.0128f, 0.0116f, VSKIN); rod(b, c, 0.0116f, 0.0108f, VSKIN); rod(c, d2, 0.0108f, 0.0098f, VSKIN);
-        ball(b, 0.0118f, VSKIN); ball(c, 0.0110f, VSKIN); ball(d2, 0.0098f, VSKIN);
-        { V3 dd = Vector3Normalize(Vector3Subtract(d2, c)); V3 Nn = Vector3Normalize(Vector3Subtract(P(-0.5f, 0.3f, -0.4f), Vector3Scale(dd, Vector3DotProduct(P(-0.5f, 0.3f, -0.4f), dd))));
-          oell(P(c.x * 0.3f + d2.x * 0.7f + Nn.x * 0.0085f, c.y * 0.3f + d2.y * 0.7f + Nn.y * 0.0085f, c.z * 0.3f + d2.z * 0.7f + Nn.z * 0.0085f), dd, Nn, 0.0105f, 0.0026f, 0.0076f, VNAIL); }
+    int ri = right ? 1 : 0;
+    HPose H = poseOf(mode, right);
+    if (!gHandOK[mode][ri]) { gHandM[mode][ri] = buildHand(H); gHandOK[mode][ri] = true; }
+    vmDraw(gHandM[mode][ri], MatrixTranslate(G.x, G.y, G.z), VSKIN, 1.0f, V3{1, 1, 1}, 2);
+    for (int i = 0; i < 4; i++) {
+        V3 outN = mode == 0 ? Vector3Normalize(P(H.f[i][3].x + H.f[i][4].x, 0, H.f[i][3].z + H.f[i][4].z)) : Vector3Normalize(P(H.f[i][3].x + H.f[i][4].x, H.f[i][3].y + H.f[i][4].y, 0));
+        nailOn(G, H.f[i][3], H.f[i][4], H.fr[i] * 0.9f, outN);
     }
+    nailOn(G, H.th[2], H.th[3], 0.0105f, mode == 0 ? Vector3Normalize(P(0.3f, 0.7f, 0.6f)) : Vector3Normalize(P(-0.5f, 0.3f, -0.4f)));
 }
 static void forearm(V3 G, int mode, bool right) {
     float s = right ? 1.0f : -1.0f;
-    V3 pc = mode == 0 ? PA(G, 0.046f, 0.0f, 0.012f) : PA(G, -0.012f, -0.046f, 0.0f);
-    V3 wr = PA(pc, s * 0.030f, -0.036f, 0.060f), el = PA(wr, s * 0.26f, -0.40f, 0.42f);
-    rod(pc, wr, 0.021f, 0.023f, VSKIN2); ball(wr, 0.023f, VSKIN2);
-    V3 dir = Vector3Normalize(Vector3Subtract(el, wr));
-    ell(PA(pc, s * 0.012f, -0.006f, 0.030f), 0.010f, 0.010f, 0.030f, VSKIN);
+    HPose H = poseOf(mode, right);
+    V3 wr = PA(G, H.wr.x, H.wr.y, H.wr.z), el = PA(wr, s * 0.26f, -0.40f, 0.42f);
     auto at = [&](float t) { return P(wr.x + (el.x - wr.x) * t, wr.y + (el.y - wr.y) * t, wr.z + (el.z - wr.z) * t); };
     if (!right) {   // часы на запястье
-        V3 w0 = at(0.020f), w1 = at(0.052f);
-        rod(w0, w1, 0.0325f, 0.0335f, VGUN);
-        V3 up = Vector3Normalize(P(0.0f, 1.0f, 0.15f)); V3 dc = P(w0.x + (w1.x - w0.x) * 0.5f + up.x * 0.030f, w0.y + (w1.y - w0.y) * 0.5f + up.y * 0.030f, w0.z + (w1.z - w0.z) * 0.5f + up.z * 0.030f);
+        V3 w0 = at(0.016f), w1 = at(0.050f);
+        rod(w0, w1, 0.0285f, 0.0295f, VGUN);
+        V3 up = Vector3Normalize(P(0.0f, 1.0f, 0.15f)); V3 dc = P(w0.x + (w1.x - w0.x) * 0.5f + up.x * 0.028f, w0.y + (w1.y - w0.y) * 0.5f + up.y * 0.028f, w0.z + (w1.z - w0.z) * 0.5f + up.z * 0.028f);
         ell(dc, 0.020f, 0.006f, 0.020f, VSTEEL); ell(PA(dc, 0, 0.003f, 0), 0.0165f, 0.004f, 0.0165f, Color{24, 30, 26, 255}); ell(PA(dc, 0, 0.0055f, 0), 0.0155f, 0.0025f, 0.0155f, Color{90, 150, 190, 255});
     }
     rod(at(0.05f), at(0.11f), 0.034f, 0.037f, VCUFF);
     rod(at(0.105f), at(0.125f), 0.041f, 0.041f, VCUFF);
     rod(at(0.12f), at(1.0f), 0.041f, 0.052f, VSLEEVE); ball(el, 0.052f, VSLEEVE);
     for (int i = 0; i < 5; i++) { float t = 0.28f + i * 0.12f; rod(at(t), at(t + 0.014f), 0.0455f + 0.0025f * i, 0.0455f + 0.0025f * i, VSLEEVE); }
-    (void)dir;
 }
 
 static void drawViewModel() {
