@@ -1,0 +1,92 @@
+[  3%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/context.c.o
+[  6%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/init.c.o
+[  9%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/input.c.o
+[ 12%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/monitor.c.o
+[ 15%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/platform.c.o
+[ 18%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/vulkan.c.o
+[ 21%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/window.c.o
+[ 24%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/egl_context.c.o
+[ 27%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/osmesa_context.c.o
+[ 30%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/null_init.c.o
+[ 33%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/null_monitor.c.o
+[ 36%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/null_window.c.o
+[ 39%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/null_joystick.c.o
+[ 42%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/posix_module.c.o
+[ 45%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/posix_time.c.o
+[ 48%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/posix_thread.c.o
+[ 51%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/x11_init.c.o
+[ 54%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/x11_monitor.c.o
+[ 57%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/x11_window.c.o
+[ 60%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/xkb_unicode.c.o
+[ 63%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/glx_context.c.o
+[ 66%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/linux_joystick.c.o
+[ 69%] Building C object _deps/raylib-build/raylib/external/glfw/src/CMakeFiles/glfw.dir/posix_poll.c.o
+[ 69%] Built target glfw
+[ 72%] Building C object _deps/raylib-build/raylib/CMakeFiles/raylib.dir/raudio.c.o
+[ 75%] Building C object _deps/raylib-build/raylib/CMakeFiles/raylib.dir/rcore.c.o
+[ 78%] Building C object _deps/raylib-build/raylib/CMakeFiles/raylib.dir/rmodels.c.o
+[ 81%] Building C object _deps/raylib-build/raylib/CMakeFiles/raylib.dir/rshapes.c.o
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/rcore.c: In function ‘LoadAutomationEventList’:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/rcore.c:2909:13: warning: ignoring return value of ‘fgets’ declared with attribute ‘warn_unused_result’ [-Wunused-result]
+ 2909 |             fgets(buffer, 256, raeFile);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/rcore.c:2926:17: warning: ignoring return value of ‘fgets’ declared with attribute ‘warn_unused_result’ [-Wunused-result]
+ 2926 |                 fgets(buffer, 256, raeFile);
+      |                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+[ 84%] Building C object _deps/raylib-build/raylib/CMakeFiles/raylib.dir/rtext.c.o
+In file included from /home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/raudio.c:180:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/miniaudio.h: In function ‘ma_device_stop__alsa’:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/miniaudio.h:28086:9: warning: ignoring return value of ‘read’ declared with attribute ‘warn_unused_result’ [-Wunused-result]
+28086 |         read(((struct pollfd*)pDevice->alsa.pPollDescriptorsCapture)[0].fd, &t, sizeof(t));
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/miniaudio.h:28107:9: warning: ignoring return value of ‘read’ declared with attribute ‘warn_unused_result’ [-Wunused-result]
+28107 |         read(((struct pollfd*)pDevice->alsa.pPollDescriptorsPlayback)[0].fd, &t, sizeof(t));
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/raudio.c:282:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h: In function ‘jar_mod_load_file’:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:1541:13: warning: ignoring return value of ‘fread’ declared with attribute ‘warn_unused_result’ [-Wunused-result]
+ 1541 |             fread(modctx->modfile, fsize, 1, f);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In function ‘memcopy’,
+    inlined from ‘jar_mod_load’ at /home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:1133:13:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:370:13: warning: writing 1 byte into a region of size 0 [-Wstringop-overflow=]
+  370 |         d[i]=s[i];
+      |         ~~~~^~~~~
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h: In function ‘jar_mod_load’:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:125:13: note: at offset 1080 into destination object ‘title’ of size 20
+  125 |     muchar  title[20];
+      |             ^~~~~
+In function ‘memcopy’,
+    inlined from ‘jar_mod_load’ at /home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:1133:13:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:370:13: warning: writing 1 byte into a region of size 0 [-Wstringop-overflow=]
+  370 |         d[i]=s[i];
+      |         ~~~~^~~~~
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h: In function ‘jar_mod_load’:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:125:13: note: at offset 1081 into destination object ‘title’ of size 20
+  125 |     muchar  title[20];
+      |             ^~~~~
+In function ‘memcopy’,
+    inlined from ‘jar_mod_load’ at /home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:1133:13:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:370:13: warning: writing 1 byte into a region of size 0 [-Wstringop-overflow=]
+  370 |         d[i]=s[i];
+      |         ~~~~^~~~~
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h: In function ‘jar_mod_load’:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:125:13: note: at offset 1082 into destination object ‘title’ of size 20
+  125 |     muchar  title[20];
+      |             ^~~~~
+In function ‘memcopy’,
+    inlined from ‘jar_mod_load’ at /home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:1133:13:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:370:13: warning: writing 1 byte into a region of size 0 [-Wstringop-overflow=]
+  370 |         d[i]=s[i];
+      |         ~~~~^~~~~
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h: In function ‘jar_mod_load’:
+/home/runner/work/Mylauncher/Mylauncher/build/_deps/raylib-src/src/external/jar_mod.h:125:13: note: at offset 1083 into destination object ‘title’ of size 20
+  125 |     muchar  title[20];
+      |             ^~~~~
+[ 87%] Building C object _deps/raylib-build/raylib/CMakeFiles/raylib.dir/rtextures.c.o
+[ 90%] Building C object _deps/raylib-build/raylib/CMakeFiles/raylib.dir/utils.c.o
+[ 93%] Linking C static library libraylib.a
+[ 93%] Built target raylib
+[ 96%] Building CXX object CMakeFiles/voxsmash.dir/main.cpp.o
+[100%] Linking CXX executable voxsmash
+[100%] Built target voxsmash
