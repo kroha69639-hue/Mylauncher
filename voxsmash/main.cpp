@@ -1747,15 +1747,15 @@ void main(){
       crease = exp(-pow((dj-0.0035)/0.0013, 2.0)) + 0.75*exp(-pow((dj-0.0088)/0.0011, 2.0)); crease *= 0.55 + 0.9*vn3(op*300.0); }
     float redv = smoothstep(0.0055, 0.0, dj)*0.35;
     if(shape == 2){ crease = vcol.r*(0.55+0.9*vn3(op*300.0)); redv = vcol.g*0.40; }
-    base = mix(albedo, vec3(dot(albedo, vec3(0.33))), 0.22)*0.97; base = base*(0.90+0.14*sk); base = mix(base, base*vec3(1.05,0.90,0.88), bl*0.7);
+    base = mix(albedo, vec3(dot(albedo, vec3(0.33))), 0.22)*0.97; base = base*(0.90+0.14*sk); base = mix(base, base*vec3(1.08,0.88,0.84), bl);
     base = mix(base, base*vec3(1.06,0.86,0.84), clamp(crease*0.8 + redv, 0.0, 1.0));
-    float vein = smoothstep(0.045, 0.0, abs(fbm(op*14.0 + vec3(3.0,1.0,7.0)) - 0.46)); base = mix(base, base*vec3(0.80,0.84,0.97), vein*0.35);
+    float vein = smoothstep(0.045, 0.0, abs(fbm(op*14.0 + vec3(3.0,1.0,7.0)) - 0.46)); base = mix(base, base*vec3(0.74,0.80,0.96), vein*0.55);
     float fr0 = h31(floor(op*260.0)); base = mix(base, base*vec3(0.78,0.62,0.52), step(0.993, fr0)*0.35);   // веснушки
     base *= 0.975 + 0.05*cells;
-    float hairV = (shape == 2) ? smoothstep(0.80, 0.93, vn3(op*1300.0))*vcol.b : (shape == 1 && osz.x > 0.02) ? smoothstep(0.80, 0.93, vn3(op*vec3(1500.0, 90.0, 1500.0))) : smoothstep(0.90, 0.97, vn3(op*850.0))*0.5;
+    float hairV = (shape == 2) ? smoothstep(0.72, 0.90, vn3(op*1300.0))*max(vcol.b, 0.25) : (shape == 1 && osz.x > 0.02) ? smoothstep(0.80, 0.93, vn3(op*vec3(1500.0, 90.0, 1500.0))) : smoothstep(0.90, 0.97, vn3(op*850.0))*0.5;
     base = mix(base, base*vec3(0.42,0.34,0.30), hairV*0.38);
-    float hv = cells*0.45 + micro*0.12 + vn3(op*520.0)*0.12 - crease*1.2;
-    N = bump(N, wpos, hv, 0.00016);
+    float hv = cells*0.55 + micro*0.2 + vn3(op*520.0)*0.3 + fbm(op*160.0)*0.5 - crease*1.4;
+    N = bump(N, wpos, hv, 0.00030);
     float nl = dot(N,L); float wrap = clamp((nl+0.5)/1.5, 0.0, 1.0);
     float term = 1.0 - clamp(nl*1.3+0.45, 0.0, 1.0);
     vec3 dif = wrap*mix(vec3(1.0), vec3(1.0,0.62,0.48), term);
@@ -1763,14 +1763,14 @@ void main(){
     vec3 H = normalize(L+V); float nh = max(dot(N,H),0.0);
     float fr = pow(1.0-nv0, 4.0);
     float oil = 0.35+0.65*vn3(op*60.0);
-    vec3 spec = sunC*sunVis*(pow(nh,18.0)*0.05 + pow(nh,70.0)*0.16*oil*(0.6+0.4*cells));
+    vec3 spec = sunC*sunVis*(pow(nh,14.0)*0.025 + pow(nh,60.0)*0.07*oil*(0.6+0.4*cells));
     float cav = (1.0 - 0.28*crease) * (shape == 2 ? mix(0.42, 1.0, vcol.a) : 1.0);
     col = base*cav*(amb*0.78 + sunC*sunVis*dif*1.08) + spec + fr*ambT*0.26 + base*vec3(0.60,0.25,0.15)*0.05*(1.0-nv0*0.6);
     float soft = pow(1.0-nv0, 2.0); col += vec3(0.9,0.75,0.65)*ambT*soft*0.06;
   } else if(kind == 8){     // ноготь
     float tt = clamp(op.x/max(osz.x,1e-4)*0.5+0.5, 0.0, 1.0);
     vec3 pink = vec3(0.90,0.58,0.56), whiteE = vec3(0.96,0.90,0.85), luna = vec3(0.95,0.82,0.80);
-    base = mix(pink, whiteE, smoothstep(0.80,0.95,tt)); base = mix(base, luna, smoothstep(0.30,0.10,tt)*0.8);
+    base = mix(pink, whiteE, smoothstep(0.80,0.95,tt)); base = mix(base, luna, smoothstep(0.30,0.10,tt)*0.8); base = mix(base, vec3(0.42,0.34,0.28), smoothstep(0.90,0.99,tt)*0.6);
     float ridge = vn3(vec3(op.z*900.0, op.x*30.0, 0.0)); base *= 0.94+0.08*ridge;
     N = bump(N, wpos, ridge, 0.00018);
     float nl = max(dot(N,L),0.0); vec3 H = normalize(L+V);
@@ -1876,11 +1876,23 @@ static float sdRBox(V3 p, V3 c, V3 he, float r) {
     V3 m = {std::max(q.x, 0.0f), std::max(q.y, 0.0f), std::max(q.z, 0.0f)};
     return Vector3Length(m) + std::min(std::max(q.x, std::max(q.y, q.z)), 0.0f) - r;
 }
+static inline float hh3(int x, int y, int z) { unsigned h = (unsigned)x * 73856093u ^ (unsigned)y * 19349663u ^ (unsigned)z * 83492791u; h = (h ^ (h >> 13)) * 1274126177u; return ((h ^ (h >> 16)) & 0xffff) / 65535.0f; }
+static float vnz(V3 p) {
+    int ix = (int)floorf(p.x), iy = (int)floorf(p.y), iz = (int)floorf(p.z); float fx = p.x - ix, fy = p.y - iy, fz = p.z - iz;
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+    auto L = [](float a, float b, float t) { return a + (b - a) * t; };
+    return L(L(L(hh3(ix, iy, iz), hh3(ix + 1, iy, iz), fx), L(hh3(ix, iy + 1, iz), hh3(ix + 1, iy + 1, iz), fx), fy), L(L(hh3(ix, iy, iz + 1), hh3(ix + 1, iy, iz + 1), fx), L(hh3(ix, iy + 1, iz + 1), hh3(ix + 1, iy + 1, iz + 1), fx), fy), fz);
+}
 static float handSDF(const HPose &H, V3 p) {
     float palm = sdRBox(p, H.pc, H.he, 0.0085f);
     float fore = sdRC(p, H.hl, H.wr2, 0.020f, 0.0235f);
     float d = smin(palm, fore, 0.012f);
     for (int i = 0; i < 4; i++) { V3 kn = Vector3Add(H.f[i][0], Vector3Scale(H.dors, 0.002f)); d = smin(d, Vector3Length(Vector3Subtract(p, kn)) - 0.0076f, 0.006f); }
+    for (int i = 0; i < 4; i++) {   // сухожилия на тыле кисти
+        V3 a = Vector3Add(H.f[i][0], Vector3Scale(H.dors, 0.0045f)); V3 bq = Vector3Add(Vector3Lerp(H.hl, H.wr, 0.35f), Vector3Scale(H.dors, 0.013f));
+        d = smin(d, sdRC(p, a, bq, 0.0034f, 0.0046f), 0.0045f);
+    }
+    d = smin(d, Vector3Length(Vector3Subtract(p, Vector3Add(Vector3Lerp(H.hl, H.wr, 0.55f), Vector3Scale(H.dors, 0.010f)))) - 0.0125f, 0.008f);   // косточка запястья
     float res = d;
     {   // большой палец
         V3 c = Vector3Scale(Vector3Add(H.th[0], H.th[3]), 0.5f);
@@ -1895,8 +1907,11 @@ static float handSDF(const HPose &H, V3 p) {
         if (Vector3Length(Vector3Subtract(p, c)) > 0.09f) continue;
         float fd = 1e9f;
         for (int k = 0; k < 4; k++) fd = std::min(fd, sdRC(p, H.f[i][k], H.f[i][k + 1], H.fr[i] * FRK[k], H.fr[i] * FRK[k + 1]));
+        fd = smin(fd, Vector3Length(Vector3Subtract(p, Vector3Add(H.f[i][1], Vector3Scale(H.dors, 0.0015f)))) - H.fr[i] * FRK[1] * 1.12f, 0.003f);
+        fd = smin(fd, Vector3Length(Vector3Subtract(p, H.f[i][2])) - H.fr[i] * FRK[2] * 1.07f, 0.003f);
         res = std::min(res, smin(d, fd, 0.007f));
     }
+    res += 0.00075f * (vnz(Vector3Scale(p, 380.0f)) - 0.5f) + 0.00035f * (vnz(Vector3Scale(p, 900.0f)) - 0.5f);
     return res;
 }
 static Mesh buildHand(const HPose &H) {
@@ -1906,7 +1921,7 @@ static Mesh buildHand(const HPose &H) {
     for (int k = 0; k < 4; k++) ext(H.th[k]);
     ext(H.hl); ext(H.wr2); ext(PA(H.pc, 0.05f, 0.05f, 0.05f)); ext(PA(H.pc, -0.05f, -0.05f, -0.05f));
     lo = PA(lo, -0.03f, -0.03f, -0.03f); hi = PA(hi, 0.03f, 0.03f, 0.03f);
-    float h = 0.0019f; int nx, ny, nz; std::vector<float> val; std::vector<int> cid;
+    float h = 0.0017f; int nx, ny, nz; std::vector<float> val; std::vector<int> cid;
     MB b; std::vector<unsigned char> col;
     for (int attempt = 0; attempt < 4; attempt++) {
         nx = (int)((hi.x - lo.x) / h) + 2; ny = (int)((hi.y - lo.y) / h) + 2; nz = (int)((hi.z - lo.z) / h) + 2;
