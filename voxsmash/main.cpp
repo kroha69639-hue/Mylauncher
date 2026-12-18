@@ -1755,18 +1755,23 @@ void main(){
     float hairV = (shape == 2) ? smoothstep(0.80, 0.95, vn3(op*700.0))*smoothstep(0.55, 0.9, vcol.b)*0.5 : (shape == 1 && osz.x > 0.02) ? smoothstep(0.80, 0.93, vn3(op*vec3(1500.0, 90.0, 1500.0))) : smoothstep(0.90, 0.97, vn3(op*850.0))*0.5;
     base = mix(base, base*vec3(0.42,0.34,0.30), hairV*0.38);
     float hv = cells*0.12 + fbm(op*120.0)*0.6 + vn3(op*60.0)*0.4 - crease*1.4;
-    N = bump(N, wpos, hv, 0.00012);
+    vec3 Ng = N; N = bump(N, wpos, hv, 0.00012);
     float nl = dot(N,L); float wrap = clamp((nl+0.5)/1.5, 0.0, 1.0);
-    float term = 1.0 - clamp(nl*1.3+0.45, 0.0, 1.0);
-    vec3 dif = wrap*mix(vec3(1.0), vec3(1.0,0.62,0.48), term);
+    float nlG = dot(Ng, L), nlB = nl;
+    vec3 dif = vec3(clamp((nlG+0.60)/1.60, 0.0, 1.0), clamp((mix(nlG,nlB,0.5)+0.30)/1.30, 0.0, 1.0), clamp((nlB+0.12)/1.12, 0.0, 1.0));
+    dif = dif*dif*(3.0-2.0*dif);
     vec3 amb = mix(ambB, ambT, N.y*0.5+0.5);
-    vec3 H = normalize(L+V); float nh = max(dot(N,H),0.0);
-    float fr = pow(1.0-nv0, 4.0);
+    vec3 H = normalize(L+V); float nh = max(dot(N,H),0.0), vh = max(dot(V,H),0.0), nll = max(nlB, 0.0);
+    float a1 = 0.42*0.42, dd1 = nh*nh*(a1*a1-1.0)+1.0, D1 = a1*a1/(3.14159*dd1*dd1);
+    float a2 = 0.20*0.20, dd2 = nh*nh*(a2*a2-1.0)+1.0, D2 = a2*a2/(3.14159*dd2*dd2);
+    float F = 0.028 + 0.972*pow(1.0-vh, 5.0);
     float oil = 0.35+0.65*vn3(op*60.0);
-    vec3 spec = sunC*sunVis*(pow(nh,14.0)*0.025 + pow(nh,60.0)*0.07*oil*(0.6+0.4*cells));
+    vec3 spec = sunC*sunVis*nll*F*(D1*0.15 + D2*0.10*oil)*(0.7+0.3*cells);
+    float fr = pow(1.0-nv0, 4.0);
     float cav = (1.0 - 0.28*crease) * (shape == 2 ? mix(0.42, 1.0, vcol.a) : 1.0);
-    col = base*cav*(amb*0.78 + sunC*sunVis*dif*1.08) + spec + fr*ambT*0.26 + base*vec3(0.60,0.25,0.15)*0.05*(1.0-nv0*0.6);
-    float soft = pow(1.0-nv0, 2.0); col += vec3(0.9,0.75,0.65)*ambT*soft*0.06;
+    float trans = pow(max(dot(V,-L), 0.0), 3.0) * pow(1.0-nv0, 1.5);
+    col = base*cav*(amb*0.78 + sunC*sunVis*dif*1.08) + spec + fr*ambT*0.20 + base*vec3(1.0,0.30,0.15)*trans*sunVis*0.9;
+    col += base*vec3(0.55,0.20,0.12)*0.06*(1.0-nv0*0.5);
   } else if(kind == 8){     // ноготь
     float tt = clamp(op.x/max(osz.x,1e-4)*0.5+0.5, 0.0, 1.0);
     vec3 pink = vec3(0.90,0.58,0.56), whiteE = vec3(0.96,0.90,0.85), luna = vec3(0.95,0.82,0.80);
@@ -1921,12 +1926,27 @@ static Mesh buildHand(const HPose &H) {
     for (int k = 0; k < 4; k++) ext(H.th[k]);
     ext(H.hl); ext(H.wr2); ext(PA(H.pc, 0.05f, 0.05f, 0.05f)); ext(PA(H.pc, -0.05f, -0.05f, -0.05f));
     lo = PA(lo, -0.03f, -0.03f, -0.03f); hi = PA(hi, 0.03f, 0.03f, 0.03f);
-    float h = 0.0017f; int nx, ny, nz; std::vector<float> val; std::vector<int> cid;
+    float h = 0.0015f; int nx, ny, nz; std::vector<float> val; std::vector<int> cid;
     MB b; std::vector<unsigned char> col;
     for (int attempt = 0; attempt < 4; attempt++) {
         nx = (int)((hi.x - lo.x) / h) + 2; ny = (int)((hi.y - lo.y) / h) + 2; nz = (int)((hi.z - lo.z) / h) + 2;
         val.assign((size_t)nx * ny * nz, 0.0f);
-        for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) val[((size_t)k * ny + j) * nx + i] = handSDF(H, P(lo.x + i * h, lo.y + j * h, lo.z + k * h));
+        {
+            int cnx = (nx - 1) / 4 + 2, cny = (ny - 1) / 4 + 2, cnz = (nz - 1) / 4 + 2;
+            std::vector<float> cv((size_t)cnx * cny * cnz);
+            for (int k = 0; k < cnz; k++) for (int j = 0; j < cny; j++) for (int i = 0; i < cnx; i++) cv[((size_t)k * cny + j) * cnx + i] = handSDF(H, P(lo.x + i * 4 * h, lo.y + j * 4 * h, lo.z + k * 4 * h));
+            for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) val[((size_t)k * ny + j) * nx + i] = cv[((size_t)(k / 4) * cny + (j / 4)) * cnx + (i / 4)];
+            std::vector<char> done((size_t)nx * ny * nz, 0);
+            for (int ck = 0; ck < cnz - 1; ck++) for (int cj = 0; cj < cny - 1; cj++) for (int ci = 0; ci < cnx - 1; ci++) {
+                float mn = 1e9f;
+                for (int q = 0; q < 8; q++) mn = std::min(mn, fabsf(cv[((size_t)(ck + (q >> 2)) * cny + (cj + ((q >> 1) & 1))) * cnx + (ci + (q & 1))]));
+                if (mn > 7.6f * h) continue;
+                for (int k = ck * 4; k <= ck * 4 + 4 && k < nz; k++) for (int j = cj * 4; j <= cj * 4 + 4 && j < ny; j++) for (int i = ci * 4; i <= ci * 4 + 4 && i < nx; i++) {
+                    size_t id = ((size_t)k * ny + j) * nx + i; if (done[id]) continue; done[id] = 1;
+                    val[id] = handSDF(H, P(lo.x + i * h, lo.y + j * h, lo.z + k * h));
+                }
+            }
+        }
         cid.assign((size_t)(nx - 1) * (ny - 1) * (nz - 1), -1);
         b.P.clear(); b.N.clear(); b.I.clear();
         auto V = [&](int i, int j, int k) { return val[((size_t)k * ny + j) * nx + i]; };
@@ -2002,6 +2022,10 @@ static Mesh buildHand(const HPose &H) {
     return m;
 }
 static Mesh gHandM[2][2]; static bool gHandOK[2][2];
+static void vmPrebuild() {
+    vmSetup(); if (!vmOK) return;
+    for (int m = 0; m < 2; m++) for (int r = 0; r < 2; r++) if (!gHandOK[m][r]) { gHandM[m][r] = buildHand(poseOf(m, r != 0)); gHandOK[m][r] = true; }
+}
 static void nailOn(V3 G, V3 a, V3 b2, float r, V3 outN) {
     V3 d = Vector3Normalize(Vector3Subtract(b2, a));
     V3 Nn = Vector3Normalize(Vector3Subtract(outN, Vector3Scale(d, Vector3DotProduct(outN, d))));
@@ -2570,6 +2594,7 @@ void main(){
 
         // ---------------- обновление
         if (state == ST_LOADING) {
+            { static int vmPre = 0; if (++vmPre == 4) vmPrebuild(); }
             loadStep(); loadT += dt;
             float tgt = genStage < GEN_STAGES ? 0.55f * genStage / GEN_STAGES : 0.55f + 0.45f * meshNext / (float)NCH;
             float minSpeed = (loadTarget == ST_MENU) ? 0.4f : 1.2f;
