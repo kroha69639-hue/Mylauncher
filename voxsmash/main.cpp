@@ -1837,7 +1837,7 @@ static const float FRK[5] = {1.0f, 0.95f, 0.88f, 0.80f, 0.74f};
 static HPose poseOf(int mode, bool right) {
     HPose H = {}; H.mode = mode; H.s = right ? 1.0f : -1.0f; float s = H.s;
     const float lenK[4] = {1.0f, 1.08f, 0.98f, 0.80f}; const float r0[4] = {0.0092f, 0.0097f, 0.0090f, 0.0074f};
-    const float R = 0.030f;
+    const float R = mode == 0 ? 0.030f : 0.036f;
     for (int i = 0; i < 4; i++) H.fr[i] = r0[i];
     if (mode == 0) {
         H.pc = P(0.036f, 0.0f, 0.022f); H.he = P(0.0045f, 0.036f, 0.022f); H.hl = P(0.040f, -0.004f, 0.036f); H.dors = Vector3Normalize(P(0.8f, 0.1f, 0.6f));
@@ -2075,9 +2075,9 @@ static void drawViewModel() {
         rod(P(0, 0.016f, -0.84f), P(0, 0.016f, -0.93f), 0.0165f, 0.0165f, VGUN);      // пламегаситель
         rod(P(0, 0.016f, -0.90f), P(0, 0.016f, -0.905f), 0.0185f, 0.0185f, VDARK);
         rbox(P(0, 0.050f, -0.56f), 0.012f, 0.040f, 0.012f, VGUN);                    // мушка
-        rbox(P(0, -0.035f, 0.26f), 0.044f, 0.075f, 0.30f, VGUN);                     // приклад
-        rbox(P(0, -0.040f, 0.425f), 0.050f, 0.115f, 0.030f, VDARK);
-        vmPush(); vmT(0, -0.105f, 0.045f); vmR(16, 1, 0, 0); rbox(P(0, 0, 0), 0.036f, 0.120f, 0.044f, VDARK); vmPop();   // рукоять
+        rbox(P(0, -0.035f, 0.30f), 0.044f, 0.075f, 0.30f, VGUN);                     // приклад
+        rbox(P(0, -0.040f, 0.465f), 0.050f, 0.115f, 0.030f, VDARK);
+        vmPush(); vmT(0, -0.105f, 0.045f); vmR(16, 1, 0, 0); rbox(P(0, 0, 0), 0.034f, 0.120f, 0.030f, VDARK); vmPop();   // рукоять
         vmPush(); vmT(0, -0.115f, -0.125f); vmR(-10, 1, 0, 0); rbox(P(0, 0, 0), 0.032f, 0.150f, 0.052f, VMID); vmPop();   // магазин
         rod(P(0, 0.083f, -0.00f), P(0, 0.083f, -0.17f), 0.021f, 0.021f, VDARK);        // оптика
         rod(P(0, 0.083f, 0.0f), P(0, 0.083f, -0.01f), 0.026f, 0.026f, VGUN); rod(P(0, 0.083f, -0.17f), P(0, 0.083f, -0.18f), 0.027f, 0.027f, VGUN);
@@ -2105,9 +2105,9 @@ static void drawViewModel() {
         rod(P(-0.0155f, 0.020f, -0.86f), P(-0.0155f, 0.020f, -0.868f), 0.0165f, 0.0165f, VMID); rod(P(0.0155f, 0.020f, -0.86f), P(0.0155f, 0.020f, -0.868f), 0.0165f, 0.0165f, VMID);
         rbox(P(0, -0.012f, -0.36f), 0.052f, 0.048f, 0.22f, woodD);
         rod(P(0, -0.012f, -0.46f), P(0, -0.012f, -0.47f), 0.036f, 0.036f, VGUN);
-        vmPush(); vmT(0, -0.040f, 0.21f); vmR(-9, 1, 0, 0); rbox(P(0, 0, 0), 0.050f, 0.105f, 0.32f, wood); vmPop();
-        rbox(P(0, -0.060f, 0.385f), 0.052f, 0.125f, 0.026f, VDARK);
-        vmPush(); vmT(0, -0.085f, 0.04f); vmR(12, 1, 0, 0); rbox(P(0, 0, 0), 0.034f, 0.115f, 0.046f, woodD); vmPop();
+        vmPush(); vmT(0, -0.040f, 0.28f); vmR(-9, 1, 0, 0); rbox(P(0, 0, 0), 0.050f, 0.105f, 0.32f, wood); vmPop();
+        rbox(P(0, -0.060f, 0.455f), 0.052f, 0.125f, 0.026f, VDARK);
+        vmPush(); vmT(0, -0.085f, 0.04f); vmR(12, 1, 0, 0); rbox(P(0, 0, 0), 0.034f, 0.115f, 0.030f, woodD); vmPop();
         hand(P(0, -0.085f, 0.04f), 0, true);
         vmPop();
         forearm(P(G.x, G.y - 0.085f, G.z + 0.04f), 0, true);
@@ -2142,8 +2142,8 @@ static void drawViewModel() {
         for (float z : {-0.55f, -0.18f, 0.18f}) rod(P(0, 0, z), P(0, 0, z + 0.035f), 0.0675f, 0.0675f, Color{226, 188, 60, 255});
         rbox(P(0, 0.090f, -0.20f), 0.040f, 0.050f, 0.20f, VDARK); rod(P(0, 0.090f, -0.30f), P(0, 0.090f, -0.31f), 0.020f, 0.020f, glass);
         rbox(P(0, 0.068f, 0.18f), 0.030f, 0.030f, 0.10f, VMID);
-        vmPush(); vmT(0.03f, -0.115f, 0.03f); vmR(10, 1, 0, 0); rbox(P(0, 0, 0), 0.036f, 0.120f, 0.046f, VDARK); vmPop();
-        vmPush(); vmT(0.0f, -0.10f, -0.34f); vmR(-12, 1, 0, 0); rbox(P(0, 0, 0), 0.034f, 0.110f, 0.046f, VDARK); vmPop();
+        vmPush(); vmT(0.03f, -0.115f, 0.03f); vmR(10, 1, 0, 0); rbox(P(0, 0, 0), 0.034f, 0.120f, 0.030f, VDARK); vmPop();
+        vmPush(); vmT(0.0f, -0.10f, -0.34f); vmR(-12, 1, 0, 0); rbox(P(0, 0, 0), 0.034f, 0.110f, 0.030f, VDARK); vmPop();
         hand(P(0.03f, -0.115f, 0.03f), 0, true);
         vmPop();
         forearm(P(G.x + 0.03f, G.y - 0.115f, G.z + 0.03f), 0, true);
@@ -2178,7 +2178,7 @@ static void drawViewModel() {
         rod(P(0, 0.0f, 0.30f), P(0, 0, 0.33f), 0.040f, 0.040f, VDARK);
         cap(P(0, -0.01f, 0.33f), P(0.05f, -0.12f, 0.55f), 0.014f, VDARK);
         rbox(P(0, 0.048f, -0.05f), 0.050f, 0.030f, 0.12f, VMID); ball(P(0, 0.066f, -0.05f), 0.007f, Color{70, 235, 110, 255});
-        vmPush(); vmT(0, -0.075f, 0.09f); vmR(10, 1, 0, 0); rbox(P(0, 0, 0), 0.032f, 0.105f, 0.044f, VDARK); vmPop();
+        vmPush(); vmT(0, -0.075f, 0.09f); vmR(10, 1, 0, 0); rbox(P(0, 0, 0), 0.034f, 0.105f, 0.030f, VDARK); vmPop();
         hand(P(0, -0.075f, 0.09f), 0, true);
         vmPop();
         forearm(P(G.x, G.y - 0.075f, G.z + 0.09f), 0, true);
