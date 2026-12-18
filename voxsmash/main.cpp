@@ -2106,21 +2106,13 @@ static void drawViewModel() {
     case 2: {   // граната
         V3 h = {base.x - 0.03f, base.y + 0.04f, base.z - 0.04f};
         vmPush(); vmT(h.x, h.y, h.z); vmR(sinf(t * 1.4f) * 2.0f, 0, 0, 1);
-        ell(P(0, 0, 0), 0.040f, 0.056f, 0.040f, olive);
+        ell(P(0, 0, 0), 0.034f, 0.052f, 0.034f, olive);
         for (int i = -2; i <= 2; i++) rod(P(0, i * 0.018f - 0.002f, 0), P(0, i * 0.018f + 0.002f, 0), 0.0415f * sqrtf(1.0f - powf(i * 0.018f / 0.056f, 2.0f)) + 0.002f, 0.0415f * sqrtf(1.0f - powf(i * 0.018f / 0.056f, 2.0f)) + 0.002f, Color{54, 66, 40, 255});
         rod(P(0, 0.050f, 0), P(0, 0.078f, 0), 0.016f, 0.014f, steel);
         rod(P(0.0f, 0.078f, 0), P(0.0f, 0.082f, 0), 0.020f, 0.020f, VMID);
         cap(P(0.018f, 0.082f, 0), P(0.045f, 0.060f, 0), 0.006f, steel); cap(P(0.045f, 0.060f, 0), P(0.040f, 0.0f, 0), 0.006f, steel);
         for (int i = 0; i < 12; i++) { float a = i * 0.5236f; ball(P(-0.014f + 0.014f * cosf(a), 0.092f, 0.014f * sinf(a)), 0.0026f, steel); }
-        // хват: пальцы вокруг корпуса
-        for (int i = 0; i < 4; i++) {
-            float y = 0.030f - i * 0.0255f; float R = 0.043f * sqrtf(std::max(0.2f, 1.0f - powf(y / 0.056f, 2.0f))) + 0.011f;
-            V3 pts[5]; float ang[5] = {10, 60, 110, 160, 205};
-            for (int k = 0; k < 5; k++) { float a = ang[k] * DEG2RAD; pts[k] = P(R * cosf(a), y, -R * sinf(a)); }
-            for (int k = 0; k < 4; k++) cap(pts[k], pts[k + 1], 0.0115f * (1.0f - 0.06f * k), VSKIN);
-        }
-        ell(P(0.052f, 0.0f, 0.014f), 0.030f, 0.052f, 0.028f, VSKIN);
-        cap(P(0.052f, 0.040f, 0.0f), P(0.0f, 0.040f, 0.040f), 0.0125f, VSKIN); cap(P(0.0f, 0.040f, 0.040f), P(-0.030f, 0.030f, 0.020f), 0.0115f, VSKIN);
+        vmPush(); vmS(1.15f, 1.15f, 1.15f); hand(P(0, 0, 0), 0, true); vmPop();
         vmPop();
         forearm(P(h.x, h.y, h.z + 0.004f), 0, true);
         break; }
