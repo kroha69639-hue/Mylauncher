@@ -1750,12 +1750,12 @@ void main(){
     base = mix(albedo, vec3(dot(albedo, vec3(0.33))), 0.22)*0.97; base = base*(0.90+0.14*sk); base = mix(base, base*vec3(1.08,0.88,0.84), bl);
     base = mix(base, base*vec3(1.06,0.86,0.84), clamp(crease*0.8 + redv, 0.0, 1.0));
     float vein = smoothstep(0.045, 0.0, abs(fbm(op*14.0 + vec3(3.0,1.0,7.0)) - 0.46)); base = mix(base, base*vec3(0.74,0.80,0.96), vein*0.55);
-    float fr0 = h31(floor(op*260.0)); base = mix(base, base*vec3(0.78,0.62,0.52), step(0.993, fr0)*0.35);   // веснушки
+    float fr0 = h31(floor(op*260.0)); base = mix(base, base*vec3(0.78,0.62,0.52), step(2.0, fr0));   // веснушки
     base *= 0.975 + 0.05*cells;
-    float hairV = (shape == 2) ? smoothstep(0.72, 0.90, vn3(op*1300.0))*max(vcol.b, 0.25) : (shape == 1 && osz.x > 0.02) ? smoothstep(0.80, 0.93, vn3(op*vec3(1500.0, 90.0, 1500.0))) : smoothstep(0.90, 0.97, vn3(op*850.0))*0.5;
+    float hairV = (shape == 2) ? smoothstep(0.80, 0.95, vn3(op*700.0))*smoothstep(0.55, 0.9, vcol.b)*0.5 : (shape == 1 && osz.x > 0.02) ? smoothstep(0.80, 0.93, vn3(op*vec3(1500.0, 90.0, 1500.0))) : smoothstep(0.90, 0.97, vn3(op*850.0))*0.5;
     base = mix(base, base*vec3(0.42,0.34,0.30), hairV*0.38);
-    float hv = cells*0.55 + micro*0.2 + vn3(op*520.0)*0.3 + fbm(op*160.0)*0.5 - crease*1.4;
-    N = bump(N, wpos, hv, 0.00030);
+    float hv = cells*0.12 + fbm(op*120.0)*0.6 + vn3(op*60.0)*0.4 - crease*1.4;
+    N = bump(N, wpos, hv, 0.00012);
     float nl = dot(N,L); float wrap = clamp((nl+0.5)/1.5, 0.0, 1.0);
     float term = 1.0 - clamp(nl*1.3+0.45, 0.0, 1.0);
     vec3 dif = wrap*mix(vec3(1.0), vec3(1.0,0.62,0.48), term);
@@ -1911,7 +1911,7 @@ static float handSDF(const HPose &H, V3 p) {
         fd = smin(fd, Vector3Length(Vector3Subtract(p, H.f[i][2])) - H.fr[i] * FRK[2] * 1.07f, 0.003f);
         res = std::min(res, smin(d, fd, 0.007f));
     }
-    res += 0.00075f * (vnz(Vector3Scale(p, 380.0f)) - 0.5f) + 0.00035f * (vnz(Vector3Scale(p, 900.0f)) - 0.5f);
+    res += 0.0010f * (vnz(Vector3Scale(p, 150.0f)) - 0.5f) + 0.0004f * (vnz(Vector3Scale(p, 330.0f)) - 0.5f);
     return res;
 }
 static Mesh buildHand(const HPose &H) {
