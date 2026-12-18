@@ -1857,7 +1857,7 @@ static HPose poseOf(int mode, bool right) {
     const float tr[4] = {0.0128f, 0.0118f, 0.0108f, 0.0098f}; for (int k = 0; k < 4; k++) H.thr[k] = tr[k];
     H.wr = PA(H.hl, s * 0.028f, -0.034f, 0.050f);
     V3 el = PA(H.wr, s * 0.26f, -0.40f, 0.42f);
-    H.wr2 = P(H.wr.x + (el.x - H.wr.x) * 0.075f, H.wr.y + (el.y - H.wr.y) * 0.075f, H.wr.z + (el.z - H.wr.z) * 0.075f);
+    H.wr2 = P(H.wr.x + (el.x - H.wr.x) * 0.14f, H.wr.y + (el.y - H.wr.y) * 0.14f, H.wr.z + (el.z - H.wr.z) * 0.14f);
     return H;
 }
 static inline float d2v(V3 v) { return v.x * v.x + v.y * v.y + v.z * v.z; }
@@ -1885,7 +1885,7 @@ static float vnz(V3 p) {
 }
 static float handSDF(const HPose &H, V3 p) {
     float palm = sdRBox(p, H.pc, H.he, 0.0085f);
-    float fore = sdRC(p, H.hl, H.wr2, 0.020f, 0.0235f);
+    float fore = std::min(sdRC(p, H.hl, H.wr, 0.020f, 0.0225f), sdRC(p, H.wr, H.wr2, 0.0225f, 0.027f));
     float d = smin(palm, fore, 0.012f);
     for (int i = 0; i < 4; i++) { V3 kn = Vector3Add(H.f[i][0], Vector3Scale(H.dors, 0.002f)); d = smin(d, Vector3Length(Vector3Subtract(p, kn)) - 0.0076f, 0.006f); }
     for (int i = 0; i < 4; i++) {   // сухожилия на тыле кисти
@@ -2030,7 +2030,8 @@ static void forearm(V3 G, int mode, bool right) {
         V3 up = Vector3Normalize(P(0.0f, 1.0f, 0.15f)); V3 dc = P(w0.x + (w1.x - w0.x) * 0.5f + up.x * 0.028f, w0.y + (w1.y - w0.y) * 0.5f + up.y * 0.028f, w0.z + (w1.z - w0.z) * 0.5f + up.z * 0.028f);
         ell(dc, 0.020f, 0.006f, 0.020f, VSTEEL); ell(PA(dc, 0, 0.003f, 0), 0.0165f, 0.004f, 0.0165f, Color{24, 30, 26, 255}); ell(PA(dc, 0, 0.0055f, 0), 0.0155f, 0.0025f, 0.0155f, Color{90, 150, 190, 255});
     }
-    rod(at(0.05f), at(0.11f), 0.034f, 0.037f, VCUFF);
+    rod(at(0.046f), at(0.11f), 0.037f, 0.038f, VCUFF);
+    rod(at(0.044f), at(0.0465f), 0.0335f, 0.0335f, Color{12, 12, 14, 255});
     rod(at(0.105f), at(0.125f), 0.041f, 0.041f, VCUFF);
     rod(at(0.12f), at(1.0f), 0.041f, 0.052f, VSLEEVE); ball(el, 0.052f, VSLEEVE);
     for (int i = 0; i < 5; i++) { float t = 0.28f + i * 0.12f; rod(at(t), at(t + 0.014f), 0.0455f + 0.0025f * i, 0.0455f + 0.0025f * i, VSLEEVE); }
