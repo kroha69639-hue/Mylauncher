@@ -17,6 +17,8 @@ on:
       - 'youvpn/**'
       - 'hillgame/**'
       - 'voxsmash/**'
+      - 'strikezone/**'
+      - '.github/workflows/strikezone.yml'
       - '.github/workflows/voxsmash.yml'
       - '.github/workflows/hillgame.yml'
       - 'hacker-mod/**'

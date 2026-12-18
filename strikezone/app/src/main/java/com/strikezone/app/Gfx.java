@@ -1,0 +1,254 @@
+package com.strikezone.app;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.opengl.GLES30;
+import android.opengl.GLUtils;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+
+/** Тонкий слой над GLES 3.0: 3D-шейдер с туманом, 2D-пакетная отрисовка, атлас шрифта. */
+final class Gfx {
+    int p3, p2, vboStatic, vboDyn, staticVerts;
+    int u3VP, u3Sun, u3Cam, u3Fog, u3FogK, u3Amb, u2Res, u2Tex;
+    int fontTex, radarTex = 0, curTex;
+    float screenW, screenH;
+    private FloatBuffer dynBuf = ByteBuffer.allocateDirect(1 << 20).order(ByteOrder.nativeOrder()).asFloatBuffer();
+
+    // 2D-пакет
+    private float[] ub = new float[8 * 6 * 2048]; private int un = 0;
+    private FloatBuffer ubBuf = ByteBuffer.allocateDirect(8 * 6 * 2048 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    private int vbo2;
+
+    static final String CH = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~«»"
+            + "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя";
+    private final int[] cmap = new int[1280];
+    private final float[] adv = new float[256];
+
+    static int compile(int type, String src) {
+        int s = GLES30.glCreateShader(type);
+        GLES30.glShaderSource(s, src); GLES30.glCompileShader(s);
+        int[] ok = new int[1]; GLES30.glGetShaderiv(s, GLES30.GL_COMPILE_STATUS, ok, 0);
+        if (ok[0] == 0) throw new RuntimeException("shader: " + GLES30.glGetShaderInfoLog(s));
+        return s;
+    }
+    static int program(String vs, String fs) {
+        int p = GLES30.glCreateProgram();
+        GLES30.glAttachShader(p, compile(GLES30.GL_VERTEX_SHADER, vs)); GLES30.glAttachShader(p, compile(GLES30.GL_FRAGMENT_SHADER, fs));
+        GLES30.glLinkProgram(p);
+        int[] ok = new int[1]; GLES30.glGetProgramiv(p, GLES30.GL_LINK_STATUS, ok, 0);
+        if (ok[0] == 0) throw new RuntimeException("link: " + GLES30.glGetProgramInfoLog(p));
+        return p;
+    }
+
+    void init() {
+        p3 = program(
+            "#version 300 es\nlayout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC;\n"
+            + "uniform mat4 uVP; out vec3 vN; out vec4 vC; out vec3 vW;\n"
+            + "void main(){ vN=aN; vC=aC; vW=aP; gl_Position=uVP*vec4(aP,1.0); }",
+            "#version 300 es\nprecision mediump float; in vec3 vN; in vec4 vC; in vec3 vW;\n"
+            + "uniform vec3 uSun; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform float uAmb; out vec4 o;\n"
+            + "void main(){ vec3 n=normalize(vN); float d=max(dot(n,normalize(uSun)),0.0); float hemi=0.55+0.45*n.y;\n"
+            + " vec3 c=vC.rgb*(uAmb*hemi+(1.0-uAmb)*d*1.25);\n"
+            + " if(vC.a<0.99) c=vC.rgb*1.35;\n"
+            + " float f=1.0-exp(-uFogK*length(vW-uCam)); c=mix(c,uFog,clamp(f,0.0,1.0)); o=vec4(c,1.0); }");
+        u3VP = GLES30.glGetUniformLocation(p3, "uVP"); u3Sun = GLES30.glGetUniformLocation(p3, "uSun"); u3Cam = GLES30.glGetUniformLocation(p3, "uCam");
+        u3Fog = GLES30.glGetUniformLocation(p3, "uFog"); u3FogK = GLES30.glGetUniformLocation(p3, "uFogK"); u3Amb = GLES30.glGetUniformLocation(p3, "uAmb");
+        p2 = program(
+            "#version 300 es\nlayout(location=0) in vec2 aP; layout(location=1) in vec2 aT; layout(location=2) in vec4 aC;\n"
+            + "uniform vec2 uRes; out vec2 vT; out vec4 vC;\n"
+            + "void main(){ vT=aT; vC=aC; gl_Position=vec4(aP.x/uRes.x*2.0-1.0, 1.0-aP.y/uRes.y*2.0, 0.0, 1.0); }",
+            "#version 300 es\nprecision mediump float; in vec2 vT; in vec4 vC; uniform sampler2D uTex; out vec4 o;\n"
+            + "void main(){ o=texture(uTex,vT)*vC; }");
+        u2Res = GLES30.glGetUniformLocation(p2, "uRes"); u2Tex = GLES30.glGetUniformLocation(p2, "uTex");
+        int[] b = new int[3]; GLES30.glGenBuffers(3, b, 0); vboStatic = b[0]; vboDyn = b[1]; vbo2 = b[2];
+        buildFont();
+    }
+
+    private void buildFont() {
+        Bitmap bm = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bm);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); p.setColor(0xffffffff); p.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)); p.setTextSize(44);
+        java.util.Arrays.fill(cmap, -1);
+        for (int i = 0; i < CH.length(); i++) {
+            char ch = CH.charAt(i); cmap[ch] = i;
+            int col = i % 16, row = i / 16;
+            c.drawText(String.valueOf(ch), col * 64 + 4, row * 64 + 48, p);
+            adv[i] = p.measureText(String.valueOf(ch));
+        }
+        Paint w = new Paint(); w.setColor(0xffffffff); c.drawRect(960, 960, 1024, 1024, w);
+        int[] t = new int[1]; GLES30.glGenTextures(1, t, 0); fontTex = t[0];
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fontTex);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bm, 0); bm.recycle();
+        curTex = fontTex;
+    }
+
+    int makeTexture(Bitmap bm, boolean nearest) {
+        int[] t = new int[1]; GLES30.glGenTextures(1, t, 0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, t[0]);
+        int f = nearest ? GLES30.GL_NEAREST : GLES30.GL_LINEAR;
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, f);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, f);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bm, 0);
+        return t[0];
+    }
+
+    // ------------------------------------------------------------------ 3D
+    void uploadStatic(Mesh m) {
+        FloatBuffer fb = ByteBuffer.allocateDirect(m.n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        fb.put(m.v, 0, m.n); fb.position(0);
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboStatic);
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, m.n * 4, fb, GLES30.GL_STATIC_DRAW);
+        staticVerts = m.n / Mesh.STRIDE;
+    }
+
+    void begin3D(float[] vp, GameMap map, float cx, float cy, float cz, float fogK, float amb, boolean viewSpaceLight) {
+        GLES30.glUseProgram(p3);
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST); GLES30.glDisable(GLES30.GL_BLEND); GLES30.glDisable(GLES30.GL_CULL_FACE);
+        GLES30.glUniformMatrix4fv(u3VP, 1, false, vp, 0);
+        if (viewSpaceLight) GLES30.glUniform3f(u3Sun, 0.3f, 0.8f, 0.5f); else GLES30.glUniform3f(u3Sun, map.sunX, map.sunY, map.sunZ);
+        GLES30.glUniform3f(u3Cam, cx, cy, cz);
+        int f = map.fog; GLES30.glUniform3f(u3Fog, ((f >> 16) & 255) / 255f, ((f >> 8) & 255) / 255f, (f & 255) / 255f);
+        GLES30.glUniform1f(u3FogK, fogK); GLES30.glUniform1f(u3Amb, amb);
+    }
+    private void attribs() {
+        GLES30.glEnableVertexAttribArray(0); GLES30.glEnableVertexAttribArray(1); GLES30.glEnableVertexAttribArray(2);
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 40, 0);
+        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 40, 12);
+        GLES30.glVertexAttribPointer(2, 4, GLES30.GL_FLOAT, false, 40, 24);
+    }
+    void drawStatic() {
+        if (staticVerts == 0) return;
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboStatic); attribs();
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, staticVerts);
+    }
+    void drawDyn(Mesh m) {
+        if (m.n == 0) return;
+        if (dynBuf.capacity() < m.n) dynBuf = ByteBuffer.allocateDirect(m.n * 4 * 2).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        dynBuf.clear(); dynBuf.put(m.v, 0, m.n); dynBuf.position(0);
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboDyn);
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, m.n * 4, dynBuf, GLES30.GL_STREAM_DRAW);
+        attribs();
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, m.n / Mesh.STRIDE);
+    }
+
+    // ------------------------------------------------------------------ матрицы
+    static float[] perspective(float fovDeg, float aspect, float n, float f) {
+        float t = (float) (1.0 / Math.tan(Math.toRadians(fovDeg) / 2));
+        float[] m = new float[16];
+        m[0] = t / aspect; m[5] = t; m[10] = (f + n) / (n - f); m[11] = -1; m[14] = 2 * f * n / (n - f);
+        return m;
+    }
+    static float[] view(float ex, float ey, float ez, float yaw, float pitch) {
+        float sy = (float) Math.sin(yaw), cy = (float) Math.cos(yaw), sp = (float) Math.sin(pitch), cp = (float) Math.cos(pitch);
+        float fx = sy * cp, fy = sp, fz = -cy * cp, rx = cy, ry = 0, rz = sy;
+        float ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+        float[] m = new float[16];
+        m[0] = rx; m[4] = ry; m[8] = rz; m[12] = -(rx * ex + ry * ey + rz * ez);
+        m[1] = ux; m[5] = uy; m[9] = uz; m[13] = -(ux * ex + uy * ey + uz * ez);
+        m[2] = -fx; m[6] = -fy; m[10] = -fz; m[14] = (fx * ex + fy * ey + fz * ez);
+        m[15] = 1; return m;
+    }
+    static float[] mul(float[] a, float[] b) {
+        float[] r = new float[16];
+        for (int c = 0; c < 4; c++) for (int rr = 0; rr < 4; rr++) {
+            float s = 0; for (int k = 0; k < 4; k++) s += a[k * 4 + rr] * b[c * 4 + k]; r[c * 4 + rr] = s;
+        }
+        return r;
+    }
+
+    // ------------------------------------------------------------------ 2D
+    void begin2D(float w, float h) {
+        screenW = w; screenH = h; un = 0;
+        GLES30.glUseProgram(p2); GLES30.glDisable(GLES30.GL_DEPTH_TEST); GLES30.glEnable(GLES30.GL_BLEND);
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+        GLES30.glUniform2f(u2Res, w, h); GLES30.glUniform1i(u2Tex, 0);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fontTex); curTex = fontTex;
+    }
+    void flush() {
+        if (un == 0) return;
+        if (ubBuf.capacity() < un) ubBuf = ByteBuffer.allocateDirect(ub.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        ubBuf.clear(); ubBuf.put(ub, 0, un); ubBuf.position(0);
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo2);
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, un * 4, ubBuf, GLES30.GL_STREAM_DRAW);
+        GLES30.glEnableVertexAttribArray(0); GLES30.glEnableVertexAttribArray(1); GLES30.glEnableVertexAttribArray(2);
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 32, 0);
+        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 32, 8);
+        GLES30.glVertexAttribPointer(2, 4, GLES30.GL_FLOAT, false, 32, 16);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, un / 8);
+        un = 0;
+    }
+    void useTex(int tex) { if (tex == curTex) return; flush(); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex); curTex = tex; }
+    private void v2(float x, float y, float u, float t, int c) {
+        if (un + 8 > ub.length) { float[] n = new float[ub.length * 2]; System.arraycopy(ub, 0, n, 0, un); ub = n; }
+        ub[un++] = x; ub[un++] = y; ub[un++] = u; ub[un++] = t;
+        ub[un++] = ((c >> 16) & 255) / 255f; ub[un++] = ((c >> 8) & 255) / 255f; ub[un++] = (c & 255) / 255f; ub[un++] = ((c >>> 24) & 255) / 255f;
+    }
+    private void quad2(float x0, float y0, float x1, float y1, float u0, float t0, float u1, float t1, int c00, int c10, int c11, int c01) {
+        v2(x0, y0, u0, t0, c00); v2(x1, y0, u1, t0, c10); v2(x1, y1, u1, t1, c11);
+        v2(x0, y0, u0, t0, c00); v2(x1, y1, u1, t1, c11); v2(x0, y1, u0, t1, c01);
+    }
+    private static final float WU = 992f / 1024f;
+    void rect(float x, float y, float w, float h, int c) { useTex(fontTex); quad2(x, y, x + w, y + h, WU, WU, WU, WU, c, c, c, c); }
+    void gradV(float x, float y, float w, float h, int top, int bot) { useTex(fontTex); quad2(x, y, x + w, y + h, WU, WU, WU, WU, top, top, bot, bot); }
+    void frame(float x, float y, float w, float h, float t, int c) { rect(x, y, w, t, c); rect(x, y + h - t, w, t, c); rect(x, y, t, h, c); rect(x + w - t, y, t, h, c); }
+    void tex(int tex, float x, float y, float w, float h, int c) { useTex(tex); quad2(x, y, x + w, y + h, 0, 0, 1, 1, c, c, c, c); }
+    /** линия толщиной t */
+    void line(float x0, float y0, float x1, float y1, float t, int c) {
+        useTex(fontTex);
+        float dx = x1 - x0, dy = y1 - y0, l = (float) Math.sqrt(dx * dx + dy * dy); if (l < 1e-3f) return;
+        float nx = -dy / l * t / 2, ny = dx / l * t / 2;
+        v2(x0 + nx, y0 + ny, WU, WU, c); v2(x1 + nx, y1 + ny, WU, WU, c); v2(x1 - nx, y1 - ny, WU, WU, c);
+        v2(x0 + nx, y0 + ny, WU, WU, c); v2(x1 - nx, y1 - ny, WU, WU, c); v2(x0 - nx, y0 - ny, WU, WU, c);
+    }
+    void disc(float cx, float cy, float r, int c) {
+        useTex(fontTex); int seg = 28;
+        for (int i = 0; i < seg; i++) {
+            float a0 = (float) (i * 2 * Math.PI / seg), a1 = (float) ((i + 1) * 2 * Math.PI / seg);
+            v2(cx, cy, WU, WU, c); v2(cx + (float) Math.cos(a0) * r, cy + (float) Math.sin(a0) * r, WU, WU, c); v2(cx + (float) Math.cos(a1) * r, cy + (float) Math.sin(a1) * r, WU, WU, c);
+        }
+    }
+    void ring(float cx, float cy, float r, float t, int c) {
+        int seg = 36;
+        for (int i = 0; i < seg; i++) {
+            float a0 = (float) (i * 2 * Math.PI / seg), a1 = (float) ((i + 1) * 2 * Math.PI / seg);
+            line(cx + (float) Math.cos(a0) * r, cy + (float) Math.sin(a0) * r, cx + (float) Math.cos(a1) * r, cy + (float) Math.sin(a1) * r, t, c);
+        }
+    }
+
+    float textWidth(String s, float size) {
+        float k = size / 64f, w = 0;
+        for (int i = 0; i < s.length(); i++) { char ch = s.charAt(i); int id = ch < 1280 ? cmap[ch] : -1; if (id < 0) id = cmap['?']; w += adv[id] * k; }
+        return w;
+    }
+    /** align: 0 слева, 1 по центру, 2 справа; y — верх строки */
+    void text(String s, float x, float y, float size, int color, int align) {
+        text(s, x, y, size, color, align, true);
+    }
+    void text(String s, float x, float y, float size, int color, int align, boolean shadow) {
+        float w = textWidth(s, size);
+        if (align == 1) x -= w / 2; else if (align == 2) x -= w;
+        if (shadow) drawStr(s, x + size * 0.04f, y + size * 0.05f, size, (color & 0xff000000) == 0 ? 0xcc000000 : ((color >>> 24) * 4 / 5) << 24);
+        drawStr(s, x, y, size, color);
+    }
+    private void drawStr(String s, float x, float y, float size, int color) {
+        useTex(fontTex); float k = size / 64f;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i); int id = ch < 1280 ? cmap[ch] : -1; if (id < 0) id = cmap['?'];
+            int col = id % 16, row = id / 16;
+            float u0 = (col * 64) / 1024f, t0 = (row * 64) / 1024f, u1 = (col * 64 + 64) / 1024f, t1 = (row * 64 + 64) / 1024f;
+            quad2(x - 4 * k, y, x + 60 * k, y + size, u0, t0, u1, t1, color, color, color, color);
+            x += adv[id] * k;
+        }
+    }
+}
