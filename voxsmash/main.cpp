@@ -2107,7 +2107,7 @@ static void drawViewModel() {
         V3 h = {base.x - 0.03f, base.y + 0.04f, base.z - 0.04f};
         vmPush(); vmT(h.x, h.y, h.z); vmR(sinf(t * 1.4f) * 2.0f, 0, 0, 1);
         ell(P(0, 0, 0), 0.034f, 0.052f, 0.034f, olive);
-        for (int i = -2; i <= 2; i++) rod(P(0, i * 0.018f - 0.002f, 0), P(0, i * 0.018f + 0.002f, 0), 0.0415f * sqrtf(1.0f - powf(i * 0.018f / 0.056f, 2.0f)) + 0.002f, 0.0415f * sqrtf(1.0f - powf(i * 0.018f / 0.056f, 2.0f)) + 0.002f, Color{54, 66, 40, 255});
+        for (int i = -2; i <= 2; i++) rod(P(0, i * 0.018f - 0.002f, 0), P(0, i * 0.018f + 0.002f, 0), 0.0352f * sqrtf(1.0f - powf(i * 0.018f / 0.052f, 2.0f)) + 0.002f, 0.0352f * sqrtf(1.0f - powf(i * 0.018f / 0.052f, 2.0f)) + 0.002f, Color{54, 66, 40, 255});
         rod(P(0, 0.050f, 0), P(0, 0.078f, 0), 0.016f, 0.014f, steel);
         rod(P(0.0f, 0.078f, 0), P(0.0f, 0.082f, 0), 0.020f, 0.020f, VMID);
         cap(P(0.018f, 0.082f, 0), P(0.045f, 0.060f, 0), 0.006f, steel); cap(P(0.045f, 0.060f, 0), P(0.040f, 0.0f, 0), 0.006f, steel);
