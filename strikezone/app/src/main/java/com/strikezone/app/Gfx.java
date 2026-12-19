@@ -155,7 +155,7 @@ final class Gfx {
         if (staticVerts == 0) return; if (nCh == 0 || range <= 0) { drawStatic(); return; }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboStatic); attribs(); int runS = -1, runC = 0;
         for (int i = 0; i < nCh; i++) {
-            float dx = chCx[i] - ex, dz = chCz[i] - ez; boolean vis = Math.hypot(dx, dz) - chR[i] < range;
+            float dx = chCx[i] - ex, dz = chCz[i] - ez; float rr = range + chR[i]; boolean vis = dx * dx + dz * dz < rr * rr;
             if (vis) { if (runS < 0) { runS = chStart[i]; runC = chCount[i]; } else if (runS + runC == chStart[i]) runC += chCount[i]; else { GLES30.glDrawArrays(GLES30.GL_TRIANGLES, runS, runC); runS = chStart[i]; runC = chCount[i]; } }
         }
         if (runS >= 0) GLES30.glDrawArrays(GLES30.GL_TRIANGLES, runS, runC);
@@ -215,15 +215,17 @@ final class Gfx {
         GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL); GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0); GLES30.glViewport(0, 0, w, h);
     }
 
+    private int kF = -1, kR, kU, kTan, kSun, kTop, kBot, kFog, kSunCol, kTime;
     void drawSky(GameMap map, float yaw, float pit, float fov, float aspect, float time) {
         GLES30.glDisable(GLES30.GL_DEPTH_TEST); GLES30.glUseProgram(pK);
         float sy = (float) Math.sin(yaw), cy = (float) Math.cos(yaw), sp = (float) Math.sin(pit), cp = (float) Math.cos(pit);
         float fx = sy * cp, fy = sp, fz = -cy * cp, rx = cy, rz = sy, ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
         float th = (float) Math.tan(Math.toRadians(fov) / 2);
-        GLES30.glUniform3f(loc(pK, "uF"), fx, fy, fz); GLES30.glUniform3f(loc(pK, "uR"), rx, 0, rz); GLES30.glUniform3f(loc(pK, "uU"), ux, uy, uz);
-        GLES30.glUniform2f(loc(pK, "uTan"), th * aspect, th);
-        GLES30.glUniform3f(loc(pK, "uSun"), map.sunX, map.sunY, map.sunZ); rgbU(loc(pK, "uTop"), map.skyTop); rgbU(loc(pK, "uBot"), map.skyBottom);
-        rgbU(loc(pK, "uFog"), map.fog); rgbU(loc(pK, "uSunCol"), map.sunCol); GLES30.glUniform1f(loc(pK, "uTime"), time);
+        if (kF < 0) { kF = loc(pK, "uF"); kR = loc(pK, "uR"); kU = loc(pK, "uU"); kTan = loc(pK, "uTan"); kSun = loc(pK, "uSun"); kTop = loc(pK, "uTop"); kBot = loc(pK, "uBot"); kFog = loc(pK, "uFog"); kSunCol = loc(pK, "uSunCol"); kTime = loc(pK, "uTime"); }
+        GLES30.glUniform3f(kF, fx, fy, fz); GLES30.glUniform3f(kR, rx, 0, rz); GLES30.glUniform3f(kU, ux, uy, uz);
+        GLES30.glUniform2f(kTan, th * aspect, th);
+        GLES30.glUniform3f(kSun, map.sunX, map.sunY, map.sunZ); rgbU(kTop, map.skyTop); rgbU(kBot, map.skyBottom);
+        rgbU(kFog, map.fog); rgbU(kSunCol, map.sunCol); GLES30.glUniform1f(kTime, time);
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
         GLES30.glEnable(GLES30.GL_DEPTH_TEST); GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
     }
@@ -260,13 +262,12 @@ final class Gfx {
     /** рисует экземпляры выпеченных моделей; shadow — в теневом проходе (программа pS уже активна) */
     void drawProps(Models.InstList il, boolean shadow) {
         if (!uploaded) return;
-        int uM = shadow ? uSModel : u3Model;
+        int uM = shadow ? uSModel : u3Model, lastP = -1, lastTeam = -2;
         for (int i = 0; i < il.n; i++) {
             Models.Inst in = il.a.get(i); if (Models.PV[in.prop] == null) continue;
             GLES30.glUniformMatrix4fv(uM, 1, false, in.m, 0);
-            if (!shadow && in.team >= 0) { float[] c = TEAMCOL[in.team & 1]; GLES30.glUniform3f(u3Team, c[0], c[1], c[2]); }
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, propVbo[in.prop]); attribs();
-            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, propIbo[in.prop]);
+            if (!shadow && in.team >= 0 && in.team != lastTeam) { float[] c = TEAMCOL[in.team & 1]; GLES30.glUniform3f(u3Team, c[0], c[1], c[2]); lastTeam = in.team; }
+            if (in.prop != lastP) { GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, propVbo[in.prop]); attribs(); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, propIbo[in.prop]); lastP = in.prop; }
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, Models.PI[in.prop].length, GLES30.GL_UNSIGNED_SHORT, 0);
         }
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0);
