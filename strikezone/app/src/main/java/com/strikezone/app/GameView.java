@@ -12,11 +12,11 @@ import javax.microedition.khronos.opengles.GL10;
 
 /** Экран, ввод, меню, HUD и отрисовка. */
 public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
-    static final int MENU = 0, LOBBY = 1, INV = 2, SETTINGS = 3, GAME = 4, RESULT = 5;
-    volatile int screen = MENU;
+    static final int MENU = 0, LOBBY = 1, INV = 2, SETTINGS = 3, GAME = 4, RESULT = 5, LOADING = 6;
+    volatile int screen = LOADING; int afterLoad = MENU, loadStep = 0; float loadT = 0; boolean sfxReady = false;
 
     final Context ctx; final SharedPreferences prefs; Sfx sfx; final Gfx g = new Gfx();
-    final Mesh dyn = new Mesh(), tmp = new Mesh(), mapMesh = new Mesh();
+    final Mesh dyn = new Mesh(), tmp = new Mesh(), mapMesh = new Mesh(), fxMesh = new Mesh();
     int w, h; float S = 1, W, H; long last; float time;
     GameMap viewMap; int viewMapId = -1; int radarTex = -1;
     Game game; Game.Input in = new Game.Input();
@@ -119,7 +119,8 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     // ------------------------------------------------------------------ GL
     @Override public void onSurfaceCreated(GL10 gl, EGLConfig c) {
-        g.init(); sfx = new Sfx(ctx); sfx.on = soundOn; last = System.nanoTime(); viewMapId = -1; radarTex = -1;
+        g.init(); sfx = null; sfxReady = false; last = System.nanoTime(); viewMapId = -1; radarTex = -1;
+        afterLoad = screen == GAME ? GAME : MENU; screen = LOADING; loadStep = 0; loadT = 0;
     }
     @Override public void onSurfaceChanged(GL10 gl, int ww, int hh) { w = ww; h = hh; S = hh / 720f; W = ww / S; H = 720; GLES30.glViewport(0, 0, ww, hh); }
 
@@ -133,57 +134,104 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     @Override public void onDrawFrame(GL10 gl) {
         long now = System.nanoTime(); float dt = Math.min(0.05f, (now - last) / 1e9f); last = now; time += dt;
+        if (screen == LOADING) { drawLoading(dt); return; }
         if (screen != GAME) loadMap(screen == MENU ? 0 : selMap);
         GLES30.glClearColor(0, 0, 0, 1); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT | GLES30.GL_DEPTH_BUFFER_BIT);
         if (screen == GAME && game != null) drawGame(dt); else drawMenuScene();
-        sfx.on = soundOn;
+        if (sfx != null) sfx.on = soundOn;
         tapPending = false;
     }
 
+    static final String[] TIPS = {"Попадание в голову наносит намного больше урона", "Броня поглощает половину урона", "Нож убивает за два удара и приносит больше денег",
+            "Снайперка точна только с прицелом, нажмите кнопку ПРИЦЕЛ", "Покупайте оружие в начале раунда, пока идёт закупка", "Двигайтесь и стреляйте с укрытия: боты хорошо целятся"};
+    void drawLoading(float dt) {
+        loadT += dt;
+        String what = "Подготовка";
+        switch (loadStep) {
+            case 0: what = "Шрифты и интерфейс"; break;
+            case 1: what = "Звуки"; if (frameOK()) { sfx = new Sfx(ctx); sfx.on = soundOn; sfxReady = true; } break;
+            case 2: what = "Карты"; loadMap(0); break;
+            case 3: what = "Шейдеры и тени"; if (g.shadowBegin(viewMap)) { g.drawStatic(); g.shadowEnd(w, h); } GLES30.glViewport(0, 0, w, h); g.drawSky(viewMap, 0, 0, 65, (float) w / h, 0); g.begin3D(Gfx.mul(Gfx.perspective(65, (float) w / h, 0.2f, 300f), Gfx.view(5, 5, 5, 0, -0.3f)), viewMap, 5, 5, 5, 0.008f, 0.8f, false); g.drawStatic(); break;
+            case 4: what = "Оружие"; tmp.reset(); for (int i = 0; i < Weapons.COUNT; i++) Weapons.model(tmp, i, 0); break;
+            default: what = "Готово"; break;
+        }
+        loadStep++;
+        float prog = Math.min(1f, Math.max(loadStep / 6f, 0f) * 0.7f + Math.min(1f, loadT / 2.2f) * 0.3f);
+        if (loadStep >= 6 && loadT > 2.0f) { screen = afterLoad; return; }
+        GLES30.glClearColor(0.03f, 0.04f, 0.07f, 1); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT | GLES30.GL_DEPTH_BUFFER_BIT);
+        g.begin2D(w, h);
+        g.gradV(0, 0, w, h, 0xff0b1020, 0xff1d2a45);
+        for (int i = 0; i < 9; i++) { float k = (i * 0.13f + time * 0.03f) % 1f; g.line((k * W - 120) * S, h, (k * W + 220) * S, 0, 2 * S, 0x10ffffff); }
+        txt("STRIKE", W / 2 - 18, 190, 120, 0xffffffff, 2); txt("ZONE", W / 2 + 18, 190, 120, 0xffff8a2a, 0);
+        g.rect((W / 2 - 230) * S, 330 * S, 460 * S, 4 * S, 0xffff8a2a);
+        txt("Тактический шутер 5 на 5", W / 2, 345, 30, 0xffb8d0ff, 1);
+        float bw = 560, bx = W / 2 - bw / 2, by = 560;
+        g.rect(bx * S, by * S, bw * S, 18 * S, 0x66000000); g.rect(bx * S, by * S, bw * prog * S, 18 * S, 0xffff8a2a); g.rect(bx * S, by * S, bw * prog * S, 6 * S, 0x66ffffff);
+        g.frame(bx * S, by * S, bw * S, 18 * S, 2 * S, 0x66ffffff);
+        txt(what + "...  " + (int) (prog * 100) + "%", W / 2, 586, 26, 0xffffffff, 1);
+        txt(TIPS[((int) (loadT / 2.2f) + 1) % TIPS.length], W / 2, 650, 24, 0xccb8d0ff, 1);
+        g.flush();
+    }
+    private boolean frameOK() { return true; }
+
     // ---------- 3D-сцена меню
     void drawMenuScene() {
-        g.begin2D(w, h); g.gradV(0, 0, w, h, 0xff000000 | viewMap.skyTop, 0xff000000 | viewMap.skyBottom); g.flush();
-        float a = time * 0.12f, cx = viewMap.W / 2f, cz = viewMap.H / 2f, rr = Math.min(viewMap.W, viewMap.H) * 0.55f;
-        float ex = cx + (float) Math.sin(a) * rr, ez = cz - (float) Math.cos(a) * rr, ey = 11f;
-        float yaw = (float) Math.atan2(cx - ex, -(cz - ez)), pit = -0.32f;
-        float[] vp = Gfx.mul(Gfx.perspective(65, (float) w / h, 0.2f, 300f), Gfx.view(ex, ey, ez, yaw, pit));
-        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
-        g.begin3D(vp, viewMap, ex, ey, ez, 0.012f, 0.55f, false); g.drawStatic();
-        if (screen == INV) drawPreview();
+        float a = time * 0.12f, cx = viewMap.W / 2f, cz = viewMap.H / 2f, rr = Math.min(viewMap.W, viewMap.H) * 0.5f;
+        float ex = cx + (float) Math.sin(a) * rr, ez = cz - (float) Math.cos(a) * rr, ey = 7f + (float) Math.sin(time * 0.1f) * 1.5f;
+        float yaw = (float) Math.atan2(cx - ex, -(cz - ez)) + 0.25f, pit = -0.22f, asp = (float) w / h;
+        if (g.shadowBegin(viewMap)) { g.drawStatic(); g.shadowEnd(w, h); }
+        GLES30.glViewport(0, 0, w, h);
+        g.drawSky(viewMap, yaw, pit, 65, asp, time);
+        float[] vp = Gfx.mul(Gfx.perspective(65, asp, 0.2f, 300f), Gfx.view(ex, ey, ez, yaw, pit));
+        g.begin3D(vp, viewMap, ex, ey, ez, 0.008f, 0.8f, false); g.drawStatic();
+        if (screen == INV || screen == MENU) drawPreview();
         g.begin2D(w, h);
+        if (screen == MENU || screen == LOBBY || screen == INV || screen == SETTINGS || screen == RESULT) { g.gradV(0, 0, w, h * 0.45f, 0x55000000, 0x00000000); g.gradV(0, h * 0.55f, w, h * 0.45f, 0x00000000, 0x99000000); }
         if (screen == MENU) uiMenu(); else if (screen == LOBBY) uiLobby(); else if (screen == INV) uiInv(); else if (screen == SETTINGS) uiSettings(); else if (screen == RESULT) uiResult();
         g.flush();
     }
 
     void drawPreview() {
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
-        dyn.reset(); dyn.translate(0.55f, 0.02f, -1.7f); dyn.rotY(time * 40 % 360 - 20); dyn.rotX(8);
-        Weapons.model(dyn, invWeapon, eq[invWeapon]);
+        int pw = screen == MENU ? Weapons.AR7 : invWeapon;
+        dyn.reset(); dyn.translate(screen == MENU ? 0.55f : 0.45f, -0.05f, screen == MENU ? -1.55f : -1.75f); dyn.rotY(time * 35 % 360 - 20); dyn.rotX(10);
+        Weapons.model(dyn, pw, eq[pw]);
         float[] vp = Gfx.perspective(45, (float) w / h, 0.05f, 20f);
-        g.begin3D(vp, viewMap, 0, 0, 0, 0f, 0.55f, true); g.drawDyn(dyn);
+        g.begin3D(vp, viewMap, 0, 0, 0, 0f, 0.6f, true); g.drawDyn(dyn);
     }
 
     // ---------- UI-кирпичики
     int tint(int c) { return c; }
     boolean button(float x, float y, float bw, float bh, String label, int col) { return button(x, y, bw, bh, label, col, 30); }
+    static int shade(int c, float k) {
+        int r = Math.min(255, (int) (((c >> 16) & 255) * k)), gg = Math.min(255, (int) (((c >> 8) & 255) * k)), b = Math.min(255, (int) ((c & 255) * k));
+        return (c & 0xff000000) | (r << 16) | (gg << 8) | b;
+    }
     boolean button(float x, float y, float bw, float bh, String label, int col, float size) {
         boolean hit = tapPending && tapX >= x && tapX <= x + bw && tapY >= y && tapY <= y + bh;
-        g.rect(x * S, y * S, bw * S, bh * S, col); g.rect(x * S, y * S, bw * S, 3 * S, 0x44ffffff); g.frame(x * S, y * S, bw * S, bh * S, 2 * S, 0x55ffffff);
-        g.text(label, (x + bw / 2) * S, (y + bh / 2 - size / 2) * S, size * S, 0xffffffff, 1);
-        if (hit) { tapPending = false; sfx.play(Sfx.CLICK, 0.6f); }
+        g.gradV(x * S, y * S, bw * S, bh * S, shade(col, 1.25f), shade(col, 0.78f));
+        g.rect(x * S, y * S, bw * S, 2 * S, 0x66ffffff); g.rect(x * S, (y + bh - 3) * S, bw * S, 3 * S, 0x55000000); g.rect(x * S, y * S, 5 * S, bh * S, 0xffff8a2a);
+        g.frame(x * S, y * S, bw * S, bh * S, 1.5f * S, 0x44ffffff);
+        g.text(label, (x + bw / 2 + 2) * S, (y + bh / 2 - size / 2) * S, size * S, 0xffffffff, 1);
+        if (hit) { tapPending = false; if (sfx != null) sfx.play(Sfx.CLICK, 0.6f); }
         return hit;
     }
-    void panel(float x, float y, float pw, float ph) { g.rect(x * S, y * S, pw * S, ph * S, 0xaa0a0f18); g.frame(x * S, y * S, pw * S, ph * S, 2 * S, 0x66ffffff); }
+    void panel(float x, float y, float pw, float ph) { g.gradV(x * S, y * S, pw * S, ph * S, 0xcc141c2c, 0xcc0a0f18); g.rect(x * S, y * S, pw * S, 3 * S, 0xffff8a2a); g.frame(x * S, y * S, pw * S, ph * S, 1.5f * S, 0x44ffffff); }
     void txt(String s, float x, float y, float size, int col, int al) { g.text(s, x * S, y * S, size * S, col, al); }
     void coinsBar() { panel(W - 230, 16, 214, 50); txt("Монеты: " + coins, W - 123, 26, 30, 0xffffd24a, 1); }
 
     void uiMenu() {
-        txt("STRIKE ZONE", 90, 120, 110, 0xffffffff, 0); txt("Тактический шутер 5 на 5", 98, 245, 38, 0xffb8d0ff, 0);
+        g.gradV(0, 0, 560 * S, h, 0xdd070b14, 0xaa0b1424);
+        g.rect(560 * S, 0, 3 * S, h, 0x55ff8a2a);
+        txt("STRIKE", 60, 70, 100, 0xffffffff, 0); txt("ZONE", 60, 160, 100, 0xffff8a2a, 0);
+        g.rect(64 * S, 275 * S, 200 * S, 4 * S, 0xffff8a2a);
+        txt("Тактический шутер 5 на 5", 64, 290, 26, 0xffb8d0ff, 0);
         coinsBar();
-        if (button(100, 340, 340, 74, "ИГРАТЬ", 0xdd2d7ad6, 38)) screen = LOBBY;
-        if (button(100, 430, 340, 62, "ИНВЕНТАРЬ", 0xcc33415a)) screen = INV;
-        if (button(100, 508, 340, 62, "НАСТРОЙКИ", 0xcc33415a)) screen = SETTINGS;
-        txt("Оригинальная игра. Версия 1.0", 100, 660, 24, 0x99ffffff, 0);
+        if (button(60, 360, 420, 82, "ИГРАТЬ", 0xff2d7ad6, 40)) screen = LOBBY;
+        if (button(60, 458, 420, 66, "ИНВЕНТАРЬ", 0xff33415a, 30)) screen = INV;
+        if (button(60, 540, 420, 66, "НАСТРОЙКИ", 0xff33415a, 30)) screen = SETTINGS;
+        txt("Версия 1.1  |  оригинальная игра", 64, 665, 20, 0x99ffffff, 0);
+        txt(Weapons.NAME[Weapons.AR7], W - 60, 600, 40, 0xffffffff, 2); txt(Weapons.KIND[Weapons.AR7] + "  |  скин: " + Weapons.SKIN_NAME[eq[Weapons.AR7]], W - 60, 650, 22, 0xffb8d0ff, 2);
     }
 
     static final String[] DIFF = {"Лёгкая", "Средняя", "Сложная"};
@@ -284,11 +332,14 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float ex = va.x, ey = va.y + 1.6f, ez = va.z;
         if (va.alive && va.player) ey += (float) Math.abs(Math.sin(gm.vmBob)) * 0.025f;
         GameMap m = gm.map;
-        g.begin2D(w, h); g.gradV(0, 0, w, h, 0xff000000 | m.skyTop, 0xff000000 | m.skyBottom); g.flush();
-        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
-        float[] vp = Gfx.mul(Gfx.perspective(fov, (float) w / h, 0.08f, 300f), Gfx.view(ex, ey, ez, yaw, pit));
-        g.begin3D(vp, m, ex, ey, ez, 0.011f, 0.55f, false); g.drawStatic();
-        dyn.reset(); drawActors(gm, va); drawFx(gm); g.drawDyn(dyn);
+        dyn.reset(); drawActors(gm, va); fxMesh.reset(); Models.fx(fxMesh, gm);
+        float asp = (float) w / h;
+        if (g.shadowBegin(m)) { g.drawStatic(); g.drawDyn(dyn); g.shadowEnd(w, h); }
+        GLES30.glViewport(0, 0, w, h);
+        g.drawSky(m, yaw, pit, fov, asp, time);
+        float[] vp = Gfx.mul(Gfx.perspective(fov, asp, 0.08f, 300f), Gfx.view(ex, ey, ez, yaw, pit));
+        g.begin3D(vp, m, ex, ey, ez, 0.008f, 0.8f, false); g.drawStatic();
+        g.setMode(2, true); g.drawDyn(dyn); g.setMode(0, false); g.drawDyn(fxMesh);
         if (va == p && p.alive && gm.scopeT < 0.6f) drawViewmodel(gm, p);
         g.begin2D(w, h); hud(gm, va); g.flush();
     }
@@ -315,67 +366,20 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         gm.events.clear();
     }
 
-    static float deg(float r) { return (float) Math.toDegrees(r); }
-
     void drawActors(Game gm, Actor va) {
         for (Actor a : gm.all) {
             if (a == va && a.player) continue;
             if (a == va && !a.alive) continue;
-            drawBot(gm, a, va);
-        }
-    }
-    void drawBot(Game gm, Actor a, Actor va) {
-        Mesh m = dyn; int shirt = a.team == 0 ? 0x2d5fa8 : 0xb8452c, pants = 0x2a2d35, skinc = 0xd9a98a, helm = a.team == 0 ? 0x1f3f70 : 0x6a2a1c;
-        m.push(); m.translate(a.x, a.y, a.z); m.rotY(deg(a.yaw));
-        if (!a.alive) { float f = Math.min(1f, a.deadT * 3f); m.rotX(90 * f); }
-        float sw = a.alive ? (float) Math.sin(a.walk * 2.2f) * 32f * Math.min(1f, (float) Math.sqrt(a.vx * a.vx + a.vz * a.vz) + (a.alive && !a.player ? 1f : 0f)) : 0;
-        if (a.alive && !a.player && Math.abs(a.vx) + Math.abs(a.vz) < 0.01f && a.target != null) sw *= 0.3f;
-        for (int s = -1; s <= 1; s += 2) { m.push(); m.translate(s * 0.11f, 0.85f, 0); m.rotX(sw * s); m.boxB(0, -0.85f, 0, 0.17f, 0.85f, 0.2f, pants); m.box(0, -0.8f, -0.03f, 0.18f, 0.12f, 0.26f, 0x15161a); m.pop(); }
-        m.box(0, 1.12f, 0, 0.46f, 0.58f, 0.25f, shirt); m.box(0, 1.14f, -0.02f, 0.4f, 0.4f, 0.26f, 0x2b2f38);
-        m.box(0, 1.62f, 0, 0.22f, 0.24f, 0.22f, skinc); m.box(0, 1.72f, 0, 0.27f, 0.13f, 0.27f, helm); m.box(0, 1.6f, -0.12f, 0.2f, 0.05f, 0.03f, 0x15161a);
-        m.box(0.19f, 1.22f, -0.17f, 0.09f, 0.09f, 0.4f, shirt); m.box(-0.1f, 1.2f, -0.3f, 0.09f, 0.09f, 0.4f, shirt);
-        if (a.alive) {
-            int w = a.curW();
-            m.push(); m.translate(0.1f, 1.17f, -0.12f); m.rotX(deg(a.pitch)); Weapons.model(m, w, a.skin[w]);
-            if (a.cd > Weapons.RATE[w] - 0.045f && w != Weapons.KNIFE) { float[] mz = Weapons.MUZZLE[w]; m.boxMM(mz[0] - 0.04f, mz[1] - 0.04f, mz[2] - 0.12f, mz[0] + 0.04f, mz[1] + 0.04f, mz[2], 1f, 0.85f, 0.4f, 0.5f, Mesh.F_ALL); }
-            m.pop();
-            if (a.team == va.team && a != va) m.boxMM(-0.06f, 2.05f, -0.06f, 0.06f, 2.17f, 0.06f, 0.3f, 0.7f, 1f, 0.5f, Mesh.F_ALL);
-        }
-        m.pop();
-    }
-
-    void drawFx(Game gm) {
-        Mesh m = dyn;
-        for (Game.Tracer t : gm.tracers) {
-            float dx = t.x1 - t.x0, dy = t.y1 - t.y0, dz = t.z1 - t.z0, l = (float) Math.sqrt(dx * dx + dy * dy + dz * dz); if (l < 0.5f) continue;
-            int n = Math.min(40, (int) (l / 1.4f) + 1);
-            for (int i = 0; i < n; i++) { float k = (i + 0.5f) / n; float x = t.x0 + dx * k, y = t.y0 + dy * k, z = t.z0 + dz * k; m.boxMM(x - 0.018f, y - 0.018f, z - 0.018f, x + 0.018f, y + 0.018f, z + 0.018f, 1f, 0.9f, 0.5f, 0.5f, Mesh.F_ALL); }
-        }
-        for (Game.Particle p : gm.parts) {
-            float r = (((p.color >> 16) & 255) / 255f), gg = (((p.color >> 8) & 255) / 255f), b = ((p.color & 255) / 255f), s = p.size;
-            m.boxMM(p.x - s, p.y - s, p.z - s, p.x + s, p.y + s, p.z + s, r, gg, b, 1f, Mesh.F_ALL);
+            Models.bot(dyn, a, va.team, a == va);
         }
     }
 
     void drawViewmodel(Game gm, Actor p) {
-        Mesh m = tmp; m.reset(); int w = p.curW();
-        float bob = gm.vmBob, bx = (float) Math.sin(bob) * 0.008f, by = -(float) Math.abs(Math.cos(bob)) * 0.006f;
-        float kick = gm.vmKick, dip = 0;
-        if (p.switchT > 0) dip += p.switchT / 0.45f * 0.3f;
-        if (p.reloading) { float pr = 1f - p.reloadT / Math.max(0.1f, Weapons.RELOAD[w]); dip += (float) Math.sin(Math.PI * pr) * 0.2f; }
-        m.translate(0.15f + bx, -0.16f + by - dip, -0.32f + kick * 0.05f);
-        m.rotX(kick * (w == Weapons.KNIFE ? -40f : 4f) + dip * 40f);
-        if (w == Weapons.KNIFE) m.rotY(-kick * 25f);
-        Weapons.model(m, w, p.skin[w]);
-        int glove = 0x26292f, sleeve = 0x2d5fa8;
-        float[] hr = Weapons.HAND_R[w], hl = Weapons.HAND_L[w];
-        m.push(); m.translate(hr[0], hr[1], hr[2]); m.box(0, 0, 0, 0.07f, 0.075f, 0.1f, glove); m.push(); m.translate(0.01f, -0.04f, 0.14f); m.rotX(-20); m.box(0, 0, 0, 0.085f, 0.085f, 0.3f, sleeve); m.pop(); m.pop();
-        if (hl != null) { m.push(); m.translate(hl[0], hl[1], hl[2]); m.box(0, 0, 0, 0.075f, 0.07f, 0.11f, glove); m.push(); m.translate(-0.04f, -0.07f, 0.16f); m.rotX(-35); m.rotY(-20); m.box(0, 0, 0, 0.085f, 0.085f, 0.3f, sleeve); m.pop(); m.pop(); }
-        if (kick > 0.65f && w != Weapons.KNIFE) { float[] mz = Weapons.MUZZLE[w]; m.boxMM(mz[0] - 0.035f, mz[1] - 0.035f, mz[2] - 0.1f, mz[0] + 0.035f, mz[1] + 0.035f, mz[2], 1f, 0.85f, 0.4f, 0.5f, Mesh.F_ALL); }
+        Mesh m = tmp; m.reset();
+        Models.viewmodel(m, p, gm.vmBob, gm.vmKick);
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
-        g.begin3D(Gfx.perspective(60, (float) w() / h, 0.02f, 5f), gm.map, 0, 0, 0, 0f, 0.55f, true); g.drawDyn(m);
+        g.begin3D(Gfx.perspective(60, (float) w / h, 0.02f, 5f), gm.map, 0, 0, 0, 0f, 0.6f, true); g.drawDyn(m);
     }
-    float w() { return w; }
 
     // ------------------------------------------------------------------ HUD
     void hud(Game gm, Actor va) {

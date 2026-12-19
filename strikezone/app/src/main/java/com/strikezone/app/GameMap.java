@@ -16,7 +16,7 @@ final class GameMap {
     // оформление
     int skyTop, skyBottom, fog, floorA, floorB;
     int[] wallCol = new int[8];
-    float sunX = 0.45f, sunY = 0.8f, sunZ = 0.3f;
+    float sunX = 0.45f, sunY = 0.8f, sunZ = 0.3f; int sunCol = 0xffeccc;
 
     float h(int x, int z) { return (x < 0 || z < 0 || x >= W || z >= H) ? 99f : hgt[z * W + x]; }
     float hAt(float x, float z) { return h((int) Math.floor(x), (int) Math.floor(z)); }
@@ -92,7 +92,7 @@ final class GameMap {
         init(64, 48);
         skyTop = 0x3a4a63; skyBottom = 0x9aa7b8; fog = 0x8e99a8; floorA = 0x6c7078; floorB = 0x62666e;
         wallCol[1] = 0x7d8794; wallCol[2] = 0x5d6672; wallCol[3] = 0x4e535b; wallCol[4] = 0x8a6a3c; wallCol[5] = 0xb5532f; wallCol[6] = 0x8f949c;
-        sunX = 0.2f; sunY = 0.9f; sunZ = 0.4f;
+        sunX = 0.2f; sunY = 0.9f; sunZ = 0.4f; sunCol = 0xdfe8ff;
         // ряды контейнеров
         container(11, 5, 9, true); container(11, 10, 9, true);
         container(11, 17, 2, false);
@@ -115,7 +115,7 @@ final class GameMap {
         init(44, 44);
         skyTop = 0x2a2f55; skyBottom = 0xb784d6; fog = 0x8d7fb0; floorA = 0x4a4d63; floorB = 0x3f4258;
         wallCol[1] = 0x6a6f9a; wallCol[2] = 0x4f547d; wallCol[3] = 0x3c4062; wallCol[4] = 0x7a5ea8; wallCol[5] = 0x2fb7c9; wallCol[6] = 0x7d83b3;
-        sunX = -0.3f; sunY = 0.6f; sunZ = 0.5f;
+        sunX = -0.3f; sunY = 0.6f; sunZ = 0.5f; sunCol = 0xffc8e0;
         // колонны и стенки
         add(10, 8, 12, 10, 4.5f, 1); add(10, 34, 12, 36, 4.5f, 1);
         add(18, 14, 20, 16, 4.5f, 1);
@@ -195,8 +195,16 @@ final class GameMap {
     }
     private static int hash(int x, int z) { int h = x * 73856093 ^ z * 19349663; h ^= h >>> 13; h *= 0x5bd1e995; return h ^ (h >>> 15); }
 
+    private static float kindA(int mt) {
+        switch (mt) { case 1: return 0.97f; case 2: return 0.94f; case 3: case 6: return 0.96f; case 4: return 0.88f; case 5: return 0.91f; default: return 0.97f; }
+    }
+    /** прямоугольник на грани ячейки: t0..t1 вдоль ребра A->B, y0..y1, сдвиг off по нормали */
+    private static void wq(Mesh m, float ax, float az, float bx, float bz, float t0, float t1, float y0, float y1, float off, int nx, int nz, float[] c, float a) {
+        float x0 = ax + (bx - ax) * t0 + nx * off, z0 = az + (bz - az) * t0 + nz * off, x1 = ax + (bx - ax) * t1 + nx * off, z1 = az + (bz - az) * t1 + nz * off;
+        m.quad(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y1, z0, nx, 0, nz, c[0], c[1], c[2], a);
+    }
+
     void buildMesh(Mesh m) {
-        // пол плитками 4×4
         for (int tz = 0; tz < H; tz += 4) for (int tx = 0; tx < W; tx += 4) {
             int c = (((tx / 4) + (tz / 4)) & 1) == 0 ? floorA : floorB;
             float k = 0.96f + (hash(tx, tz) & 15) / 15f * 0.08f; float[] col = rgb(c, k);
@@ -204,42 +212,72 @@ final class GameMap {
         }
         for (int z = 0; z < H; z++) for (int x = 0; x < W; x++) {
             float hh = hgt[z * W + x]; if (hh <= 0) continue;
-            int mt = mat[z * W + x]; int base = wallCol[mt];
+            int mt = mat[z * W + x]; int base = wallCol[mt]; float ka = kindA(mt);
             int hs = hash(x, z); float var = 0.95f + (hs & 7) / 7f * 0.08f;
             if (mt == 5) { int[] cc = {0xb5532f, 0x2f6fb5, 0x3f8f4a, 0xc8a02c}; base = cc[(hash(x / 4, z / 2) >>> 3) & 3]; }
-            float[] top = rgb(base, 1.12f * var), side = rgb(base, var);
-            // верх
-            m.quad(x, hh, z + 1, x + 1, hh, z + 1, x + 1, hh, z, x, hh, z, 0, 1, 0, top[0], top[1], top[2], 1f);
+            float[] top = rgb(base, 1.12f * var), side = rgb(base, var), dark = rgb(base, 0.8f * var), trim = rgb(base, 1.2f);
+            float topA = (mt == 5 || mt == 4) ? ka : 0.96f;
+            m.quad(x, hh, z + 1, x + 1, hh, z + 1, x + 1, hh, z, x, hh, z, 0, 1, 0, top[0], top[1], top[2], topA);
+            boolean bld = (mt == 1 || mt == 2) && hh > 3f;
             for (int f = 0; f < 4; f++) {
                 int nx = f == 0 ? 1 : f == 1 ? -1 : 0, nz = f == 2 ? 1 : f == 3 ? -1 : 0;
                 float nh = h(x + nx, z + nz); if (nh >= hh) continue;
                 float y0 = Math.max(0, nh);
-                // точки грани
                 float ax, az, bx, bz;
                 if (f == 0) { ax = x + 1; az = z + 1; bx = x + 1; bz = z; }
                 else if (f == 1) { ax = x; az = z; bx = x; bz = z + 1; }
                 else if (f == 2) { ax = x; az = z + 1; bx = x + 1; bz = z + 1; }
                 else { ax = x + 1; az = z; bx = x; bz = z; }
-                // f==2: из (x+1,z+1) в (x,z+1) нормаль +z; f==3: из (x,z) в (x+1,z) нормаль -z
-                float[] sc = side;
-                float bandTop = Math.min(hh, y0 + 0.45f);
-                float[] dark = rgb(base, 0.72f * var);
-                // низ
-                if (y0 < bandTop) m.quad(ax, y0, az, bx, y0, bz, bx, bandTop, bz, ax, bandTop, az, nx, 0, nz, dark[0], dark[1], dark[2], 1f);
-                // основная часть
-                if (bandTop < hh) m.quad(ax, bandTop, az, bx, bandTop, bz, bx, hh, bz, ax, hh, az, nx, 0, nz, sc[0], sc[1], sc[2], 1f);
-                // окна и детали
-                float o = 0.012f;
-                if ((mt == 1 || mt == 2) && hh > 3f && y0 < 1.0f && ((hs >>> 5) & 3) == 0) {
-                    m.quad(ax + nx * o, 1.3f, az + nz * o, bx + nx * o, 1.3f, bz + nz * o, bx + nx * o, 2.5f, bz + nz * o, ax + nx * o, 2.5f, az + nz * o, nx, 0, nz, 0.16f, 0.22f, 0.3f, 1f);
+                float bandTop = (mt == 1 || mt == 2 || mt == 3) ? Math.min(hh, y0 + 0.5f) : y0;
+                if (y0 < bandTop) wq(m, ax, az, bx, bz, 0, 1, y0, bandTop, 0, nx, nz, dark, 0.96f);        // цоколь — бетон
+                float mainTop = bld ? hh - 0.35f : hh;
+                if (bandTop < mainTop) wq(m, ax, az, bx, bz, 0, 1, bandTop, mainTop, 0, nx, nz, side, ka);
+                if (bld) { wq(m, ax, az, bx, bz, 0, 1, mainTop, hh, 0.03f, nx, nz, trim, 0.96f); wq(m, ax, az, bx, bz, 0, 1, mainTop - 0.06f, mainTop, 0.03f, nx, nz, dark, 0.96f); }
+                float o = 0.015f;
+                if (bld && y0 < 0.6f && ((hs >>> 5) & 3) != 3) {
+                    for (int row = 0; row < (hh > 4.2f ? 2 : 1); row++) {
+                        float w0 = row == 0 ? 1.25f : 2.95f, w1 = w0 + 1.15f; if (w1 > mainTop - 0.2f) break;
+                        float[] fr = rgb(base, 1.25f);
+                        wq(m, ax, az, bx, bz, 0.1f, 0.9f, w0, w1, o * 2, nx, nz, fr, 0.97f);
+                        wq(m, ax, az, bx, bz, 0.16f, 0.84f, w0 + 0.07f, w1 - 0.07f, o * 3, nx, nz, new float[]{0.1f, 0.15f, 0.2f}, 0.85f);
+                        wq(m, ax, az, bx, bz, 0.48f, 0.52f, w0 + 0.07f, w1 - 0.07f, o * 4, nx, nz, fr, 0.97f);
+                        wq(m, ax, az, bx, bz, 0.06f, 0.94f, w0 - 0.06f, w0, o * 5, nx, nz, rgb(base, 1.3f), 0.96f);
+                    }
                 } else if (mt == 4) {
-                    float[] st = rgb(base, 0.6f);
-                    float ym = (y0 + hh) / 2;
-                    m.quad(ax + nx * o, ym - 0.06f, az + nz * o, bx + nx * o, ym - 0.06f, bz + nz * o, bx + nx * o, ym + 0.06f, bz + nz * o, ax + nx * o, ym + 0.06f, az + nz * o, nx, 0, nz, st[0], st[1], st[2], 1f);
+                    float[] st = rgb(base, 0.55f); float ym = (y0 + hh) / 2;
+                    wq(m, ax, az, bx, bz, 0, 1, ym - 0.05f, ym + 0.05f, o, nx, nz, st, 0.88f);
                 } else if (mt == 5) {
-                    float[] st = rgb(base, 0.62f);
-                    m.quad(ax + nx * o, y0 + 0.1f, az + nz * o, ax + (bx - ax) * 0.18f + nx * o, y0 + 0.1f, az + (bz - az) * 0.18f + nz * o, ax + (bx - ax) * 0.18f + nx * o, hh - 0.1f, az + (bz - az) * 0.18f + nz * o, ax + nx * o, hh - 0.1f, az + nz * o, nx, 0, nz, st[0], st[1], st[2], 1f);
+                    float[] st = rgb(base, 0.6f);
+                    wq(m, ax, az, bx, bz, 0, 0.18f, y0 + 0.1f, hh - 0.1f, o, nx, nz, st, 0.91f);
+                    wq(m, ax, az, bx, bz, 0.5f, 0.54f, y0 + 0.1f, hh - 0.1f, o, nx, nz, st, 0.91f);
+                } else if (mt == 6) {
+                    wq(m, ax, az, bx, bz, 0, 1, hh - 0.28f, hh - 0.12f, o, nx, nz, new float[]{0.85f, 0.7f, 0.1f}, 0.96f);
                 }
+            }
+        }
+        skyline(m);
+    }
+
+    /** фон: дальние здания за границами карты */
+    private void skyline(Mesh m) {
+        for (int side = 0; side < 4; side++) {
+            boolean horiz = side < 2; int len = horiz ? W : H; int nx = side == 0 || side == 1 ? 0 : (side == 2 ? 1 : -1), nz = side == 0 ? 1 : side == 1 ? -1 : 0;
+            for (int p = -22; p < len + 22; ) {
+                int hs = hash(p + side * 977, side + 31); int w = 5 + (hs & 7); float hgt = 8 + ((hs >>> 4) & 15); float gap = 4 + ((hs >>> 9) & 7);
+                float dep = 9; float cx0 = horiz ? p : (side == 2 ? -gap - dep : W + gap), cz0 = horiz ? (side == 0 ? -gap - dep : H + gap) : p;
+                float x1 = horiz ? cx0 + w : cx0 + dep, z1 = horiz ? cz0 + dep : cz0 + w;
+                float sh = 0.82f + ((hs >>> 14) & 7) / 7f * 0.25f; float[] col = rgb(wallCol[1 + ((hs >>> 17) & 1)], sh * 0.85f);
+                m.boxMM(cx0, 0, cz0, x1, hgt, z1, col[0], col[1], col[2], 0.97f, Mesh.F_ALL);
+                // окна на стороне, обращённой к карте
+                float[] gl = {0.1f, 0.14f, 0.19f};
+                for (float wy = 2.2f; wy < hgt - 1.2f; wy += 2.6f) for (float wt = 0.8f; wt < w - 1.2f; wt += 2.0f) {
+                    float a0 = wt, a1 = wt + 1.1f;
+                    if (side == 0) m.quad(cx0 + a0, wy, z1 + 0.02f, cx0 + a1, wy, z1 + 0.02f, cx0 + a1, wy + 1.3f, z1 + 0.02f, cx0 + a0, wy + 1.3f, z1 + 0.02f, 0, 0, 1, gl[0], gl[1], gl[2], 0.85f);
+                    else if (side == 1) m.quad(cx0 + a1, wy, cz0 - 0.02f, cx0 + a0, wy, cz0 - 0.02f, cx0 + a0, wy + 1.3f, cz0 - 0.02f, cx0 + a1, wy + 1.3f, cz0 - 0.02f, 0, 0, -1, gl[0], gl[1], gl[2], 0.85f);
+                    else if (side == 2) m.quad(x1 + 0.02f, wy, cz0 + a1, x1 + 0.02f, wy, cz0 + a0, x1 + 0.02f, wy + 1.3f, cz0 + a0, x1 + 0.02f, wy + 1.3f, cz0 + a1, 1, 0, 0, gl[0], gl[1], gl[2], 0.85f);
+                    else m.quad(cx0 - 0.02f, wy, cz0 + a0, cx0 - 0.02f, wy, cz0 + a1, cx0 - 0.02f, wy + 1.3f, cz0 + a1, cx0 - 0.02f, wy + 1.3f, cz0 + a0, -1, 0, 0, gl[0], gl[1], gl[2], 0.85f);
+                }
+                p += w + (int) gap / 2;
             }
         }
     }

@@ -14,7 +14,9 @@ import java.nio.FloatBuffer;
 /** Тонкий слой над GLES 3.0: 3D-шейдер с туманом, 2D-пакетная отрисовка, атлас шрифта. */
 final class Gfx {
     int p3, p2, vboStatic, vboDyn, staticVerts;
-    int u3VP, u3Sun, u3Cam, u3Fog, u3FogK, u3Amb, u2Res, u2Tex;
+    int u3VP, u3LVP, u3Sun, u3SunCol, u3Cam, u3Fog, u3Top, u3Gnd, u3FogK, u3Amb, u3Mode, u3Shadow, u3Texel, u3Sh, u2Res, u2Tex;
+    int pS, pK, uSLVP, shTex, shFbo; boolean shadowOk; float[] lvp = new float[16]; static final int SH = 2048;
+    static int loc(int p, String n) { return GLES30.glGetUniformLocation(p, n); }
     int fontTex, radarTex = 0, curTex;
     float screenW, screenH;
     private FloatBuffer dynBuf = ByteBuffer.allocateDirect(1 << 20).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -46,18 +48,13 @@ final class Gfx {
     }
 
     void init() {
-        p3 = program(
-            "#version 300 es\nlayout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC;\n"
-            + "uniform mat4 uVP; out vec3 vN; out vec4 vC; out vec3 vW;\n"
-            + "void main(){ vN=aN; vC=aC; vW=aP; gl_Position=uVP*vec4(aP,1.0); }",
-            "#version 300 es\nprecision mediump float; in vec3 vN; in vec4 vC; in vec3 vW;\n"
-            + "uniform vec3 uSun; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform float uAmb; out vec4 o;\n"
-            + "void main(){ vec3 n=normalize(vN); float d=max(dot(n,normalize(uSun)),0.0); float hemi=0.55+0.45*n.y;\n"
-            + " vec3 c=vC.rgb*(uAmb*hemi+(1.0-uAmb)*d*1.25);\n"
-            + " if(vC.a<0.99) c=vC.rgb*1.35;\n"
-            + " float f=1.0-exp(-uFogK*length(vW-uCam)); c=mix(c,uFog,clamp(f,0.0,1.0)); o=vec4(c,1.0); }");
-        u3VP = GLES30.glGetUniformLocation(p3, "uVP"); u3Sun = GLES30.glGetUniformLocation(p3, "uSun"); u3Cam = GLES30.glGetUniformLocation(p3, "uCam");
-        u3Fog = GLES30.glGetUniformLocation(p3, "uFog"); u3FogK = GLES30.glGetUniformLocation(p3, "uFogK"); u3Amb = GLES30.glGetUniformLocation(p3, "uAmb");
+        p3 = program(Shaders.WORLD_VS, Shaders.WORLD_FS);
+        u3VP = loc(p3, "uVP"); u3LVP = loc(p3, "uLVP"); u3Sun = loc(p3, "uSun"); u3SunCol = loc(p3, "uSunCol"); u3Cam = loc(p3, "uCam"); u3Fog = loc(p3, "uFog");
+        u3Top = loc(p3, "uSkyTop"); u3Gnd = loc(p3, "uGround"); u3FogK = loc(p3, "uFogK"); u3Amb = loc(p3, "uAmb"); u3Mode = loc(p3, "uMode");
+        u3Shadow = loc(p3, "uShadow"); u3Texel = loc(p3, "uTexel"); u3Sh = loc(p3, "uSh");
+        pS = program(Shaders.SHADOW_VS, Shaders.SHADOW_FS); uSLVP = loc(pS, "uLVP");
+        pK = program(Shaders.SKY_VS, Shaders.SKY_FS);
+        initShadow();
         p2 = program(
             "#version 300 es\nlayout(location=0) in vec2 aP; layout(location=1) in vec2 aT; layout(location=2) in vec4 aC;\n"
             + "uniform vec2 uRes; out vec2 vT; out vec4 vC;\n"
@@ -112,15 +109,82 @@ final class Gfx {
         staticVerts = m.n / Mesh.STRIDE;
     }
 
+    void initShadow() {
+        int[] t = new int[1]; GLES30.glGenTextures(1, t, 0); shTex = t[0];
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shTex);
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_DEPTH_COMPONENT24, SH, SH, 0, GLES30.GL_DEPTH_COMPONENT, GLES30.GL_UNSIGNED_INT, null);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_COMPARE_MODE, GLES30.GL_COMPARE_REF_TO_TEXTURE);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_COMPARE_FUNC, GLES30.GL_LEQUAL);
+        int[] f = new int[1]; GLES30.glGenFramebuffers(1, f, 0); shFbo = f[0];
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shFbo);
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_TEXTURE_2D, shTex, 0);
+        GLES30.glDrawBuffers(1, new int[]{GLES30.GL_NONE}, 0); GLES30.glReadBuffer(GLES30.GL_NONE);
+        shadowOk = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE;
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+    }
+
+    static float[] ortho(float l, float r, float b, float t, float n, float f) {
+        float[] m = new float[16]; m[0] = 2 / (r - l); m[5] = 2 / (t - b); m[10] = -2 / (f - n); m[12] = -(r + l) / (r - l); m[13] = -(t + b) / (t - b); m[14] = -(f + n) / (f - n); m[15] = 1; return m;
+    }
+    static float[] lookAt(float ex, float ey, float ez, float tx, float ty, float tz) {
+        float fx = tx - ex, fy = ty - ey, fz = tz - ez, l = (float) Math.sqrt(fx * fx + fy * fy + fz * fz); fx /= l; fy /= l; fz /= l;
+        float rx = fy * 0 - fz * 1, ry = fz * 0 - fx * 0, rz = fx * 1 - fy * 0;             // f x (0,1,0)
+        l = (float) Math.sqrt(rx * rx + ry * ry + rz * rz); rx /= l; ry /= l; rz /= l;
+        float ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+        float[] m = new float[16];
+        m[0] = rx; m[4] = ry; m[8] = rz; m[12] = -(rx * ex + ry * ey + rz * ez);
+        m[1] = ux; m[5] = uy; m[9] = uz; m[13] = -(ux * ex + uy * ey + uz * ez);
+        m[2] = -fx; m[6] = -fy; m[10] = -fz; m[14] = fx * ex + fy * ey + fz * ez; m[15] = 1; return m;
+    }
+
+    /** проход теней: потом рисуем drawStatic()/drawDyn() и вызываем shadowEnd() */
+    boolean shadowBegin(GameMap map) {
+        if (!shadowOk) return false;
+        float cx = map.W / 2f, cz = map.H / 2f, R = 0.5f * (float) Math.sqrt(map.W * map.W + map.H * map.H) + 4f;
+        float sl = (float) Math.sqrt(map.sunX * map.sunX + map.sunY * map.sunY + map.sunZ * map.sunZ), d = R + 20f;
+        lvp = mul(ortho(-R, R, -R, R, 1, 2 * R + 40), lookAt(cx + map.sunX / sl * d, map.sunY / sl * d, cz + map.sunZ / sl * d, cx, 0, cz));
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shFbo); GLES30.glViewport(0, 0, SH, SH);
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT); GLES30.glEnable(GLES30.GL_DEPTH_TEST); GLES30.glDisable(GLES30.GL_BLEND);
+        GLES30.glUseProgram(pS); GLES30.glUniformMatrix4fv(uSLVP, 1, false, lvp, 0);
+        GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL); GLES30.glPolygonOffset(2f, 4f);
+        return true;
+    }
+    void shadowEnd(int w, int h) {
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL); GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0); GLES30.glViewport(0, 0, w, h);
+    }
+
+    void drawSky(GameMap map, float yaw, float pit, float fov, float aspect, float time) {
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST); GLES30.glUseProgram(pK);
+        float sy = (float) Math.sin(yaw), cy = (float) Math.cos(yaw), sp = (float) Math.sin(pit), cp = (float) Math.cos(pit);
+        float fx = sy * cp, fy = sp, fz = -cy * cp, rx = cy, rz = sy, ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
+        float th = (float) Math.tan(Math.toRadians(fov) / 2);
+        GLES30.glUniform3f(loc(pK, "uF"), fx, fy, fz); GLES30.glUniform3f(loc(pK, "uR"), rx, 0, rz); GLES30.glUniform3f(loc(pK, "uU"), ux, uy, uz);
+        GLES30.glUniform2f(loc(pK, "uTan"), th * aspect, th);
+        GLES30.glUniform3f(loc(pK, "uSun"), map.sunX, map.sunY, map.sunZ); rgbU(loc(pK, "uTop"), map.skyTop); rgbU(loc(pK, "uBot"), map.skyBottom);
+        rgbU(loc(pK, "uFog"), map.fog); rgbU(loc(pK, "uSunCol"), map.sunCol); GLES30.glUniform1f(loc(pK, "uTime"), time);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST); GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
+    }
+    private void rgbU(int l, int c) { GLES30.glUniform3f(l, ((c >> 16) & 255) / 255f, ((c >> 8) & 255) / 255f, (c & 255) / 255f); }
+
+    /** sun: направление на солнце (в мировых или видовых координатах) */
     void begin3D(float[] vp, GameMap map, float cx, float cy, float cz, float fogK, float amb, boolean viewSpaceLight) {
         GLES30.glUseProgram(p3);
         GLES30.glEnable(GLES30.GL_DEPTH_TEST); GLES30.glDisable(GLES30.GL_BLEND); GLES30.glDisable(GLES30.GL_CULL_FACE);
-        GLES30.glUniformMatrix4fv(u3VP, 1, false, vp, 0);
+        GLES30.glUniformMatrix4fv(u3VP, 1, false, vp, 0); GLES30.glUniformMatrix4fv(u3LVP, 1, false, lvp, 0);
         if (viewSpaceLight) GLES30.glUniform3f(u3Sun, 0.3f, 0.8f, 0.5f); else GLES30.glUniform3f(u3Sun, map.sunX, map.sunY, map.sunZ);
-        GLES30.glUniform3f(u3Cam, cx, cy, cz);
-        int f = map.fog; GLES30.glUniform3f(u3Fog, ((f >> 16) & 255) / 255f, ((f >> 8) & 255) / 255f, (f & 255) / 255f);
-        GLES30.glUniform1f(u3FogK, fogK); GLES30.glUniform1f(u3Amb, amb);
+        rgbU(u3SunCol, map.sunCol); GLES30.glUniform3f(u3Cam, cx, cy, cz); rgbU(u3Fog, map.fog); rgbU(u3Top, map.skyTop); rgbU(u3Gnd, map.floorA);
+        GLES30.glUniform1f(u3FogK, fogK); GLES30.glUniform1f(u3Amb, amb); GLES30.glUniform1f(u3Texel, 1f / SH);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shTex); GLES30.glUniform1i(u3Sh, 1); GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        setMode(viewSpaceLight ? 1 : 0, !viewSpaceLight);
     }
+    /** 0 мир, 1 оружие, 2 персонаж */
+    void setMode(int mode, boolean shadow) { GLES30.glUniform1i(u3Mode, mode); GLES30.glUniform1f(u3Shadow, shadow && shadowOk ? 1f : 0f); }
+
     private void attribs() {
         GLES30.glEnableVertexAttribArray(0); GLES30.glEnableVertexAttribArray(1); GLES30.glEnableVertexAttribArray(2);
         GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 40, 0);
