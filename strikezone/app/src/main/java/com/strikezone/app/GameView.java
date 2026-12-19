@@ -85,7 +85,7 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         if (fpsAvg < target * 0.82f) {
             if (dynRes > floor + 0.001f) nd = Math.max(floor, dynRes - 0.12f);
             else if (degrade < 3 && fpsAvg < 16f) { degrade++; dynT = -2f; }   // совсем слабое устройство: понижаем пресет
-        } else if (fpsAvg > Math.max(target, 24f) * 1.2f) {
+        } else if (fpsAvg > (optOn ? target * 0.97f : 28f)) {
             if (degrade > 0) { degrade--; dynT = -4f; } else if (dynRes < 1f) nd = Math.min(1f, dynRes + 0.06f);
         }
         if (nd != dynRes) { dynRes = nd; applyScale(); }
