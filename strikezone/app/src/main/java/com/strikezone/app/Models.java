@@ -54,7 +54,7 @@ final class Models {
         il.add(P_UP + cls, a.team, m.mat16());
         if (a.alive) {
             float[] g = w == Weapons.KNIFE ? new float[]{0.0f, 0, 0} : Hands.GRIP[w];
-            m.translate(0.1f, 1.165f - (w == Weapons.KNIFE ? 0.03f : g[1]), -0.1f - g[0]);
+            m.translate(0.1f, 1.14f - (w == Weapons.KNIFE ? 0.03f : g[1]), -0.05f - g[0]);
             Weapons.model(m, w, a.skin[w]);
             if (a.cd > Weapons.RATE[w] - 0.045f && w != Weapons.KNIFE) { float[] mz = Weapons.MUZZLE[w]; m.boxMM(mz[0] - 0.04f, mz[1] - 0.04f, mz[2] - 0.12f, mz[0] + 0.04f, mz[1] + 0.04f, mz[2], 1f, 0.85f, 0.4f, 0.5f, Mesh.F_ALL); }
         }

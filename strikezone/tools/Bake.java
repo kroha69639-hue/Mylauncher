@@ -167,8 +167,19 @@ public class Bake {
             fd = smin(fd, p.sub(H.f[i][2]).len() - H.fr[i] * FRK[2] * 1.07, 0.003);
             res = Math.min(res, smin(d, fd, 0.007));
         }
-        res += 0.0008 * (vnz(p.mul(150)) - 0.5) + 0.0003 * (vnz(p.mul(330)) - 0.5);
+        res = smin(res, plateD(H, p), 0.0035);
+        res -= 0.0017;                                                                            // толщина перчатки
+        res += 0.0016 * (vnz(p.mul(95)) - 0.5) + 0.0007 * (vnz(p.mul(240)) - 0.5);               // грубая фактура ткани
         return res;
+    }
+    /** жёсткие накладки на костяшки и пальцы (сверху) */
+    static double plateD(Hand H, V p) {
+        double d = 1e9;
+        for (int i = 0; i < 4; i++) {
+            V a = H.f[i][0].add(H.dors.mul(0.0075)), b = H.f[i][1].add(H.dors.mul(0.0068)), c = H.f[i][2].add(H.dors.mul(0.006));
+            d = Math.min(d, sdRC(p, a, b, 0.0082, 0.0074)); d = Math.min(d, sdRC(p, b, c, 0.0072, 0.0066));
+        }
+        return d;
     }
     static Raw bakeHand(int mode, double R, boolean mirror) {
         Hand H = pose(mode, R);
@@ -179,25 +190,25 @@ public class Bake {
         lo = lo.sub(P(.03, .03, .03)); hi = hi.add(P(.03, .03, .03));
         Field f = p -> handSDF(H, p);
         Colorer col = (p, nn) -> {
-            double cr = 0, rd = 0;
-            for (int i = 0; i < 4; i++) {
-                for (int k = 1; k < 4; k++) { double rj = H.fr[i] * FRK[k], dd = p.sub(H.f[i][k]).len() - rj; cr = Math.max(cr, Math.exp(-Math.pow(dd / 0.0008, 2))); rd = Math.max(rd, Math.exp(-Math.pow(p.sub(H.f[i][k]).len() / (rj + 0.004), 2)) * 0.6); }
-                rd = Math.max(rd, Math.exp(-Math.pow(p.sub(H.f[i][4]).len() / 0.011, 2)));
-            }
-            for (int k = 1; k < 3; k++) { double dd = p.sub(H.th[k]).len() - H.thr[k]; cr = Math.max(cr, Math.exp(-Math.pow(dd / 0.0008, 2))); }
+            double cr = 0;
+            for (int i = 0; i < 4; i++) for (int k = 1; k < 4; k++) { double rj = H.fr[i] * FRK[k]; double dd = p.sub(H.f[i][k]).len() - rj - 0.0017; cr = Math.max(cr, Math.exp(-Math.pow(dd / 0.0011, 2))); }
+            for (int k = 1; k < 3; k++) { double dd = p.sub(H.th[k]).len() - H.thr[k] - 0.0017; cr = Math.max(cr, Math.exp(-Math.pow(dd / 0.0011, 2))); }
             double d1 = handSDF(H, p.add(nn.mul(0.004))), d2 = handSDF(H, p.add(nn.mul(0.012)));
             double ao = 0.5 * (Math.min(1, Math.max(0, d1 / 0.004)) + Math.min(1, Math.max(0, d2 / 0.012)));
-            double[] c = {0.80, 0.585, 0.47};
-            double k = 0.55 + 0.45 * ao; double fine = 0.96 + 0.08 * vnz(p.mul(260));
-            c[0] = c[0] + rd * 0.10 - cr * 0.20; c[1] = c[1] - rd * 0.07 - cr * 0.16; c[2] = c[2] - rd * 0.06 - cr * 0.14;
-            // ногти
-            for (int i = 0; i < 4; i++) {
-                V tip = H.f[i][4], pre = H.f[i][3]; V ax = tip.sub(pre); double L2 = ax.dot(ax); double t = p.sub(pre).dot(ax) / L2;
-                V q = pre.add(ax.mul(Math.max(0, Math.min(1, t)))); double dd = p.sub(q).len();
-                V cen = mode == 0 ? P(0, p.y, 0) : P(0, 0, p.z); V out = p.sub(cen).norm();
-                if (t > 0.15 && t < 1.15 && dd < H.fr[i] * 1.15 && nn.dot(out) > 0.35) { c[0] = 0.90; c[1] = 0.70; c[2] = 0.66; k = Math.max(k, 0.9); }
-            }
-            return new double[]{c[0] * k * fine, c[1] * k * fine, c[2] * k * fine, 0.74};
+            double k = (0.55 + 0.45 * ao) * (0.94 + 0.12 * vnz(p.mul(310)));
+            boolean dorsal = nn.dot(H.dors) > -0.05 && p.sub(H.pc).dot(H.dors) > -0.004;
+            double[] c = dorsal ? new double[]{0.16, 0.165, 0.15} : new double[]{0.22, 0.2, 0.18};   // тыл — ткань, ладонь — кожзам
+            double alpha = 0.73;
+            double plate = plateD(H, p) + 0.0017 * 0;
+            if (plate < 0.0025 && nn.dot(H.dors) > 0.25) { c = new double[]{0.055, 0.057, 0.06}; alpha = 0.72; }       // жёсткие накладки
+            // подушечки пальцев на ладони светлее
+            for (int i = 0; i < 4; i++) if (!dorsal && p.sub(H.f[i][4]).len() < 0.012) { c = new double[]{0.24, 0.225, 0.2}; }
+            // манжета с липучкой
+            V ax = H.wr.sub(H.hl); double t = p.sub(H.hl).dot(ax) / ax.dot(ax);
+            if (t > 0.45) { double band = Math.exp(-Math.pow((t - 0.95) / 0.28, 2)); c = new double[]{0.075 + 0.02 * band, 0.08 + 0.02 * band, 0.085 + 0.02 * band}; alpha = 0.73; }
+            if (t > 1.15) { c = new double[]{0.09, 0.12, 0.19}; }
+            double dk = 1 - cr * 0.55;
+            return new double[]{c[0] * k * dk, c[1] * k * dk, c[2] * k * dk, alpha};
         };
         Raw r = mesh(f, lo, hi, 0.0028, col, 30000);
         if (mirror) { for (int i = 0; i < r.nv; i++) { r.v[i * 10] = -r.v[i * 10]; r.v[i * 10 + 3] = -r.v[i * 10 + 3]; } for (int i = 0; i < r.idx.length; i += 3) { int t = r.idx[i + 1]; r.idx[i + 1] = r.idx[i + 2]; r.idx[i + 2] = t; } }
@@ -218,33 +229,37 @@ public class Bake {
     static int CLS = 0;
     static double upperSDF(V p, int[] part) {
         double[] ds = new double[8]; Arrays.fill(ds, 1e9);
-        V ps = P(p.x, p.y, p.z * 1.45);                                                         // туловище плоское спереди-сзади
-        double pelvis = sdRC(ps, P(0, 0.93, 0), P(0, 1.05, 0), 0.15, 0.155);
-        double torso = sdRC(ps, P(0, 1.05, 0), P(0, 1.37, 0), 0.155, 0.185);
-        double shirt = smin(pelvis, torso, 0.05);
-        for (int s = -1; s <= 1; s += 2) shirt = smin(shirt, p.sub(P(s * 0.2, 1.42, 0.0)).len() - 0.065, 0.05);
-        double neck = sdRC(p, P(0, 1.45, 0.005), P(0, 1.58, 0.0), 0.052, 0.046);
-        double head = sdEll(p, P(0, 1.665, 0.0), 0.092, 0.118, 0.103);
-        head = smin(head, sdEll(p, P(0, 1.60, -0.035), 0.06, 0.055, 0.06), 0.04);
+        V ps = P(p.x, p.y, p.z * 1.22);                                                         // туловище: глубже, чем раньше
+        double pelvis = sdRC(ps, P(0, 0.90, 0), P(0, 1.02, 0), 0.165, 0.150);
+        double waist = sdRC(ps, P(0, 1.02, 0), P(0, 1.18, 0), 0.150, 0.158);
+        double chest = sdRC(ps, P(0, 1.18, 0), P(0, 1.40, 0), 0.158, 0.198);
+        double shirt = smin(smin(pelvis, waist, 0.05), chest, 0.06);
+        for (int s = -1; s <= 1; s += 2) shirt = smin(shirt, p.sub(P(s * 0.215, 1.405, 0.0)).len() - 0.066, 0.05);   // плечи
+        shirt = smin(shirt, sdRC(p, P(-0.2, 1.43, 0), P(0.2, 1.43, 0), 0.058, 0.058), 0.07);                      // трапеции
+        double neck = sdRC(p, P(0, 1.45, 0.005), P(0, 1.58, 0.0), 0.056, 0.049);
+        double head = sdEll(p, P(0, 1.67, 0.0), 0.088, 0.115, 0.1);
+        head = smin(head, sdEll(p, P(0, 1.60, -0.04), 0.062, 0.06, 0.062), 0.04);
+        for (int s = -1; s <= 1; s += 2) head = smin(head, sdEll(p, P(s * 0.088, 1.655, 0.01), 0.012, 0.025, 0.018), 0.012);   // уши
         head = smin(head, p.sub(P(0, 1.655, -0.103)).len() - 0.015, 0.02);
         double skin = smin(neck, head, 0.03);
         double helm = Math.max(sdEll(p, P(0, 1.69, 0.008), 0.118, 0.105, 0.128), 1.645 - p.y);
         helm = Math.min(helm, Math.max(sdEll(p, P(0, 1.665, -0.02), 0.125, 0.04, 0.15), -(p.y - 1.655) - 0.0) );
         helm = Math.max(helm, -(sdEll(p, P(0, 1.645, -0.07), 0.078, 0.05, 0.08)));
-        double vest = smax(sdRC(ps, P(0, 1.05, 0), P(0, 1.37, 0), 0.172, 0.2), Math.abs(p.y - 1.2) - 0.205, 0.03);
+        double vest = smax(sdRC(ps, P(0, 1.08, 0), P(0, 1.38, 0), 0.172, 0.21), Math.abs(p.y - 1.24) - 0.19, 0.03);
         double pouch = 1e9; for (int s = -1; s <= 1; s += 2) pouch = Math.min(pouch, sdRBox(p, P(s * 0.075, 1.1, -0.165), P(0.045, 0.05, 0.022), 0.012));
         pouch = Math.min(pouch, sdRBox(p, P(0, 1.3, -0.17), P(0.08, 0.05, 0.02), 0.01));
         vest = Math.min(vest, pouch);
         // руки: поза «держит оружие»
         double arms = 1e9, gloves = 1e9;
         double[] spans = {0.04, 0.27, 0.45, 0.52, 0};
-        V lh = CLS == 0 ? P(0.07, 1.10, -0.13) : CLS == 4 ? P(-0.25, 0.93, -0.04) : P(0.1, 1.15, -0.1 - spans[CLS]);
-        V le = CLS == 4 ? P(-0.27, 1.17, 0.02) : P(-0.15, 1.10, lh.z * 0.45 - 0.02);
-        V[][] ra = {{P(0.2, 1.42, 0), P(0.27, 1.14, 0.1), P(0.1, 1.12, -0.1)}, {P(-0.2, 1.42, 0), le, lh}};
+        V lh = CLS == 0 ? P(0.07, 1.12, -0.12) : CLS == 4 ? P(-0.27, 0.93, -0.04) : P(0.1, 1.16, -0.05 - spans[CLS]);
+        V le = CLS == 4 ? P(-0.29, 1.16, 0.03) : P(-0.19, 1.07, lh.z * 0.5 + 0.02);
+        V[][] ra = {{P(0.215, 1.405, 0), P(0.225, 1.09, 0.11), P(0.1, 1.13, -0.05)}, {P(-0.215, 1.405, 0), le, lh}};
         for (V[] a : ra) {
-            arms = Math.min(arms, sdRC(p, a[0], a[1], 0.052, 0.042)); arms = Math.min(arms, sdRC(p, a[1], a[2], 0.042, 0.034));
-            gloves = Math.min(gloves, sdEll(p, a[2], 0.036, 0.04, 0.05));
+            arms = Math.min(arms, sdRC(p, a[0], a[1], 0.054, 0.042)); arms = Math.min(arms, sdRC(p, a[1], a[2], 0.040, 0.031));
+            gloves = Math.min(gloves, sdEll(p, a[2], 0.034, 0.038, 0.048));
         }
+        gloves = Math.min(gloves, Math.max(sdRBox(p, P(0, 1.66, -0.092), P(0.088, 0.021, 0.026), 0.012), -(p.y - 1.64) * 0 - 0.0));   // очки
         arms = smin(arms, shirt, 0.04);
         ds[SKIN] = skin; ds[SHIRT] = Math.min(shirt, arms); ds[HELM] = helm; ds[VEST] = vest; ds[GLOVE] = gloves;
         double d = Math.min(Math.min(skin, helm), Math.min(Math.min(Math.min(shirt, arms), vest), gloves));
@@ -257,12 +272,13 @@ public class Bake {
         for (int s = -1; s <= 1; s += 2) {
             double off = s > 0 ? 0 : Math.PI;
             double phi = walk ? 0.5 * Math.sin(t + off) : 0.0, bend = walk ? 0.9 * Math.max(0, Math.cos(t + off)) : 0.0;
-            V hip = P(s * 0.1, 0.95, 0), knee = hip.add(P(0, -0.44 * Math.cos(phi), -0.44 * Math.sin(phi)));
-            double psi = phi - bend; V ank = knee.add(P(0, -0.43 * Math.cos(psi), -0.43 * Math.sin(psi)));
-            double th = sdRC(p, hip, knee, 0.088, 0.066), sh = sdRC(p, knee, ank, 0.066, 0.05);
+            V hip = P(s * 0.098, 0.93, 0), knee = hip.add(P(0, -0.44 * Math.cos(phi), -0.44 * Math.sin(phi)));
+            double psi = phi - bend; V ank = knee.add(P(0, -0.40 * Math.cos(psi), -0.40 * Math.sin(psi)));
+            double th = sdRC(p, hip, knee, 0.096, 0.068), sh = sdRC(p, knee, ank, 0.068, 0.046);
+            sh = smin(sh, p.sub(knee.add(P(0, -0.17 * Math.cos(psi), -0.17 * Math.sin(psi)))).len() - 0.066, 0.05);   // икра
             double leg = smin(th, sh, 0.03);
-            double foot = sdEll(p, ank.add(P(0, -0.035, -0.06)), 0.05, 0.05, 0.125);
-            double boot = Math.min(foot, sdRC(p, ank.add(P(0, 0.12, 0)), ank, 0.054, 0.056));
+            double foot = sdEll(p, ank.add(P(0, -0.038, -0.065)), 0.052, 0.052, 0.14);
+            double boot = Math.min(foot, sdRC(p, ank.add(P(0, 0.12, 0)), ank, 0.056, 0.058));
             if (boot < leg && boot < d) pi = BOOT; d = Math.min(d, Math.min(leg, boot));
             if (leg < boot && leg <= d + 1e-9) pi = PANTS;
         }
@@ -277,6 +293,12 @@ public class Bake {
             double[] c = pal[part[0]]; int pt = part[0]; if (pt == SHIRT && p.y < 1.02) { c = pal[PANTS]; pt = PANTS; } double d1 = f.d(p.add(nn.mul(0.02))), d2 = f.d(p.add(nn.mul(0.06)));
             double ao = 0.5 * (Math.min(1, Math.max(0, d1 / 0.02)) + Math.min(1, Math.max(0, d2 / 0.06)));
             double k = (0.55 + 0.45 * ao) * (0.94 + 0.12 * vnz(p.mul(70)));
+            if (!legs && pt == SKIN && p.y > 1.62 && p.z < -0.02) {
+                if (p.y > 1.648 && p.y < 1.686 && p.z < -0.05 && Math.abs(p.x) < 0.095) c = new double[]{0.06, 0.07, 0.08};                       // тактические очки
+                else if (p.y > 1.648 && p.y < 1.664 && p.z < -0.03 && Math.abs(p.x) < 0.1) c = new double[]{0.07, 0.07, 0.08};
+                else if (Math.abs(p.x) < 0.028 && p.y > 1.58 && p.y < 1.60 && p.z < -0.08) c = new double[]{0.45, 0.3, 0.27};                  // рот
+                else if (Math.abs(p.x) > 0.02 && p.y > 1.69 && p.y < 1.70) c = new double[]{0.30, 0.2, 0.15};                                   // брови
+            }
             return new double[]{c[0] * k, c[1] * k, c[2] * k, (pt == SHIRT || pt == HELM) ? 0.99 : 1.0};
         };
         return mesh(f, lo, hi, legs ? 0.013 : 0.0125, col, 30000);

@@ -13,12 +13,12 @@ final class Shaders {
 
     static final String WORLD_VS =
         "#version 300 es\nlayout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC;\n"
-      + "uniform mat4 uVP; uniform mat4 uLVP; uniform mat4 uModel; out vec3 vN; out vec4 vC; out vec3 vW; out vec4 vL;\n"
-      + "void main(){ vec4 w=uModel*vec4(aP,1.0); vN=mat3(uModel)*aN; vC=aC; vW=w.xyz; vL=uLVP*w; gl_Position=uVP*w; }";
+      + "uniform mat4 uVP; uniform mat4 uLVP; uniform mat4 uModel; out vec3 vN; out vec4 vC; out vec3 vW; out vec4 vL; out vec3 vP;\n"
+      + "void main(){ vP=aP; vec4 w=uModel*vec4(aP,1.0); vN=mat3(uModel)*aN; vC=aC; vW=w.xyz; vL=uLVP*w; gl_Position=uVP*w; }";
 
     static final String WORLD_FS =
         "#version 300 es\nprecision highp float; precision highp sampler2DShadow;\n"
-      + "in vec3 vN; in vec4 vC; in vec3 vW; in vec4 vL;\n"
+      + "in vec3 vN; in vec4 vC; in vec3 vW; in vec4 vL; in vec3 vP;\n"
       + "uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uCam; uniform vec3 uFog; uniform vec3 uSkyTop; uniform vec3 uGround;\n"
       + "uniform float uFogK; uniform float uAmb; uniform int uMode; uniform vec3 uTeam; uniform float uShadow; uniform float uTexel; uniform sampler2DShadow uSh;\n"
       + "out vec4 o;\n" + NOISE
@@ -58,9 +58,11 @@ final class Shaders {
       + " if(uMode==0){ surf(k,vW,n,alb,h,spec,shin);\n"
       + "   vec3 dpx=dFdx(vW), dpy=dFdy(vW); float dhx=dFdx(h), dhy=dFdy(h); vec3 r1=cross(dpy,n), r2=cross(n,dpx); float det=dot(dpx,r1);\n"
       + "   vec3 gr=sign(det)*(dhx*r1+dhy*r2); n=normalize(abs(det)*n-gr); }\n"
-      + " else if(uMode==1){ spec=0.6; shin=60.0; if(k==26){ spec=0.2; shin=26.0; } }\n"
+      + " else if(uMode==1){ spec=0.6; shin=60.0; if(k==26){ spec=0.2; shin=26.0; }\n"
+      + "   if(k==27){ spec=0.05; shin=8.0; float wv=sin(vP.x*2300.0)*sin(vP.y*2300.0)+sin(vP.y*2300.0)*sin(vP.z*2300.0)+sin(vP.z*2300.0)*sin(vP.x*2300.0); alb*=0.88+0.07*wv; n=normalize(n+0.22*vec3(sin(vP.y*1900.0+vP.z*700.0),sin(vP.z*1900.0+vP.x*700.0),sin(vP.x*1900.0+vP.y*700.0))); }\n"
+      + "   if(k==28){ spec=0.35; shin=36.0; float wv=sin(vP.x*900.0)*sin(vP.z*900.0); alb*=0.9+0.1*wv; } }\n"
       + " else { spec=0.12; shin=14.0; if(k==1){ alb*=lin(uTeam)*2.6; } }\n"
-      + " vec3 L=normalize(uSun); float wrap=(uMode==1&&k==26)?0.4:0.0; float ndl=max((dot(n,L)+wrap)/(1.0+wrap),0.0); float sh=1.0;\n"
+      + " vec3 L=normalize(uSun); float wrap=(uMode==1&&k==26)?0.4:((uMode==1&&k==27)?0.3:0.0); float ndl=max((dot(n,L)+wrap)/(1.0+wrap),0.0); float sh=1.0;\n"
       + " if(uShadow>0.5){ vec3 sc=vL.xyz/vL.w*0.5+0.5; sc.z-=0.0012+0.002*(1.0-ndl); sh=shadowAt(sc); }\n"
       + " vec3 sky=mix(lin(uGround),lin(uSkyTop),n.y*0.5+0.5);\n"
       + " vec3 H=normalize(L+V); float sp=pow(max(dot(n,H),0.0),shin)*spec*(shin*0.04+0.6);\n"
