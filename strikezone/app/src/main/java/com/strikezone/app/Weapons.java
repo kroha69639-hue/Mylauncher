@@ -32,7 +32,7 @@ final class Weapons {
             {0x9fc7e8, 0x4a6f93, 0xeaf6ff, 0x6f9cc4}};
 
     /** позиция дула в координатах модели (для вспышки/трассера) и хваты рук */
-    static final float[][] MUZZLE = {{0, 0, -0.3f}, {0, 0.03f, -0.19f}, {0, 0.04f, -0.26f}, {0, 0.03f, -0.46f}, {0, 0.04f, -0.78f}, {0, 0.04f, -0.7f}, {0, 0.05f, -1.0f}, {0, 0.04f, -0.8f}};
+    static final float[][] MUZZLE = {{0, 0, -0.3f}, {0, 0.036f, -0.128f}, {0, 0.012f, -0.15f}, {0, 0.03f, -0.46f}, {0, 0.04f, -0.78f}, {0, 0.04f, -0.7f}, {0, 0.05f, -1.0f}, {0, 0.04f, -0.8f}};
     static final float[][] HAND_R = {{0, -0.02f, 0.02f}, {0, -0.06f, 0.03f}, {0, -0.07f, 0.04f}, {0, -0.07f, 0.05f}, {0, -0.075f, 0.06f}, {0, -0.075f, 0.06f}, {0, -0.07f, 0.07f}, {0, -0.07f, 0.06f}};
     static final float[][] HAND_L = {null, {0.0f, -0.045f, -0.08f}, {0.0f, -0.05f, -0.10f}, {0.0f, -0.07f, -0.26f}, {0, -0.03f, -0.42f}, {0, -0.03f, -0.38f}, {0, -0.03f, -0.46f}, {0, -0.04f, -0.46f}};
 
@@ -67,7 +67,29 @@ final class Weapons {
         tube(m, cx, cy, z - 0.002f, z + 0.0f, r * 0.55f, 0x050506);
     }
 
+    // пистолеты из CC0-моделей (Quaternius), запечённых в assets/guns.bin; группы вершин: 0 тёмный, 1 корпус, 2 дерево, 3 акцент
+    static float[][] GV = new float[2][]; static short[][] GI = new short[2][]; static final float[][][] GCACHE = new float[2][SKIN.length][];
+    static void loadGuns(byte[] data) {
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(data); b.getInt(); int n = b.getInt();
+        for (int g = 0; g < n && g < 2; g++) {
+            int nv = b.getInt(), ni = b.getInt(); float[] v = new float[nv * Mesh.STRIDE]; b.asFloatBuffer().get(v); b.position(b.position() + v.length * 4);
+            short[] ix = new short[ni]; b.asShortBuffer().get(ix); b.position(b.position() + ni * 2); GV[g] = v; GI[g] = ix;
+        }
+    }
+    private static void addGun(Mesh m, int g, int skin) {
+        float[] c = GCACHE[g][skin];
+        if (c == null) {
+            int[] pal = {SKIN[skin][1], SKIN[skin][0], SKIN[skin][3], SKIN[skin][2]}; float[] src = GV[g]; c = src.clone();
+            for (int i = 0; i < c.length; i += Mesh.STRIDE) {
+                int col = pal[Math.max(0, Math.min(3, Math.round(src[i + 6])))];
+                c[i + 6] = ((col >> 16) & 255) / 255f; c[i + 7] = ((col >> 8) & 255) / 255f; c[i + 8] = (col & 255) / 255f; c[i + 9] = 1f;
+            }
+            GCACHE[g][skin] = c;
+        }
+        m.addIndexed(c, GI[g]);
+    }
     static void model(Mesh m, int w, int skin) {
+        if ((w == P9 || w == HAWK) && GV[w - P9] != null) { addGun(m, w - P9, skin); return; }
         int body = SKIN[skin][0], dark = SKIN[skin][1], acc = SKIN[skin][2], wood = SKIN[skin][3];
         int steel = 0x9aa1ab, black = 0x121316, lens = 0x4fc3ff;
         switch (w) {

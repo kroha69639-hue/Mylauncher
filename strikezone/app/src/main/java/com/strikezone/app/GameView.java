@@ -74,8 +74,18 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
     @Override protected void onSizeChanged(int nw, int nh, int ow, int oh) { super.onSizeChanged(nw, nh, ow, oh); applyScale(); }
     /** масштаб рендера: поверхность меньше экрана на низких настройках (в потоке UI) */
+    float dynRes = 1f, dynT = 0f;
+    /** адаптивное разрешение: если FPS ниже цели, плавно снижаем масштаб; если запас - возвращаем */
+    void adaptRes(float dt) {
+        if (!optOn || screen != GAME || paused) { dynT = 0; return; }
+        dynT += dt; if (dynT < 2.5f) return; dynT = 0;
+        float target = fpsCap > 0 ? fpsCap : 60f, nd = dynRes;
+        if (fpsAvg < target * 0.82f) nd = Math.max(0.6f, dynRes - 0.12f);
+        else if (fpsAvg > target * 0.97f && dynRes < 1f) nd = Math.min(1f, dynRes + 0.06f);
+        if (nd != dynRes) { dynRes = nd; applyScale(); }
+    }
     void applyScale() {
-        final float sc = RS[q()];
+        final float sc = RS[q()] * dynRes;
         post(() -> { int vw = getWidth(), vh = getHeight(); if (vw <= 0 || vh <= 0) return;
             if (sc >= 0.999f) getHolder().setSizeFromLayout(); else getHolder().setFixedSize(Math.round(vw * sc), Math.round(vh * sc)); });
     }
@@ -156,6 +166,7 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         long now = System.nanoTime(); float dt = Math.min(0.05f, (now - last) / 1e9f); last = now; time += dt; frameNo++;
         if (dt > 0.0005f) fpsAvg += (1f / Math.max(dt, 0.0005f) - fpsAvg) * 0.05f;
         if (g.qual != q()) applyQuality();
+        adaptRes(dt);
         if (screen == LOADING) { drawLoading(dt); return; }
         if (screen != GAME) loadMap(screen == MENU ? 0 : selMap);
         GLES30.glClearColor(0, 0, 0, 1); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT | GLES30.GL_DEPTH_BUFFER_BIT);
@@ -179,6 +190,7 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
             while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
             is.close(); Models.loadProps(bo.toByteArray(), 0);
             is = ctx.getAssets().open("bodies.bin"); bo.reset(); while ((n = is.read(buf)) > 0) bo.write(buf, 0, n); is.close(); Models.loadProps(bo.toByteArray(), Models.P_BODY); g.uploadProps();
+            is = ctx.getAssets().open("guns.bin"); bo.reset(); while ((n = is.read(buf)) > 0) bo.write(buf, 0, n); is.close(); Weapons.loadGuns(bo.toByteArray());
         } catch (Exception e) { android.util.Log.e("SZ", "models", e); }
     }
     void drawLoading(float dt) {
