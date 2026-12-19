@@ -8,18 +8,18 @@ final class Models {
     static float deg(float r) { return (float) Math.toDegrees(r); }
 
     // ---- выпеченные модели (assets/models.bin) ----
-    static final int P_HAND_R_SMALL = 0, P_HAND_R = 1, P_HAND_L = 2, P_HAND_L_CLAMP = 3, P_UP = 4, P_LEG = 9, P_COUNT = 18;
+    static final int P_HAND_R_SMALL = 0, P_HAND_R = 1, P_HAND_L = 2, P_HAND_L_CLAMP = 3, P_BODY = 4, P_COUNT = 40;
     static float[][] PV = new float[P_COUNT][]; static short[][] PI = new short[P_COUNT][]; static boolean loaded;
 
-    static void loadProps(byte[] data) {
+    static void loadProps(byte[] data, int base) {
         ByteBuffer b = ByteBuffer.wrap(data); b.getInt(); int n = b.getInt();
-        for (int m = 0; m < n && m < P_COUNT; m++) {
+        for (int m0 = 0; m0 < n && base + m0 < P_COUNT; m0++) { int m = base + m0;
             int nv = b.getInt(), ni = b.getInt();
             float[] v = new float[nv * Mesh.STRIDE]; b.asFloatBuffer().get(v); b.position(b.position() + v.length * 4);
             short[] idx = new short[ni]; b.asShortBuffer().get(idx); b.position(b.position() + ni * 2);
             PV[m] = v; PI[m] = idx;
         }
-        loaded = true;
+        if (base > 0) loaded = true;
     }
 
     static final class Inst { int prop, team; float[] m; }
@@ -39,26 +39,31 @@ final class Models {
     }
 
     static int weaponClass(int w) {
-        switch (w) { case Weapons.P9: case Weapons.HAWK: return 0; case Weapons.VECTOR: return 1; case Weapons.RIFT: return 2; case Weapons.KNIFE: return 4; default: return 3; }
+        switch (w) { case Weapons.P9: case Weapons.HAWK: return 0; case Weapons.VECTOR: return 1; case Weapons.KNIFE: return 3; default: return 2; }
     }
+    /** где у бойца правая ладонь для каждого класса хвата (совпадает с tools: build.py) */
+    static final float[][] PR = {{0.07f, 1.36f, -0.38f}, {0.13f, 1.25f, -0.10f}, {0.13f, 1.25f, -0.10f}, {0.17f, 1.20f, -0.25f}};
 
     static void bot(Mesh m, InstList il, Actor a, int viewTeam, boolean isView) {
         m.push(); m.translate(a.x, a.y, a.z); m.rotY(deg(a.yaw));
-        int w = a.curW(); int cls = a.alive ? weaponClass(w) : 1;
+        int w = a.curW(); int cls = a.alive ? weaponClass(w) : 2;
         if (!a.alive) { float f = Math.min(1f, a.deadT * 3f); m.rotX(90 * f); }
         float cyc = (a.walk * 2.2f / (float) (2 * Math.PI)); cyc -= Math.floor(cyc);
         int frame = a.alive && a.spd > 0.4f ? Math.min(7, (int) (cyc * 8)) : 8;
-        il.add(P_LEG + frame, 0, m.mat16());
-        float pit = a.alive ? deg(a.pitch) * 0.8f : 0;
-        m.push(); m.translate(0, 1.1f, 0); m.rotX(pit); m.translate(0, -1.1f, 0);
-        il.add(P_UP + cls, a.team, m.mat16());
+        il.add(P_BODY + cls * 9 + frame, a.team, m.mat16());
         if (a.alive) {
-            float[] g = w == Weapons.KNIFE ? new float[]{0.0f, 0, 0} : Hands.GRIP[w];
-            m.translate(0.1f, 1.14f - (w == Weapons.KNIFE ? 0.03f : g[1]), -0.05f - g[0]);
+            m.push();
+            float[] pr = PR[cls];
+            if (w == Weapons.KNIFE) m.translate(pr[0] - 0.02f, pr[1], pr[2]);
+            else {
+                float[] g = Hands.GRIP[w]; float t = (float) Math.toRadians(g[2]);
+                float gy = g[1] - 0.42f * g[5] * (float) Math.cos(t), gz = g[0] - 0.42f * g[5] * (float) Math.sin(t);
+                m.translate(pr[0] - 0.03f, pr[1] - gy, pr[2] - gz);
+            }
             Weapons.model(m, w, a.skin[w]);
             if (a.cd > Weapons.RATE[w] - 0.045f && w != Weapons.KNIFE) { float[] mz = Weapons.MUZZLE[w]; m.boxMM(mz[0] - 0.04f, mz[1] - 0.04f, mz[2] - 0.12f, mz[0] + 0.04f, mz[1] + 0.04f, mz[2], 1f, 0.85f, 0.4f, 0.5f, Mesh.F_ALL); }
+            m.pop();
         }
-        m.pop();
         if (a.alive && a.team == viewTeam && !isView) m.boxMM(-0.06f, 2.05f, -0.06f, 0.06f, 2.17f, 0.06f, 0.3f, 0.7f, 1f, 0.5f, Mesh.F_ALL);
         m.pop();
     }

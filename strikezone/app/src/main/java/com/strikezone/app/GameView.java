@@ -151,7 +151,8 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
             java.io.InputStream is = ctx.getAssets().open("models.bin");
             java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(1 << 20); byte[] buf = new byte[65536]; int n;
             while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
-            is.close(); Models.loadProps(bo.toByteArray()); g.uploadProps();
+            is.close(); Models.loadProps(bo.toByteArray(), 0);
+            is = ctx.getAssets().open("bodies.bin"); bo.reset(); while ((n = is.read(buf)) > 0) bo.write(buf, 0, n); is.close(); Models.loadProps(bo.toByteArray(), Models.P_BODY); g.uploadProps();
         } catch (Exception e) { android.util.Log.e("SZ", "models", e); }
     }
     void drawLoading(float dt) {

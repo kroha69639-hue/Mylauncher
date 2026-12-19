@@ -316,8 +316,6 @@ public class Bake {
         out.add(bakeHand(0, 0.030, false));   // 1: правая, обычная рукоять
         out.add(bakeHand(0, 0.030, true));    // 2: левая, зеркально (поддержка пистолета, передняя рукоять)
         out.add(bakeHand(1, 0.034, true));    // 3: левая снизу под цевьё
-        for (int cls = 0; cls < 5; cls++) out.add(bakeBody(false, 0, cls));       // 4..8: верх тела по классу хвата
-        for (int f = 0; f < 9; f++) out.add(bakeBody(true, f, 0));                // 9..17: ноги (8 кадров ходьбы + стойка)
         DataOutputStream o = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(a[0])));
         o.writeInt(0x535A4D31); o.writeInt(out.size());
         int tot = 0; for (Raw r : out) { write(o, r); tot += r.nv; System.out.println("mesh verts " + r.nv + " tris " + r.idx.length / 3); }
