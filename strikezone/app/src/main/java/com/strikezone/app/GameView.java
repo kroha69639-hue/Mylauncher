@@ -31,7 +31,8 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
     static final int[] SHE = {3, 2, 1, 1};                      // тени обновляются раз в N кадров
     static final float[] SHR = {45f, 70f, 130f, 1000f};        // радиус теней вокруг камеры
     static final float[] FAR = {75f, 110f, 190f, 300f};         // дальность прорисовки карты
-    int q() { return optOn ? quality : 3; }
+    int degrade = 0;   // аварийное снижение качества на очень слабых телефонах
+    int q() { return Math.max(0, (optOn ? quality : 3) - degrade); }
     int[] own = new int[Weapons.COUNT], eq = new int[Weapons.COUNT];
     float tapX, tapY; boolean tapPending;
     // касания
@@ -77,11 +78,16 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
     float dynRes = 1f, dynT = 0f;
     /** адаптивное разрешение: если FPS ниже цели, плавно снижаем масштаб; если запас - возвращаем */
     void adaptRes(float dt) {
-        if (!optOn || screen != GAME || paused) { dynT = 0; return; }
-        dynT += dt; if (dynT < 2.5f) return; dynT = 0;
-        float target = fpsCap > 0 ? fpsCap : 60f, nd = dynRes;
-        if (fpsAvg < target * 0.82f) nd = Math.max(0.6f, dynRes - 0.12f);
-        else if (fpsAvg > target * 0.97f && dynRes < 1f) nd = Math.min(1f, dynRes + 0.06f);
+        if (screen != GAME || paused) { dynT = 0; return; }
+        dynT += dt; if (dynT < 2.0f) return; dynT = 0;
+        float target = optOn ? (fpsCap > 0 ? fpsCap : 60f) : 20f;     // на ULTRA хотя бы ~20, иначе снижаем
+        float floor = optOn ? 0.6f : 0.4f, nd = dynRes;
+        if (fpsAvg < target * 0.82f) {
+            if (dynRes > floor + 0.001f) nd = Math.max(floor, dynRes - 0.12f);
+            else if (degrade < 3 && fpsAvg < 16f) { degrade++; dynT = -2f; }   // совсем слабое устройство: понижаем пресет
+        } else if (fpsAvg > Math.max(target, 24f) * 1.2f) {
+            if (degrade > 0) { degrade--; dynT = -4f; } else if (dynRes < 1f) nd = Math.min(1f, dynRes + 0.06f);
+        }
         if (nd != dynRes) { dynRes = nd; applyScale(); }
     }
     void applyScale() {
