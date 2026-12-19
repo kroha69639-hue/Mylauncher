@@ -17,6 +17,7 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     final Context ctx; final SharedPreferences prefs; Sfx sfx; final Gfx g = new Gfx();
     final Mesh dyn = new Mesh(), tmp = new Mesh(), mapMesh = new Mesh(), fxMesh = new Mesh();
+    final Models.InstList botI = new Models.InstList(), vmI = new Models.InstList();
     int w, h; float S = 1, W, H; long last; float time;
     GameMap viewMap; int viewMapId = -1; int radarTex = -1;
     Game game; Game.Input in = new Game.Input();
@@ -144,6 +145,15 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     static final String[] TIPS = {"Попадание в голову наносит намного больше урона", "Броня поглощает половину урона", "Нож убивает за два удара и приносит больше денег",
             "Снайперка точна только с прицелом, нажмите кнопку ПРИЦЕЛ", "Покупайте оружие в начале раунда, пока идёт закупка", "Двигайтесь и стреляйте с укрытия: боты хорошо целятся"};
+    void loadProps() {
+        if (Models.loaded) { if (!g.uploaded) g.uploadProps(); return; }
+        try {
+            java.io.InputStream is = ctx.getAssets().open("models.bin");
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(1 << 20); byte[] buf = new byte[65536]; int n;
+            while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+            is.close(); Models.loadProps(bo.toByteArray()); g.uploadProps();
+        } catch (Exception e) { android.util.Log.e("SZ", "models", e); }
+    }
     void drawLoading(float dt) {
         loadT += dt;
         String what = "Подготовка";
@@ -152,7 +162,7 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
             case 1: what = "Звуки"; if (frameOK()) { sfx = new Sfx(ctx); sfx.on = soundOn; sfxReady = true; } break;
             case 2: what = "Карты"; loadMap(0); break;
             case 3: what = "Шейдеры и тени"; if (g.shadowBegin(viewMap)) { g.drawStatic(); g.shadowEnd(w, h); } GLES30.glViewport(0, 0, w, h); g.drawSky(viewMap, 0, 0, 65, (float) w / h, 0); g.begin3D(Gfx.mul(Gfx.perspective(65, (float) w / h, 0.2f, 300f), Gfx.view(5, 5, 5, 0, -0.3f)), viewMap, 5, 5, 5, 0.008f, 0.8f, false); g.drawStatic(); break;
-            case 4: what = "Оружие"; tmp.reset(); for (int i = 0; i < Weapons.COUNT; i++) Weapons.model(tmp, i, 0); break;
+            case 4: what = "Оружие и персонажи"; loadProps(); tmp.reset(); for (int i = 0; i < Weapons.COUNT; i++) Weapons.model(tmp, i, 0); break;
             default: what = "Готово"; break;
         }
         loadStep++;
@@ -332,14 +342,14 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float ex = va.x, ey = va.y + 1.6f, ez = va.z;
         if (va.alive && va.player) ey += (float) Math.abs(Math.sin(gm.vmBob)) * 0.025f;
         GameMap m = gm.map;
-        dyn.reset(); drawActors(gm, va); fxMesh.reset(); Models.fx(fxMesh, gm);
+        dyn.reset(); botI.clear(); drawActors(gm, va); fxMesh.reset(); Models.fx(fxMesh, gm);
         float asp = (float) w / h;
-        if (g.shadowBegin(m)) { g.drawStatic(); g.drawDyn(dyn); g.shadowEnd(w, h); }
+        if (g.shadowBegin(m)) { g.drawStatic(); g.drawDyn(dyn); g.drawProps(botI, true); g.shadowEnd(w, h); }
         GLES30.glViewport(0, 0, w, h);
         g.drawSky(m, yaw, pit, fov, asp, time);
         float[] vp = Gfx.mul(Gfx.perspective(fov, asp, 0.08f, 300f), Gfx.view(ex, ey, ez, yaw, pit));
         g.begin3D(vp, m, ex, ey, ez, 0.008f, 0.8f, false); g.drawStatic();
-        g.setMode(2, true); g.drawDyn(dyn); g.setMode(0, false); g.drawDyn(fxMesh);
+        g.setMode(2, true); g.drawDyn(dyn); g.drawProps(botI, false); g.setMode(0, false); g.drawDyn(fxMesh);
         if (va == p && p.alive && gm.scopeT < 0.6f) drawViewmodel(gm, p);
         g.begin2D(w, h); hud(gm, va); g.flush();
     }
@@ -370,15 +380,15 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (Actor a : gm.all) {
             if (a == va && a.player) continue;
             if (a == va && !a.alive) continue;
-            Models.bot(dyn, a, va.team, a == va);
+            Models.bot(dyn, botI, a, va.team, a == va);
         }
     }
 
     void drawViewmodel(Game gm, Actor p) {
         Mesh m = tmp; m.reset();
-        Models.viewmodel(m, p, gm.vmBob, gm.vmKick);
+        vmI.clear(); Models.viewmodel(m, vmI, p, gm.vmBob, gm.vmKick);
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
-        g.begin3D(Gfx.perspective(60, (float) w / h, 0.02f, 5f), gm.map, 0, 0, 0, 0f, 0.6f, true); g.drawDyn(m);
+        g.begin3D(Gfx.perspective(60, (float) w / h, 0.02f, 5f), gm.map, 0, 0, 0, 0f, 0.6f, true); g.drawDyn(m); g.drawProps(vmI, false);
     }
 
     // ------------------------------------------------------------------ HUD

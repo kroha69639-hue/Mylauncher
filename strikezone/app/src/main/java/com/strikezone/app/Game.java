@@ -178,6 +178,7 @@ final class Game {
         return g;
     }
     void moveActor(Actor a, float dx, float dz, float dt, boolean jump) {
+        float ox = a.x, oz = a.z;
         float nx = a.x + dx, nz = a.z + dz;
         if (!blocked(nx, a.z, a.y)) a.x = nx;
         if (!blocked(a.x, nz, a.y)) a.z = nz;
@@ -186,6 +187,7 @@ final class Game {
         a.vy -= 14f * dt; a.y += a.vy * dt;
         if (a.y <= g) { if (!a.ground && a.vy < -3) shake = Math.max(shake, a.player ? 0.25f : 0); a.y = g; a.vy = 0; a.ground = true; }
         else if (a.y > g + 0.02f) a.ground = false;
+        a.spd = dt > 0 ? (float) Math.sqrt((a.x - ox) * (a.x - ox) + (a.z - oz) * (a.z - oz)) / dt : 0;
     }
 
     private void updatePlayer(float dt, Input in, boolean frozen) {

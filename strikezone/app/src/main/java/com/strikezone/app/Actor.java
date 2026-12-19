@@ -9,7 +9,7 @@ final class Actor {
     final int[] mag = new int[Weapons.COUNT], res = new int[Weapons.COUNT];
     final int[] skin = new int[Weapons.COUNT];
     int cur = 1;
-    float cd, reloadT, switchT, walk, deadT, flash;
+    float cd, reloadT, switchT, walk, deadT, flash, spd;
     boolean reloading, scoped;
     int kills, deaths, money = 800, assists;
     // ИИ

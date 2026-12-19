@@ -11,9 +11,21 @@ final class Mesh {
 
     Mesh() { ident(); }
 
+    /** текущая матрица как 4x4 (column-major) */
+    float[] mat16() {
+        return new float[]{m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, m[3], m[7], m[11], 1};
+    }
+    /** добавить индексированную модель с текущим преобразованием (для стенда проверки) */
+    void addIndexed(float[] src, short[] idx) {
+        for (short ix : idx) { int o = (ix & 0xffff) * STRIDE; vert(src[o], src[o + 1], src[o + 2], src[o + 3], src[o + 4], src[o + 5], src[o + 6], src[o + 7], src[o + 8], src[o + 9]); }
+    }
+
+    /** заменить вращательную часть матрицы (3x3) на вращение из column-major 4x4; перенос не трогаем */
+    void setRot(float[] t) { m[0] = t[0]; m[4] = t[1]; m[8] = t[2]; m[1] = t[4]; m[5] = t[5]; m[9] = t[6]; m[2] = t[8]; m[6] = t[9]; m[10] = t[10]; }
+
     void reset() { n = 0; sp = 0; ident(); }
     int vertexCount() { return n / STRIDE; }
-    private void ident() { for (int i = 0; i < 12; i++) m[i] = 0; m[0] = m[5] = m[10] = 1; }
+    void ident() { for (int i = 0; i < 12; i++) m[i] = 0; m[0] = m[5] = m[10] = 1; }
     void push() { System.arraycopy(m, 0, stack[sp++], 0, 12); }
     void pop() { System.arraycopy(stack[--sp], 0, m, 0, 12); }
 

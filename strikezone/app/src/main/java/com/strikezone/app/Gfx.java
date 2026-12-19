@@ -15,6 +15,7 @@ import java.nio.FloatBuffer;
 final class Gfx {
     int p3, p2, vboStatic, vboDyn, staticVerts;
     int u3VP, u3LVP, u3Sun, u3SunCol, u3Cam, u3Fog, u3Top, u3Gnd, u3FogK, u3Amb, u3Mode, u3Shadow, u3Texel, u3Sh, u2Res, u2Tex;
+    int u3Model, u3Team, uSModel; int[] propVbo = new int[Models.P_COUNT], propIbo = new int[Models.P_COUNT]; static final float[] IDENT = {1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
     int pS, pK, uSLVP, shTex, shFbo; boolean shadowOk; float[] lvp = new float[16]; static final int SH = 2048;
     static int loc(int p, String n) { return GLES30.glGetUniformLocation(p, n); }
     int fontTex, radarTex = 0, curTex;
@@ -51,8 +52,8 @@ final class Gfx {
         p3 = program(Shaders.WORLD_VS, Shaders.WORLD_FS);
         u3VP = loc(p3, "uVP"); u3LVP = loc(p3, "uLVP"); u3Sun = loc(p3, "uSun"); u3SunCol = loc(p3, "uSunCol"); u3Cam = loc(p3, "uCam"); u3Fog = loc(p3, "uFog");
         u3Top = loc(p3, "uSkyTop"); u3Gnd = loc(p3, "uGround"); u3FogK = loc(p3, "uFogK"); u3Amb = loc(p3, "uAmb"); u3Mode = loc(p3, "uMode");
-        u3Shadow = loc(p3, "uShadow"); u3Texel = loc(p3, "uTexel"); u3Sh = loc(p3, "uSh");
-        pS = program(Shaders.SHADOW_VS, Shaders.SHADOW_FS); uSLVP = loc(pS, "uLVP");
+        u3Model = loc(p3, "uModel"); u3Team = loc(p3, "uTeam"); u3Shadow = loc(p3, "uShadow"); u3Texel = loc(p3, "uTexel"); u3Sh = loc(p3, "uSh");
+        pS = program(Shaders.SHADOW_VS, Shaders.SHADOW_FS); uSLVP = loc(pS, "uLVP"); uSModel = loc(pS, "uModel");
         pK = program(Shaders.SKY_VS, Shaders.SKY_FS);
         initShadow();
         p2 = program(
@@ -149,7 +150,7 @@ final class Gfx {
         lvp = mul(ortho(-R, R, -R, R, 1, 2 * R + 40), lookAt(cx + map.sunX / sl * d, map.sunY / sl * d, cz + map.sunZ / sl * d, cx, 0, cz));
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shFbo); GLES30.glViewport(0, 0, SH, SH);
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT); GLES30.glEnable(GLES30.GL_DEPTH_TEST); GLES30.glDisable(GLES30.GL_BLEND);
-        GLES30.glUseProgram(pS); GLES30.glUniformMatrix4fv(uSLVP, 1, false, lvp, 0);
+        GLES30.glUseProgram(pS); GLES30.glUniformMatrix4fv(uSLVP, 1, false, lvp, 0); GLES30.glUniformMatrix4fv(uSModel, 1, false, IDENT, 0);
         GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL); GLES30.glPolygonOffset(2f, 4f);
         return true;
     }
@@ -175,7 +176,7 @@ final class Gfx {
     void begin3D(float[] vp, GameMap map, float cx, float cy, float cz, float fogK, float amb, boolean viewSpaceLight) {
         GLES30.glUseProgram(p3);
         GLES30.glEnable(GLES30.GL_DEPTH_TEST); GLES30.glDisable(GLES30.GL_BLEND); GLES30.glDisable(GLES30.GL_CULL_FACE);
-        GLES30.glUniformMatrix4fv(u3VP, 1, false, vp, 0); GLES30.glUniformMatrix4fv(u3LVP, 1, false, lvp, 0);
+        GLES30.glUniformMatrix4fv(u3VP, 1, false, vp, 0); GLES30.glUniformMatrix4fv(u3Model, 1, false, IDENT, 0); GLES30.glUniform3f(u3Team, 0.3f, 0.3f, 0.3f); GLES30.glUniformMatrix4fv(u3LVP, 1, false, lvp, 0);
         if (viewSpaceLight) GLES30.glUniform3f(u3Sun, 0.3f, 0.8f, 0.5f); else GLES30.glUniform3f(u3Sun, map.sunX, map.sunY, map.sunZ);
         rgbU(u3SunCol, map.sunCol); GLES30.glUniform3f(u3Cam, cx, cy, cz); rgbU(u3Fog, map.fog); rgbU(u3Top, map.skyTop); rgbU(u3Gnd, map.floorA);
         GLES30.glUniform1f(u3FogK, fogK); GLES30.glUniform1f(u3Amb, amb); GLES30.glUniform1f(u3Texel, 1f / SH);
@@ -184,6 +185,37 @@ final class Gfx {
     }
     /** 0 мир, 1 оружие, 2 персонаж */
     void setMode(int mode, boolean shadow) { GLES30.glUniform1i(u3Mode, mode); GLES30.glUniform1f(u3Shadow, shadow && shadowOk ? 1f : 0f); }
+
+    /** загрузка выпеченных моделей в GPU (после Models.loadProps) */
+    void uploadProps() {
+        GLES30.glGenBuffers(Models.P_COUNT, propVbo, 0); GLES30.glGenBuffers(Models.P_COUNT, propIbo, 0);
+        for (int i = 0; i < Models.P_COUNT; i++) {
+            if (Models.PV[i] == null) continue;
+            float[] v = Models.PV[i]; short[] ix = Models.PI[i];
+            FloatBuffer fb = ByteBuffer.allocateDirect(v.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer(); fb.put(v); fb.position(0);
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, propVbo[i]); GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, v.length * 4, fb, GLES30.GL_STATIC_DRAW);
+            java.nio.ShortBuffer sb = ByteBuffer.allocateDirect(ix.length * 2).order(ByteOrder.nativeOrder()).asShortBuffer(); sb.put(ix); sb.position(0);
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, propIbo[i]); GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, ix.length * 2, sb, GLES30.GL_STATIC_DRAW);
+        }
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0); uploaded = true;
+    }
+    static final float[][] TEAMCOL = {{0.17f, 0.30f, 0.52f}, {0.56f, 0.21f, 0.13f}};
+    /** рисует экземпляры выпеченных моделей; shadow — в теневом проходе (программа pS уже активна) */
+    void drawProps(Models.InstList il, boolean shadow) {
+        if (!uploaded) return;
+        int uM = shadow ? uSModel : u3Model;
+        for (int i = 0; i < il.n; i++) {
+            Models.Inst in = il.a.get(i); if (Models.PV[in.prop] == null) continue;
+            GLES30.glUniformMatrix4fv(uM, 1, false, in.m, 0);
+            if (!shadow && in.team >= 0) { float[] c = TEAMCOL[in.team & 1]; GLES30.glUniform3f(u3Team, c[0], c[1], c[2]); }
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, propVbo[in.prop]); attribs();
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, propIbo[in.prop]);
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, Models.PI[in.prop].length, GLES30.GL_UNSIGNED_SHORT, 0);
+        }
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0);
+        GLES30.glUniformMatrix4fv(uM, 1, false, IDENT, 0);
+    }
+    boolean uploaded;
 
     private void attribs() {
         GLES30.glEnableVertexAttribArray(0); GLES30.glEnableVertexAttribArray(1); GLES30.glEnableVertexAttribArray(2);

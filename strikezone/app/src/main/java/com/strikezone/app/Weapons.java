@@ -73,8 +73,8 @@ final class Weapons {
         switch (w) {
             case KNIFE:
                 m.push(); m.rotX(8);
-                m.box(0, 0, 0.0f, 0.027f, 0.031f, 0.125f, 0x1b1c20);                          // рукоять вдоль оси
-                for (int i = 0; i < 6; i++) m.box(0, 0, -0.045f + i * 0.019f, 0.03f, 0.034f, 0.006f, 0x2c2e34);
+                m.box(0, 0, 0.0f, 0.036f, 0.04f, 0.125f, 0x1b1c20);                          // рукоять вдоль оси
+                for (int i = 0; i < 6; i++) m.box(0, 0, -0.045f + i * 0.019f, 0.039f, 0.043f, 0.006f, 0x2c2e34);
                 m.box(0, 0, 0.069f, 0.034f, 0.038f, 0.014f, steel);                           // навершие
                 m.box(0, 0, -0.068f, 0.03f, 0.056f, 0.012f, steel); m.box(0, 0, -0.0745f, 0.032f, 0.052f, 0.004f, acc);    // гарда
                 m.box(0, 0.006f, -0.19f, 0.0095f, 0.044f, 0.235f, 0xc8ced6);                  // клинок
@@ -123,7 +123,7 @@ final class Weapons {
                 m.box(0, 0.03f, 0.22f, 0.032f, 0.04f, 0.14f, dark); m.box(0, 0.0f, 0.305f, 0.042f, 0.075f, 0.022f, acc);
                 m.box(0, 0.032f, 0.13f, 0.02f, 0.02f, 0.06f, black);
                 m.box(0, 0.083f, -0.2f, 0.01f, 0.02f, 0.015f, acc); m.box(0, 0.083f, 0.0f, 0.02f, 0.02f, 0.012f, black);
-                m.push(); m.translate(0, -0.015f, -0.2f); m.boxB(0, -0.05f, 0, 0.026f, 0.05f, 0.03f, dark); m.pop();          // передняя рукоять
+                m.push(); m.translate(0, -0.015f, -0.2f); m.boxB(0, -0.1f, 0, 0.038f, 0.1f, 0.04f, dark); m.box(0, -0.102f, 0, 0.042f, 0.008f, 0.044f, acc); m.pop();          // передняя рукоять
                 break;
             case AR7:
                 m.box(0, 0.03f, -0.06f, 0.048f, 0.082f, 0.36f, body);
