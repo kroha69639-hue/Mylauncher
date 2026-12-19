@@ -37,7 +37,7 @@ final class Hands {
 
     /** ставит кисть в текущей системе и рисует рукав от запястья */
     private static void hand(Mesh m, Models.InstList il, int prop, float R, int mode, boolean left, int sleeve) {
-        il.add(prop, -1, m.mat16());
+        il.add(prop, -1, m);
         float s = left ? -1f : 1f;
         float hx, hy, hz;
         if (mode == 0) { hx = R + 0.010f; hy = -0.004f; hz = 0.036f; } else { hx = 0.008f; hy = -(R + 0.014f); hz = 0.02f; }

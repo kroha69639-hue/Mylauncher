@@ -15,6 +15,7 @@ final class Mesh {
     float[] mat16() {
         return new float[]{m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, m[3], m[7], m[11], 1};
     }
+    void mat16Into(float[] t) { t[0] = m[0]; t[1] = m[4]; t[2] = m[8]; t[3] = 0; t[4] = m[1]; t[5] = m[5]; t[6] = m[9]; t[7] = 0; t[8] = m[2]; t[9] = m[6]; t[10] = m[10]; t[11] = 0; t[12] = m[3]; t[13] = m[7]; t[14] = m[11]; t[15] = 1; }
     /** добавить индексированную модель с текущим преобразованием (для стенда проверки) */
     void addIndexed(float[] src, short[] idx) {
         for (short ix : idx) { int o = (ix & 0xffff) * STRIDE; vert(src[o], src[o + 1], src[o + 2], src[o + 3], src[o + 4], src[o + 5], src[o + 6], src[o + 7], src[o + 8], src[o + 9]); }

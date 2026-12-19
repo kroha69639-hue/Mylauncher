@@ -16,7 +16,7 @@ final class Gfx {
     int p3, p2, vboStatic, vboDyn, staticVerts;
     int u3VP, u3LVP, u3Sun, u3SunCol, u3Cam, u3Fog, u3Top, u3Gnd, u3FogK, u3Amb, u3Mode, u3Shadow, u3Texel, u3Sh, u2Res, u2Tex;
     int u3Model, u3Team, uSModel; int[] propVbo = new int[Models.P_COUNT], propIbo = new int[Models.P_COUNT]; static final float[] IDENT = {1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
-    int pS, pK, uSLVP, shTex, shFbo; boolean shadowOk; float[] lvp = new float[16]; static final int SH = 2048;
+    int pS, pK, uSLVP, shTex, shFbo; boolean shadowOk; float[] lvp = new float[16]; int SH = 2048, qual = 2, u3Q;
     static int loc(int p, String n) { return GLES30.glGetUniformLocation(p, n); }
     int fontTex, radarTex = 0, curTex;
     float screenW, screenH;
@@ -52,7 +52,7 @@ final class Gfx {
         p3 = program(Shaders.WORLD_VS, Shaders.WORLD_FS);
         u3VP = loc(p3, "uVP"); u3LVP = loc(p3, "uLVP"); u3Sun = loc(p3, "uSun"); u3SunCol = loc(p3, "uSunCol"); u3Cam = loc(p3, "uCam"); u3Fog = loc(p3, "uFog");
         u3Top = loc(p3, "uSkyTop"); u3Gnd = loc(p3, "uGround"); u3FogK = loc(p3, "uFogK"); u3Amb = loc(p3, "uAmb"); u3Mode = loc(p3, "uMode");
-        u3Model = loc(p3, "uModel"); u3Team = loc(p3, "uTeam"); u3Shadow = loc(p3, "uShadow"); u3Texel = loc(p3, "uTexel"); u3Sh = loc(p3, "uSh");
+        u3Model = loc(p3, "uModel"); u3Team = loc(p3, "uTeam"); u3Q = loc(p3, "uQ"); u3Shadow = loc(p3, "uShadow"); u3Texel = loc(p3, "uTexel"); u3Sh = loc(p3, "uSh");
         pS = program(Shaders.SHADOW_VS, Shaders.SHADOW_FS); uSLVP = loc(pS, "uLVP"); uSModel = loc(pS, "uModel");
         pK = program(Shaders.SKY_VS, Shaders.SKY_FS);
         initShadow();
@@ -102,14 +102,71 @@ final class Gfx {
     }
 
     // ------------------------------------------------------------------ 3D
+    // статичная карта разбита на куски по сетке: невидимые не рисуем
+    static final float CS = 12f; int nCh; int[] chStart, chCount; float[] chCx, chCz, chR;
     void uploadStatic(Mesh m) {
+        final int ST = Mesh.STRIDE, tris = m.n / (ST * 3);
+        int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE; int[] key = new int[tris * 2];
+        for (int t = 0; t < tris; t++) {
+            float cx = 0, cz = 0; for (int k = 0; k < 3; k++) { cx += m.v[(t * 3 + k) * ST]; cz += m.v[(t * 3 + k) * ST + 2]; }
+            int gx = (int) Math.floor(cx / 3 / CS), gz = (int) Math.floor(cz / 3 / CS); key[t * 2] = gx; key[t * 2 + 1] = gz;
+            minX = Math.min(minX, gx); maxX = Math.max(maxX, gx); minZ = Math.min(minZ, gz); maxZ = Math.max(maxZ, gz);
+        }
+        if (tris == 0) { staticVerts = 0; nCh = 0; return; }
+        int gw = maxX - minX + 1, gh = maxZ - minZ + 1, cells = gw * gh; int[] cnt = new int[cells + 1];
+        for (int t = 0; t < tris; t++) cnt[(key[t * 2 + 1] - minZ) * gw + (key[t * 2] - minX) + 1]++;
+        for (int i = 0; i < cells; i++) cnt[i + 1] += cnt[i];
+        float[] out = new float[m.n]; int[] pos = new int[cells]; float[] bx0 = new float[cells], bx1 = new float[cells], bz0 = new float[cells], bz1 = new float[cells];
+        java.util.Arrays.fill(bx0, 1e9f); java.util.Arrays.fill(bz0, 1e9f); java.util.Arrays.fill(bx1, -1e9f); java.util.Arrays.fill(bz1, -1e9f);
+        for (int t = 0; t < tris; t++) {
+            int c = (key[t * 2 + 1] - minZ) * gw + (key[t * 2] - minX); int d = (cnt[c] + pos[c]++) * 3 * ST;
+            System.arraycopy(m.v, t * 3 * ST, out, d, 3 * ST);
+            for (int k = 0; k < 3; k++) { float x = m.v[(t * 3 + k) * ST], z = m.v[(t * 3 + k) * ST + 2]; bx0[c] = Math.min(bx0[c], x); bx1[c] = Math.max(bx1[c], x); bz0[c] = Math.min(bz0[c], z); bz1[c] = Math.max(bz1[c], z); }
+        }
+        int ne = 0; for (int c = 0; c < cells; c++) if (pos[c] > 0) ne++;
+        nCh = ne; chStart = new int[ne]; chCount = new int[ne]; chCx = new float[ne]; chCz = new float[ne]; chR = new float[ne]; int q = 0;
+        for (int c = 0; c < cells; c++) if (pos[c] > 0) {
+            chStart[q] = cnt[c] * 3; chCount[q] = pos[c] * 3; chCx[q] = (bx0[c] + bx1[c]) / 2; chCz[q] = (bz0[c] + bz1[c]) / 2;
+            chR[q] = 0.5f * (float) Math.hypot(bx1[c] - bx0[c], bz1[c] - bz0[c]) + 0.5f; q++;
+        }
         FloatBuffer fb = ByteBuffer.allocateDirect(m.n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
-        fb.put(m.v, 0, m.n); fb.position(0);
+        fb.put(out, 0, m.n); fb.position(0);
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboStatic);
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, m.n * 4, fb, GLES30.GL_STATIC_DRAW);
         staticVerts = m.n / Mesh.STRIDE;
     }
+    int lastStaticDraw;
+    /** рисует только кусочки карты в конусе обзора (по XZ) и ближе far */
+    void drawStaticView(float ex, float ez, float yaw, float fov, float aspect, float far) {
+        if (staticVerts == 0) return; if (nCh == 0) { drawStatic(); return; }
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboStatic); attribs();
+        float fx = (float) Math.sin(yaw), fz = -(float) Math.cos(yaw), rx = -fz, rz = fx;
+        float th = (float) Math.tan(Math.toRadians(fov) / 2) * aspect * 1.35f + 0.2f; int runS = -1, runC = 0, drawn = 0;
+        for (int i = 0; i < nCh; i++) {
+            float dx = chCx[i] - ex, dz = chCz[i] - ez, r = chR[i], fw = dx * fx + dz * fz, lat = Math.abs(dx * rx + dz * rz);
+            boolean vis = fw > -r && fw - r < far && lat < fw * th + r * 1.5f + 3f;
+            if (vis) { if (runS < 0) { runS = chStart[i]; runC = chCount[i]; } else if (runS + runC == chStart[i]) runC += chCount[i]; else { GLES30.glDrawArrays(GLES30.GL_TRIANGLES, runS, runC); drawn += runC; runS = chStart[i]; runC = chCount[i]; } }
+        }
+        if (runS >= 0) { GLES30.glDrawArrays(GLES30.GL_TRIANGLES, runS, runC); drawn += runC; }
+        lastStaticDraw = drawn;
+    }
+    /** для теней: куски в радиусе range вокруг камеры */
+    void drawStaticNear(float ex, float ez, float range) {
+        if (staticVerts == 0) return; if (nCh == 0 || range <= 0) { drawStatic(); return; }
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboStatic); attribs(); int runS = -1, runC = 0;
+        for (int i = 0; i < nCh; i++) {
+            float dx = chCx[i] - ex, dz = chCz[i] - ez; boolean vis = Math.hypot(dx, dz) - chR[i] < range;
+            if (vis) { if (runS < 0) { runS = chStart[i]; runC = chCount[i]; } else if (runS + runC == chStart[i]) runC += chCount[i]; else { GLES30.glDrawArrays(GLES30.GL_TRIANGLES, runS, runC); runS = chStart[i]; runC = chCount[i]; } }
+        }
+        if (runS >= 0) GLES30.glDrawArrays(GLES30.GL_TRIANGLES, runS, runC);
+    }
 
+    /** меняет размер карты теней (пересоздаёт хранилище глубины) */
+    void setShadowSize(int sz) {
+        if (sz == SH || shTex == 0) return; SH = sz;
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shTex);
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_DEPTH_COMPONENT24, SH, SH, 0, GLES30.GL_DEPTH_COMPONENT, GLES30.GL_UNSIGNED_INT, null);
+    }
     void initShadow() {
         int[] t = new int[1]; GLES30.glGenTextures(1, t, 0); shTex = t[0];
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shTex);
@@ -179,7 +236,7 @@ final class Gfx {
         GLES30.glUniformMatrix4fv(u3VP, 1, false, vp, 0); GLES30.glUniformMatrix4fv(u3Model, 1, false, IDENT, 0); GLES30.glUniform3f(u3Team, 0.3f, 0.3f, 0.3f); GLES30.glUniformMatrix4fv(u3LVP, 1, false, lvp, 0);
         if (viewSpaceLight) GLES30.glUniform3f(u3Sun, 0.3f, 0.8f, 0.5f); else GLES30.glUniform3f(u3Sun, map.sunX, map.sunY, map.sunZ);
         rgbU(u3SunCol, map.sunCol); GLES30.glUniform3f(u3Cam, cx, cy, cz); rgbU(u3Fog, map.fog); rgbU(u3Top, map.skyTop); rgbU(u3Gnd, map.floorA);
-        GLES30.glUniform1f(u3FogK, fogK); GLES30.glUniform1f(u3Amb, amb); GLES30.glUniform1f(u3Texel, 1f / SH);
+        GLES30.glUniform1f(u3FogK, fogK); GLES30.glUniform1f(u3Amb, amb); GLES30.glUniform1f(u3Texel, 1f / SH); GLES30.glUniform1i(u3Q, qual);
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shTex); GLES30.glUniform1i(u3Sh, 1); GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
         setMode(viewSpaceLight ? 1 : 0, !viewSpaceLight);
     }

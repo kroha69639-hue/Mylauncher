@@ -22,11 +22,11 @@ final class Models {
         if (base > 0) loaded = true;
     }
 
-    static final class Inst { int prop, team; float[] m; }
+    static final class Inst { int prop, team; final float[] m = new float[16]; }
     static final class InstList {
         final ArrayList<Inst> a = new ArrayList<>(); int n;
         void clear() { n = 0; }
-        void add(int prop, int team, float[] m) { Inst i; if (n < a.size()) i = a.get(n); else { i = new Inst(); a.add(i); } i.prop = prop; i.team = team; i.m = m; n++; }
+        void add(int prop, int team, Mesh src) { Inst i; if (n < a.size()) i = a.get(n); else { i = new Inst(); a.add(i); } i.prop = prop; i.team = team; src.mat16Into(i.m); n++; }
     }
     /** для стенда проверки: разворачивает экземпляры в обычный меш */
     static void flatten(Mesh dst, InstList il) {
@@ -50,7 +50,7 @@ final class Models {
         if (!a.alive) { float f = Math.min(1f, a.deadT * 3f); m.rotX(90 * f); }
         float cyc = (a.walk * 2.2f / (float) (2 * Math.PI)); cyc -= Math.floor(cyc);
         int frame = a.alive && a.spd > 0.4f ? Math.min(7, (int) (cyc * 8)) : 8;
-        il.add(P_BODY + cls * 9 + frame, a.team, m.mat16());
+        il.add(P_BODY + cls * 9 + frame, a.team, m);
         if (a.alive) {
             m.push();
             float[] pr = PR[cls];

@@ -22,7 +22,16 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
     GameMap viewMap; int viewMapId = -1; int radarTex = -1;
     Game game; Game.Input in = new Game.Input();
     int selMap = 0, selDiff = 1, invWeapon = 4; boolean paused, shopOpen, rewardGiven;
-    int coins; float sens = 1f; boolean soundOn = true;
+    int menuShadowMap = -2; boolean shDirty = true; int coins; float sens = 1f; boolean soundOn = true;
+    // графика: «Оптимизация FPS» вкл — выбор качества и лимита; выкл — ULTRA без ограничений
+    boolean optOn = true, showFps = false; int quality = 2, fpsCap = 60; float fpsAvg = 60f; int frameNo = 0;
+    static final String[] QN = {"Низкая", "Средняя", "Высокая", "ULTRA"};
+    static final float[] RS = {0.62f, 0.8f, 1f, 1f};           // масштаб рендера
+    static final int[] SHS = {1024, 1536, 2048, 3072};          // размер карты теней
+    static final int[] SHE = {3, 2, 1, 1};                      // тени обновляются раз в N кадров
+    static final float[] SHR = {45f, 70f, 130f, 1000f};        // радиус теней вокруг камеры
+    static final float[] FAR = {75f, 110f, 190f, 300f};         // дальность прорисовки карты
+    int q() { return optOn ? quality : 3; }
     int[] own = new int[Weapons.COUNT], eq = new int[Weapons.COUNT];
     float tapX, tapY; boolean tapPending;
     // касания
@@ -35,12 +44,13 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         setEGLContextClientVersion(3); setEGLConfigChooser(8, 8, 8, 8, 16, 0);
         prefs = c.getSharedPreferences("sz", Context.MODE_PRIVATE);
         coins = prefs.getInt("coins", 1000); sens = prefs.getFloat("sens", 1f); soundOn = prefs.getBoolean("sound", true);
+        optOn = prefs.getBoolean("optOn", true); showFps = prefs.getBoolean("showFps", false); quality = prefs.getInt("quality", 2); fpsCap = prefs.getInt("fpsCap", 60);
         for (int i = 0; i < Weapons.COUNT; i++) { own[i] = prefs.getInt("own" + i, 1) | 1; eq[i] = prefs.getInt("eq" + i, 0); }
         setRenderer(this); setPreserveEGLContextOnPause(true);
     }
 
     void save() {
-        SharedPreferences.Editor e = prefs.edit(); e.putInt("coins", coins).putFloat("sens", sens).putBoolean("sound", soundOn);
+        SharedPreferences.Editor e = prefs.edit(); e.putInt("coins", coins).putFloat("sens", sens).putBoolean("sound", soundOn).putBoolean("optOn", optOn).putBoolean("showFps", showFps).putInt("quality", quality).putInt("fpsCap", fpsCap);
         for (int i = 0; i < Weapons.COUNT; i++) e.putInt("own" + i, own[i]).putInt("eq" + i, eq[i]);
         e.apply();
     }
@@ -49,7 +59,8 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
     @Override public boolean onTouchEvent(MotionEvent e) {
         final int act = e.getActionMasked(), ai = e.getActionIndex(), n = Math.min(e.getPointerCount(), 10);
         final int[] id = new int[n]; final float[] x = new float[n], y = new float[n];
-        for (int i = 0; i < n; i++) { id[i] = e.getPointerId(i); x[i] = e.getX(i); y[i] = e.getY(i); }
+        final float kx = w > 0 && getWidth() > 0 ? (float) w / getWidth() : 1f, ky = h > 0 && getHeight() > 0 ? (float) h / getHeight() : 1f;
+        for (int i = 0; i < n; i++) { id[i] = e.getPointerId(i); x[i] = e.getX(i) * kx; y[i] = e.getY(i) * ky; }
         queueEvent(() -> touch(act, ai, id, x, y));
         return true;
     }
@@ -61,6 +72,14 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         });
         return true;
     }
+    @Override protected void onSizeChanged(int nw, int nh, int ow, int oh) { super.onSizeChanged(nw, nh, ow, oh); applyScale(); }
+    /** масштаб рендера: поверхность меньше экрана на низких настройках (в потоке UI) */
+    void applyScale() {
+        final float sc = RS[q()];
+        post(() -> { int vw = getWidth(), vh = getHeight(); if (vw <= 0 || vh <= 0) return;
+            if (sc >= 0.999f) getHolder().setSizeFromLayout(); else getHolder().setFixedSize(Math.round(vw * sc), Math.round(vh * sc)); });
+    }
+    void applyQuality() { menuShadowMap = -2; shDirty = true; g.qual = q(); g.setShadowSize(SHS[q()]); applyScale(); }
     void pauseGame() { if (screen == GAME) paused = true; save(); }
 
     private boolean inCircle(float x, float y, float cx, float cy, float r) { float dx = x - cx, dy = y - cy; return dx * dx + dy * dy <= r * r; }
@@ -120,7 +139,7 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     // ------------------------------------------------------------------ GL
     @Override public void onSurfaceCreated(GL10 gl, EGLConfig c) {
-        g.init(); sfx = null; sfxReady = false; last = System.nanoTime(); viewMapId = -1; radarTex = -1;
+        g.SH = SHS[q()]; g.init(); g.qual = q(); menuShadowMap = -2; shDirty = true; sfx = null; sfxReady = false; last = System.nanoTime(); viewMapId = -1; radarTex = -1;
         afterLoad = screen == GAME ? GAME : MENU; screen = LOADING; loadStep = 0; loadT = 0;
     }
     @Override public void onSurfaceChanged(GL10 gl, int ww, int hh) { w = ww; h = hh; S = hh / 720f; W = ww / S; H = 720; GLES30.glViewport(0, 0, ww, hh); }
@@ -134,13 +153,20 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     @Override public void onDrawFrame(GL10 gl) {
-        long now = System.nanoTime(); float dt = Math.min(0.05f, (now - last) / 1e9f); last = now; time += dt;
+        long now = System.nanoTime(); float dt = Math.min(0.05f, (now - last) / 1e9f); last = now; time += dt; frameNo++;
+        if (dt > 0.0005f) fpsAvg += (1f / Math.max(dt, 0.0005f) - fpsAvg) * 0.05f;
+        if (g.qual != q()) applyQuality();
         if (screen == LOADING) { drawLoading(dt); return; }
         if (screen != GAME) loadMap(screen == MENU ? 0 : selMap);
         GLES30.glClearColor(0, 0, 0, 1); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT | GLES30.GL_DEPTH_BUFFER_BIT);
         if (screen == GAME && game != null) drawGame(dt); else drawMenuScene();
+        if (showFps) { g.begin2D(w, h); txt("FPS " + Math.round(fpsAvg) + "  " + QN[q()], 14, 8, 24, 0xff7dff9a, 0); g.flush(); }
         if (sfx != null) sfx.on = soundOn;
         tapPending = false;
+        if (optOn && fpsCap > 0) {                      // лимит FPS (экономит батарею и нагрев)
+            long target = 1000000000L / fpsCap, el = System.nanoTime() - now;
+            if (el < target - 1500000L) { try { Thread.sleep((target - el) / 1000000L - 1); } catch (InterruptedException ignored) { } }
+        }
     }
 
     static final String[] TIPS = {"Попадание в голову наносит намного больше урона", "Броня поглощает половину урона", "Нож убивает за два удара и приносит больше денег",
@@ -190,7 +216,7 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float a = time * 0.12f, cx = viewMap.W / 2f, cz = viewMap.H / 2f, rr = Math.min(viewMap.W, viewMap.H) * 0.5f;
         float ex = cx + (float) Math.sin(a) * rr, ez = cz - (float) Math.cos(a) * rr, ey = 7f + (float) Math.sin(time * 0.1f) * 1.5f;
         float yaw = (float) Math.atan2(cx - ex, -(cz - ez)) + 0.25f, pit = -0.22f, asp = (float) w / h;
-        if (g.shadowBegin(viewMap)) { g.drawStatic(); g.shadowEnd(w, h); }
+        if (menuShadowMap != viewMapId && g.shadowBegin(viewMap)) { g.drawStatic(); g.shadowEnd(w, h); menuShadowMap = viewMapId; shDirty = true; }
         GLES30.glViewport(0, 0, w, h);
         g.drawSky(viewMap, yaw, pit, 65, asp, time);
         float[] vp = Gfx.mul(Gfx.perspective(65, asp, 0.2f, 300f), Gfx.view(ex, ey, ez, yaw, pit));
@@ -297,14 +323,28 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     void uiSettings() {
         coinsBar(); txt("НАСТРОЙКИ", 60, 30, 54, 0xffffffff, 0);
-        txt("Чувствительность: " + String.format(java.util.Locale.US, "%.1f", sens), 60, 150, 34, 0xffffffff, 0);
-        if (button(520, 140, 70, 60, "-", 0xcc33415a, 36)) { sens = Math.max(0.4f, sens - 0.1f); save(); }
-        if (button(610, 140, 70, 60, "+", 0xcc33415a, 36)) { sens = Math.min(3f, sens + 0.1f); save(); }
-        txt("Звук: " + (soundOn ? "вкл" : "выкл"), 60, 250, 34, 0xffffffff, 0);
-        if (button(520, 240, 160, 60, soundOn ? "Выключить" : "Включить", 0xcc33415a, 26)) { soundOn = !soundOn; save(); }
-        txt("Управление: левый стик - движение, правая часть - обзор,", 60, 380, 26, 0xccffffff, 0);
-        txt("большая кнопка - огонь. Головой урон выше. Нож убивает за 2 удара.", 60, 420, 26, 0xccffffff, 0);
-        if (button(60, 600, 260, 70, "Назад", 0xcc33415a, 30)) screen = MENU;
+        int B = 0xcc33415a, ON = 0xcc2f8f4e;
+        txt("Чувствительность: " + String.format(java.util.Locale.US, "%.1f", sens), 60, 120, 32, 0xffffffff, 0);
+        if (button(560, 112, 70, 54, "-", B, 34)) { sens = Math.max(0.4f, sens - 0.1f); save(); }
+        if (button(650, 112, 70, 54, "+", B, 34)) { sens = Math.min(3f, sens + 0.1f); save(); }
+        txt("Звук: " + (soundOn ? "вкл" : "выкл"), 60, 190, 32, 0xffffffff, 0);
+        if (button(560, 182, 160, 54, soundOn ? "Выключить" : "Включить", B, 24)) { soundOn = !soundOn; save(); }
+        txt("Оптимизация FPS: " + (optOn ? "вкл" : "выкл"), 60, 260, 32, 0xffffffff, 0);
+        if (button(560, 252, 220, 54, optOn ? "Выключить" : "Включить", optOn ? ON : B, 24)) { optOn = !optOn; save(); }
+        if (optOn) {
+            txt("Графика:", 60, 330, 32, 0xffffffff, 0);
+            for (int i = 0; i < 3; i++) if (button(560 + i * 175, 322, 165, 54, QN[i], quality == i ? ON : B, 24)) { quality = i; save(); }
+            txt("Лимит FPS:", 60, 400, 32, 0xffffffff, 0);
+            int[] caps = {30, 60};
+            for (int i = 0; i < 2; i++) if (button(560 + i * 175, 392, 165, 54, caps[i] + " FPS", fpsCap == caps[i] ? ON : B, 24)) { fpsCap = caps[i]; save(); }
+        } else {
+            txt("Режим ULTRA: лучшие тени, текстуры и дальность,", 60, 330, 28, 0xffffd24a, 0);
+            txt("без лимита FPS. Включите оптимизацию, если игра тормозит.", 60, 368, 28, 0xffffd24a, 0);
+        }
+        txt("Показывать FPS: " + (showFps ? "вкл" : "выкл"), 60, 470, 32, 0xffffffff, 0);
+        if (button(560, 462, 160, 54, showFps ? "Выключить" : "Включить", B, 24)) { showFps = !showFps; save(); }
+        txt("Управление: левый стик - движение, правая часть - обзор, большая кнопка - огонь.", 60, 545, 24, 0xccffffff, 0);
+        if (button(60, 610, 260, 70, "Назад", B, 30)) screen = MENU;
     }
 
     void uiResult() {
@@ -345,11 +385,11 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         GameMap m = gm.map;
         dyn.reset(); botI.clear(); drawActors(gm, va); fxMesh.reset(); Models.fx(fxMesh, gm);
         float asp = (float) w / h;
-        if (g.shadowBegin(m)) { g.drawStatic(); g.drawDyn(dyn); g.drawProps(botI, true); g.shadowEnd(w, h); }
+        if ((shDirty || frameNo % SHE[q()] == 0) && g.shadowBegin(m)) { shDirty = false; menuShadowMap = -2; g.drawStaticNear(ex, ez, SHR[q()]); g.drawDyn(dyn); g.drawProps(botI, true); g.shadowEnd(w, h); }
         GLES30.glViewport(0, 0, w, h);
         g.drawSky(m, yaw, pit, fov, asp, time);
-        float[] vp = Gfx.mul(Gfx.perspective(fov, asp, 0.08f, 300f), Gfx.view(ex, ey, ez, yaw, pit));
-        g.begin3D(vp, m, ex, ey, ez, 0.008f, 0.8f, false); g.drawStatic();
+        float[] vp = Gfx.mul(Gfx.perspective(fov, asp, 0.08f, FAR[q()] + 20f), Gfx.view(ex, ey, ez, yaw, pit));
+        g.begin3D(vp, m, ex, ey, ez, 0.008f, 0.8f, false); g.drawStaticView(ex, ez, yaw, fov, asp, FAR[q()]);
         g.setMode(2, true); g.drawDyn(dyn); g.drawProps(botI, false); g.setMode(0, false); g.drawDyn(fxMesh);
         if (va == p && p.alive && gm.scopeT < 0.6f) drawViewmodel(gm, p);
         g.begin2D(w, h); hud(gm, va); g.flush();
@@ -381,6 +421,9 @@ public class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (Actor a : gm.all) {
             if (a == va && a.player) continue;
             if (a == va && !a.alive) continue;
+            float ddx = a.x - va.x, ddz = a.z - va.z, dd2 = ddx * ddx + ddz * ddz;
+            if (dd2 > 625f) { float fwd = ddx * (float) Math.sin(va.yaw) - ddz * (float) Math.cos(va.yaw); if (fwd < 0) continue; }   // далеко и позади — не рисуем
+            if (dd2 > FAR[q()] * FAR[q()]) continue;
             Models.bot(dyn, botI, a, va.team, a == va);
         }
     }
