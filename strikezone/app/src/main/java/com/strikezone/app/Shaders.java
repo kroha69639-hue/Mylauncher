@@ -3,10 +3,9 @@ package com.strikezone.app;
 /** GLSL ES 3.00. Чистая Java: те же строки гоняются в WebGL2-стенде на компьютере. */
 final class Shaders {
     static final String NOISE =
-        "float hash(vec3 p){ p=fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }\n"
-      + "float vnoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);\n"
-      + " return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),\n"
-      + "            mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z); }\n"
+        "uniform sampler2D uNz;\n"
+      + "float hash(vec3 p){ p=fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }\n"
+      + "float vnoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f); vec2 uv=i.xy+vec2(37.0,17.0)*i.z+f.xy; vec2 rg=textureLod(uNz,(uv+0.5)*0.00390625,0.0).xy; return mix(rg.x,rg.y,f.z); }\n"
       + "float fbm(vec3 p){ return vnoise(p)*0.55+vnoise(p*2.13)*0.3+vnoise(p*4.37)*0.15; }\n"
       + "vec3 lin(vec3 c){ return pow(c,vec3(2.2)); }\n"
       + "vec3 tone(vec3 c){ c=(c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14); return pow(clamp(c,0.0,1.0),vec3(1.0/2.2)); }\n";
@@ -75,7 +74,8 @@ final class Shaders {
       + " if(uMode==1&&k==26){ col+=alb*vec3(0.9,0.25,0.1)*pow(1.0-max(dot(n,L),0.0),3.0)*0.12*uAmb; }\n"
       + " if(uMode==2){ col+=alb*pow(1.0-max(dot(n,V),0.0),3.0)*0.12; }\n"
       + " else if(k==15){ vec3 R=reflect(-V,n); col+=mix(lin(uGround),lin(uSkyTop),clamp(R.y*0.5+0.5,0.0,1.0))*0.35; }\n"
-      + " float f=1.0-exp(-uFogK*length(vW-uCam)); col=mix(col,lin(uFog),clamp(f,0.0,1.0));\n"
+      + " if(uQ>=2&&uMode==0){ col+=alb*lin(uGround)*clamp(-n.y*0.5+0.25,0.0,0.5)*0.5*uAmb; }\n"
+      + " float fd=length(vW-uCam); float f=1.0-exp(-uFogK*fd); vec3 fc=lin(uFog); if(uQ>=2){ fc+=lin(uSunCol)*pow(max(dot(-V,L),0.0),8.0)*0.35*clamp(f,0.0,1.0); } col=mix(col,fc,clamp(f,0.0,1.0));\n"
       + " o=vec4(tone(col),1.0); }";
 
     static final String SHADOW_VS = "#version 300 es\nlayout(location=0) in vec3 aP; uniform mat4 uLVP; uniform mat4 uModel; void main(){ gl_Position=uLVP*uModel*vec4(aP,1.0); }";

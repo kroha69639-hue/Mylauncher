@@ -55,6 +55,7 @@ final class Gfx {
         u3Model = loc(p3, "uModel"); u3Team = loc(p3, "uTeam"); u3Q = loc(p3, "uQ"); u3Shadow = loc(p3, "uShadow"); u3Texel = loc(p3, "uTexel"); u3Sh = loc(p3, "uSh");
         pS = program(Shaders.SHADOW_VS, Shaders.SHADOW_FS); uSLVP = loc(pS, "uLVP"); uSModel = loc(pS, "uModel");
         pK = program(Shaders.SKY_VS, Shaders.SKY_FS);
+        makeNoise(); GLES30.glUseProgram(p3); GLES30.glUniform1i(loc(p3, "uNz"), 2); GLES30.glUseProgram(pK); GLES30.glUniform1i(loc(pK, "uNz"), 2);
         initShadow();
         p2 = program(
             "#version 300 es\nlayout(location=0) in vec2 aP; layout(location=1) in vec2 aT; layout(location=2) in vec4 aC;\n"
@@ -246,6 +247,22 @@ final class Gfx {
     void setMode(int mode, boolean shadow) { GLES30.glUniform1i(u3Mode, mode); GLES30.glUniform1f(u3Shadow, shadow && shadowOk ? 1f : 0f); }
 
     /** загрузка выпеченных моделей в GPU (после Models.loadProps) */
+    int noiseTex;
+    static short f2h(float f) { int b = Float.floatToIntBits(f), s = (b >>> 16) & 0x8000, e = ((b >>> 23) & 0xff) - 112, m = b & 0x7fffff; if (e <= 0) return (short) s; return (short) (s | (e << 10) | (m >> 13)); }
+    /** текстура значений шума 256x256 (RG16F): заменяет дорогие хеши в шейдере одним чтением */
+    void makeNoise() {
+        float[] r = new float[65536]; java.util.Random rnd = new java.util.Random(7);
+        for (int i = 0; i < r.length; i++) r[i] = rnd.nextFloat();
+        java.nio.ShortBuffer sb = ByteBuffer.allocateDirect(65536 * 4).order(ByteOrder.nativeOrder()).asShortBuffer();
+        for (int y = 0; y < 256; y++) for (int x = 0; x < 256; x++) { sb.put(f2h(r[y * 256 + x])); sb.put(f2h(r[((y + 17) & 255) * 256 + ((x + 37) & 255)])); }
+        sb.position(0);
+        int[] t = new int[1]; GLES30.glGenTextures(1, t, 0); noiseTex = t[0];
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, noiseTex);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT); GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT);
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RG16F, 256, 256, 0, GLES30.GL_RG, GLES30.GL_HALF_FLOAT, sb);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+    }
     void uploadProps() {
         GLES30.glGenBuffers(Models.P_COUNT, propVbo, 0); GLES30.glGenBuffers(Models.P_COUNT, propIbo, 0);
         for (int i = 0; i < Models.P_COUNT; i++) {
