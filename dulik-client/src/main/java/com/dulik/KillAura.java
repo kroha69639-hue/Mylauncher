@@ -50,7 +50,10 @@ final class KillAura extends Module {
     final Setting lHbox = Setting.num("Hitbox +", 0, 0.5, 0, 0.05);
     final Setting lCritOnly = Setting.bool("Only crits", false);
     final Setting lSprint = Setting.bool("Sprint reset", false);
-    final List<Setting> legit = List.of(lRange, lRot, lSpeed, lPrio, lFov, lPredict, lStyle, lRand, lTiming, lCps, lMaxCps, lExtra, lSwitch, lHbox, lCritOnly, lSprint);
+    final Setting lAim = Setting.mode("Aim point", 0, "Dynamic", "Chest", "Head");
+    final Setting lChance = Setting.num("Hit chance", 60, 100, 94, 1);
+    final Setting lOver = Setting.bool("Overshoot", true);
+    final List<Setting> legit = List.of(lRange, lRot, lSpeed, lAim, lPrio, lFov, lPredict, lStyle, lRand, lOver, lTiming, lCps, lMaxCps, lChance, lExtra, lSwitch, lHbox, lCritOnly, lSprint);
 
     // HVH
     final Setting hRange = Setting.num("Range", 3.0, 6.0, 4.5, 0.1);
@@ -68,12 +71,15 @@ final class KillAura extends Module {
     final Setting hPredict = Setting.bool("Predict", true);
     final Setting hHbox = Setting.num("Hitbox +", 0, 0.5, 0.1, 0.05);
     final Setting hSprint = Setting.bool("Sprint reset", true);
-    final List<Setting> hvh = List.of(hRange, hRot, hSilent, hSpeed, hAim, hPrio, hFov, hMulti, hTiming, hCps, hCrit, hRay, hPredict, hHbox, hSprint);
+    final Setting hStrafe = Setting.mode("Orbit", 1, "Off", "Orbit", "Orbit + jump");
+    final Setting hStrafeSpd = Setting.num("Orbit speed", 0.1, 1.0, 0.45, 0.05);
+    final Setting hStrafeR = Setting.num("Orbit radius", 1.5, 5.0, 3.0, 0.1);
+    final List<Setting> hvh = List.of(hRange, hRot, hSilent, hSpeed, hAim, hStrafe, hStrafeSpd, hStrafeR, hPrio, hFov, hMulti, hTiming, hCps, hCrit, hRay, hPredict, hHbox, hSprint);
 
     private Entity target;
     private float sY, sP; private boolean init;
     private int cd, reaction, ticks, multiIdx; private double thr = 0.95, ph1, ph2, ph3;
-    private int away, awayDir = 1; private float velY, velP; private double cpsAcc; private int lastHit = -100, gap;
+    private int strafeDir = 1; private int away, awayDir = 1; private float velY, velP; private double cpsAcc; private int lastHit = -100, gap;
 
     KillAura() { super("KillAura", "Combat", "Auto attack. Right click: Legit / HVH settings"); }
 
@@ -118,7 +124,17 @@ final class KillAura extends Module {
         double w = bb.getXsize(), h = bb.getYsize(), t = ticks, k = lRand.d() / 50.0;
         double fy = 0.62 + 0.14 * k * Math.sin(t * 0.07 + ph2);
         double ox = 0.16 * k * w * Math.sin(t * 0.11 + ph1), oz = 0.16 * k * w * Math.sin(t * 0.09 + ph3);
-        Vec3 aim = new Vec3(bb.getCenter().x + ox, bb.minY + h * fy, bb.getCenter().z + oz);
+        Vec3 aim;
+        if (lAim.i() == 0) {
+            // ближайшая к перекрестию точка хитбокса: если уже наведён, почти не крутится (как живая рука)
+            Vec3 eye = p.getEyePosition();
+            double yr = Math.toRadians(sY), pr = Math.toRadians(sP), cp = Math.cos(pr);
+            Vec3 look = new Vec3(-Math.sin(yr) * cp, -Math.sin(pr), Math.cos(yr) * cp);
+            Vec3 ray = eye.add(look.scale(eye.distanceTo(bb.getCenter())));
+            AABB in = bb.deflate(w * 0.18, h * 0.12, w * 0.18);
+            aim = Modules2.closest(in, ray).add(ox * 0.3, (fy - 0.62) * h * 0.3, oz * 0.3);
+        } else if (lAim.i() == 2) aim = new Vec3(bb.getCenter().x + ox, bb.maxY - 0.18 + 0.05 * Math.sin(t * 0.09 + ph2), bb.getCenter().z + oz);
+        else aim = new Vec3(bb.getCenter().x + ox, bb.minY + h * fy, bb.getCenter().z + oz);
         if (lPredict.b()) { Vec3 v = target.getDeltaMovement(); aim = aim.add(v.x * 1.5, 0, v.z * 1.5); }
         float[] to = Util.anglesTo(p, aim);
         if (away > 0) { to[0] += awayDir * (9f + Util.RND.nextFloat() * 6f); to[1] += (Util.RND.nextFloat() - 0.3f) * 5f; away--; }
@@ -138,6 +154,7 @@ final class KillAura extends Module {
             if (st == 2) step = Math.min(dist, max);
             ky = dy * step / dist; kp = dp * step / dist;
         }
+        if (lOver.b() && dist < 3.5f && Math.abs(dy) < 2.5f && Util.RND.nextInt(40) == 0) { ky += Math.signum(dy) * (0.8f + Util.RND.nextFloat() * 1.6f); kp += (Util.RND.nextFloat() - 0.5f) * 1.2f; }
         ky += (Util.RND.nextFloat() - 0.5f) * 0.15f * rk; kp += (Util.RND.nextFloat() - 0.5f) * 0.10f * rk;
         ky = Util.snapGcd(mc, ky); kp = Util.snapGcd(mc, kp);
         sY += ky; sP = Mth.clamp(sP + kp, -90f, 90f);
@@ -171,11 +188,29 @@ final class KillAura extends Module {
             sY += ky; sP = Mth.clamp(sP + kp, -90f, 90f);
         }
         SilentRot.active = silent;
+        orbit(mc, p, bb);
         // авто-прыжок для критов: прыгаем, когда цель в радиусе
         if (hCrit.i() == 2 && p.onGround() && !p.isInWater() && Modules2.closest(bb, eye).distanceToSqr(eye) <= hRange.d() * hRange.d()) {
             Vec3 m = p.getDeltaMovement(); p.setDeltaMovement(m.x, 0.42, m.z);
         }
         apply(p, silent);
+    }
+
+    /** Бег по кругу вокруг цели: касательное движение + поправка на радиус. */
+    private void orbit(Minecraft mc, LocalPlayer p, AABB bb) {
+        if (hStrafe.i() == 0 || p.isInWater() || p.isFallFlying()) return;
+        Vec3 c = bb.getCenter(); double dx = c.x - p.getX(), dz = c.z - p.getZ(), d = Math.hypot(dx, dz);
+        if (d > hRange.d() + 3 || d < 0.05) return;
+        if (p.horizontalCollision) strafeDir = -strafeDir;
+        double a = Math.atan2(dz, dx);
+        double tx = Math.cos(a + strafeDir * Math.PI / 2), tz = Math.sin(a + strafeDir * Math.PI / 2);
+        double rad = Mth.clamp((d - hStrafeR.d()) * 0.9, -1, 1);
+        double vx = tx + Math.cos(a) * rad, vz = tz + Math.sin(a) * rad, n = Math.hypot(vx, vz);
+        double sp = hStrafeSpd.d();
+        Vec3 m = p.getDeltaMovement();
+        double y = m.y;
+        if (hStrafe.i() == 2 && p.onGround()) y = 0.42;
+        p.setDeltaMovement(vx / n * sp, y, vz / n * sp);
     }
 
     /** Нет цели: вернуть серверный поворот к камере плавно, без резкого щелчка. */
@@ -206,7 +241,7 @@ final class KillAura extends Module {
             if (cpsAcc < 1) return; cpsAcc -= 1;
         } else {
             if (p.getAttackStrengthScale(0.5f) < thr) return;
-            if (Util.RND.nextInt(25) == 0) { cd = 1 + Util.RND.nextInt(3); return; }
+            if (Util.RND.nextInt(25) == 0 || Util.RND.nextInt(100) >= lChance.d()) { cd = 1 + Util.RND.nextInt(3); return; }
         }
         if (lCritOnly.b() && (p.onGround() || p.fallDistance <= 0 || p.getDeltaMovement().y >= 0)) return;
         if (lSprint.b()) p.setSprinting(false);

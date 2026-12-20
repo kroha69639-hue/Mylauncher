@@ -14,6 +14,7 @@ public class DulikClient implements ClientModInitializer {
         ClientTickEvents.START_CLIENT_TICK.register(ModuleManager::pre);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (mc.getWindow() == null) return;
+            if (mc.screen != null && mc.screen.getClass() == net.minecraft.client.gui.screens.TitleScreen.class) mc.setScreen(new TitleMenu());
             ModuleManager.tick(mc);
             long h = mc.getWindow().handle();
             boolean down = GLFW.glfwGetKey(h, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
