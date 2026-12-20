@@ -3,7 +3,7 @@
     {
       "type": "ttf",
       "file": "actest:xsans.ttf",
-      "size": 13.0,
+      "size": 11.0,
       "oversample": 6.0,
       "shift": [0.0, 0.0]
     }
