@@ -59,6 +59,10 @@ final class Hud {
                 String hp = String.format(Locale.ROOT, "%.1f", le.getHealth()); Draw.text(g, hp, x + w - 6 - Draw.tw(hp), y + 4, acc);
             }
         }
+        Mods2.Keystrokes ks = ModuleManager.get(Mods2.Keystrokes.class); if (ks != null && ks.on) ks.draw(g, mc, acc);
+        Mods2.Radar rd = ModuleManager.get(Mods2.Radar.class); if (rd != null && rd.on) rd.draw(g, mc, acc);
+        Mods2.PotionHud ph = ModuleManager.get(Mods2.PotionHud.class); if (ph != null && ph.on) ph.draw(g, mc, acc);
+        Mods2.Crosshair ch = ModuleManager.get(Mods2.Crosshair.class); if (ch != null && ch.on) ch.draw(g, mc, acc);
         Mods.ArmorHud ah = ModuleManager.get(Mods.ArmorHud.class);
         if (ah != null && ah.on) {
             EquipmentSlot[] sl = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};

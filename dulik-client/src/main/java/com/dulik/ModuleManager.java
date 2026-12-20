@@ -10,14 +10,18 @@ public final class ModuleManager {
     static {
         // Combat
         ALL.add(new KillAura()); ALL.add(new Mods.TriggerBot()); ALL.add(new Mods.Criticals()); ALL.add(new Mods.AutoWeapon());
+        ALL.add(new Mods2.Velocity()); ALL.add(new Mods2.AutoClicker()); ALL.add(new Mods2.Reach()); ALL.add(new Mods2.AutoTotem());
         // Movement
         ALL.add(new Mods.Sprint()); ALL.add(new Mods.Speed()); ALL.add(new Mods.Fly()); ALL.add(new Mods.Step()); ALL.add(new Mods.Spider()); ALL.add(new Mods.Jesus());
+        ALL.add(new Mods2.HighJump()); ALL.add(new Mods2.Glide()); ALL.add(new Mods2.AutoWalk()); ALL.add(new Mods2.Sneak());
         // Player
         ALL.add(new Mods.NoFall()); ALL.add(new Mods.Scaffold()); ALL.add(new Mods.AutoRespawn()); ALL.add(new Mods.AntiAFK());
+        ALL.add(new Mods2.AutoEat()); ALL.add(new Mods2.AutoArmor());
         // Misc
-        ALL.add(new Mods.Nuker()); ALL.add(new Mods.AutoTool()); ALL.add(new Mods.Spinbot()); ALL.add(new Mods.Spammer());
+        ALL.add(new Mods.Nuker()); ALL.add(new Mods.AutoTool()); ALL.add(new Mods.Spinbot()); ALL.add(new Mods.Spammer()); ALL.add(new Mods2.Panic());
         // Visuals
         ALL.add(new Patrick()); ALL.add(new Mods.Esp()); ALL.add(new Mods.Fullbright()); ALL.add(new Mods.HudMod()); ALL.add(new Mods.TargetHud()); ALL.add(new Mods.ArmorHud());
+        ALL.add(new Mods2.Zoom()); ALL.add(new Mods2.NoBob()); ALL.add(new Mods2.Keystrokes()); ALL.add(new Mods2.Radar()); ALL.add(new Mods2.PotionHud()); ALL.add(new Mods2.Crosshair());
     }
     private ModuleManager() {}
 
