@@ -30,6 +30,8 @@ final class KillAura extends Module {
     final Setting rand = add(Setting.num("Случайность", 0, 100, 50, 5));
     final Setting timing = add(Setting.mode("Тайминг", 0, "Кулдаун", "CPS"));
     final Setting cps = add(Setting.num("CPS", 4, 20, 10, 1));
+    final Setting maxCps = add(Setting.num("Макс. CPS", 1, 20, 6, 1));
+    final Setting extra = add(Setting.num("Доп. задержка", 0, 10, 2, 1));
     final Setting swDelay = add(Setting.num("Смена цели", 0, 20, 4, 1));
     final Setting players = add(Setting.bool("Игроки", true));
     final Setting mobs = add(Setting.bool("Мобы", true));
@@ -37,7 +39,7 @@ final class KillAura extends Module {
     private Entity target;
     private float sY, sP; private boolean init;
     private int cd, reaction, ticks; private double thr = 0.95, ph1, ph2, ph3;
-    private int lastId = -1, away, awayDir = 1, switchCd; private float velY, velP; private double cpsAcc;
+    private int lastId = -1, away, awayDir = 1, switchCd; private float velY, velP; private double cpsAcc; private int lastHit = -100, gap;
 
     KillAura() { super("KillAura", "Бой", "Автоудар: тихая ротация, приоритет цели, проверка луча"); }
 
@@ -127,6 +129,7 @@ final class KillAura extends Module {
         if (target == null || mc.screen != null || reaction > 0 || cd > 0 || p.isUsingItem() || p.isSpectator()) return;
         double r = reach();
         int m = mode.i();
+        if (ticks - lastHit < gap) return;
         float yaw = rot.i() == 0 ? sY : p.getYRot(), pitch = rot.i() == 0 ? sP : p.getXRot();
         if (m != 2 && !rayHits(p, target, r, yaw, pitch)) return;
         if (m == 2 && Modules2.closest(target.getBoundingBox(), p.getEyePosition()).distanceToSqr(p.getEyePosition()) > r * r) return;
@@ -138,6 +141,7 @@ final class KillAura extends Module {
             if (m == 0 && Util.RND.nextInt(25) == 0) { cd = 1 + Util.RND.nextInt(3); return; }
         }
         mc.gameMode.attack(p, target); p.swing(InteractionHand.MAIN_HAND);
+        lastHit = ticks; gap = (int) Math.ceil(20.0 / Math.max(1, maxCps.d())) + Util.RND.nextInt((int) extra.d() + 1);
         if (style.i() == 2 && m < 2) { away = 2 + Util.RND.nextInt(3); awayDir = Util.RND.nextBoolean() ? 1 : -1; }
         thr = m == 0 ? 0.90 + Util.RND.nextDouble() * 0.10 : 0.94;
         cd = m == 2 ? 2 : Util.RND.nextInt(m == 0 ? 3 : 2);
