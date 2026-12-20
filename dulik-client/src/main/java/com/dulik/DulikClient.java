@@ -1,0 +1,33 @@
+package com.dulik;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.minecraft.resources.Identifier;
+import org.lwjgl.glfw.GLFW;
+
+/** Dulik Client: тестовый клиент для проверки собственного античита. Меню: правый Shift. */
+public class DulikClient implements ClientModInitializer {
+    private boolean wasShift; private final boolean[] wasKey = new boolean[ModuleManager.ALL.size()];
+    @Override public void onInitializeClient() {
+        ClientTickEvents.START_CLIENT_TICK.register(ModuleManager::pre);
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            if (mc.getWindow() == null) return;
+            ModuleManager.tick(mc);
+            long h = mc.getWindow().handle();
+            boolean down = GLFW.glfwGetKey(h, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
+            if (down && !wasShift && mc.player != null && mc.screen == null) mc.setScreen(new DulikScreen());
+            wasShift = down;
+            // клавиши модулей
+            for (int i = 0; i < ModuleManager.ALL.size(); i++) {
+                Module m = ModuleManager.ALL.get(i);
+                if (m.key < 0) { wasKey[i] = false; continue; }
+                boolean d = mc.screen == null && GLFW.glfwGetKey(h, m.key) == GLFW.GLFW_PRESS;
+                if (d && !wasKey[i]) m.toggle();
+                wasKey[i] = d;
+            }
+        });
+        HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("dulik", "hud"), (g, tick) -> Hud.render(g));
+    }
+}

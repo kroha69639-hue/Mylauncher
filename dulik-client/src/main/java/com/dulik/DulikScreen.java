@@ -1,0 +1,257 @@
+package com.dulik;
+
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Меню: пять тёмных колонок-категорий. ЛКМ по модулю: вкл/выкл. ПКМ: настройки
+ * (у KillAura открывается отдельное окно с режимами Legit / HVH). СКМ: назначить клавишу.
+ */
+public class DulikScreen extends Screen {
+    static final String[] CATS = {"Combat", "Movement", "Player", "Misc", "Visuals"};
+    private static final int GAP = 6, HDR = 20, ROW = 16, SROW = 14;
+    static final int PANEL = 0xEC0D0D11, HEAD = 0xF2111116, LINE = 0xFF24242E, TXT = 0xFFE9E9F2, DIM = 0xFF7C7C8E, SUB = 0xFF16161C, HOV = 0xFF1C1C25;
+    private int CW = 112; private float k = 1f;
+
+    private static Module open;
+    private final List<int[]> hitsMod = new ArrayList<>(), hitsSet = new ArrayList<>();
+    private int[] themeBtn = new int[4];
+    private Setting drag; private int dragX, dragW;
+    private Module binding;
+    private KillAuraWindow ka;
+
+    public DulikScreen() { super(Component.literal("Dulik Client")); }
+
+    @Override public void render(GuiGraphics g, int mx, int my, float dt) {
+        g.fill(0, 0, width, height, 0x88000000);
+        hitsMod.clear(); hitsSet.clear();
+        final int acc = Theme.acc();
+        int need0 = 104;
+        for (Module m : ModuleManager.ALL) {
+            need0 = Math.max(need0, Draw.tw(m.name) + 44);
+            if (m instanceof KillAura) continue;
+            for (Setting st : m.settings) {
+                int sw = Draw.tw(st.text());
+                if (st.type == Setting.Type.MODE) for (String o : st.opts) sw = Math.max(sw, Draw.tw(o));
+                need0 = Math.max(need0, Draw.tw(st.name) + sw + 34);
+            }
+        }
+        CW = need0;
+        k = Math.max(0.5f, Math.min(1.4f, width * 0.62f / (CATS.length * CW + (CATS.length - 1) * GAP)));
+        final int vw = Math.round(width / k), vh = Math.round(height / k);
+        mx = Math.round(mx / k); my = Math.round(my / k);
+        g.pose().pushMatrix(); g.pose().scale(k, k);
+
+        int total = CATS.length * CW + (CATS.length - 1) * GAP, x0 = (vw - total) / 2;
+        int need = 0;
+        for (int c = 0; c < CATS.length; c++) {
+            int bh = 10;
+            for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c])) bh += ROW + (m == open ? m.settings.size() * SROW + 8 : 0);
+            need = Math.max(need, HDR + bh);
+        }
+        int ph = Math.max(need, (int) (vh * 0.48)), top = Math.max(24, (int) (vh * 0.2));
+
+        // Themes
+        themeBtn = new int[]{6, 6, 84, 16};
+        Draw.rr(g, 6, 6, 84, 16, 4, HEAD); Draw.text(g, "Themes: " + Theme.N[Theme.i], 12, 9, acc);
+        // KeyBinds
+        int ky = 26; Draw.rr(g, 6, ky, 84, 16, 4, HEAD); Draw.text(g, "KeyBinds", 6 + 42 - Draw.tw("KeyBinds") / 2, ky + 3, TXT);
+        int ay = ky + 19;
+        for (Module m : ModuleManager.ALL) if (m.key >= 0) {
+            Draw.rr(g, 6, ay, 84, 14, 3, PANEL); Draw.text(g, m.name, 11, ay + 2, m.on ? acc : DIM);
+            String kn = keyName(m.key); Draw.text(g, kn, 86 - Draw.tw(kn), ay + 2, DIM); ay += 16;
+        }
+        if (minecraft != null && minecraft.player != null)
+            Draw.text(g, String.format(java.util.Locale.ROOT, "x: %d  y: %d  z: %d", (int) minecraft.player.getX(), (int) minecraft.player.getY(), (int) minecraft.player.getZ()), 8, vh - 12, TXT);
+
+        for (int c = 0; c < CATS.length; c++) {
+            int x = x0 + c * (CW + GAP);
+            List<Module> mods = new ArrayList<>();
+            for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c])) mods.add(m);
+            Draw.rr(g, x, top, CW, ph, 6, PANEL);
+            Draw.rr(g, x, top, CW, HDR, 6, HEAD); g.fill(x, top + HDR - 4, x + CW, top + HDR, HEAD);
+            g.fill(x + 10, top + HDR, x + CW - 10, top + HDR + 1, LINE);
+            Draw.text(g, CATS[c], x + CW / 2 - Draw.tw(CATS[c]) / 2, top + 6, TXT);
+            int y = top + HDR + 5;
+            for (Module m : mods) {
+                boolean hov = Draw.in(mx, my, x + 5, y, CW - 10, ROW - 2);
+                Draw.rr(g, x + 5, y, CW - 10, ROW - 2, 4, hov ? HOV : SUB);
+                if (m.on) g.fill(x + 5, y + 3, x + 7, y + ROW - 5, acc);
+                Draw.text(g, m == binding ? "press key..." : m.name, x + 12, y + 4, m.on ? TXT : DIM);
+                boolean ka = m instanceof KillAura;
+                Draw.text(g, ka ? ">" : (m == open ? "v" : ">"), x + CW - 15, y + 4, m.on ? acc : DIM);
+                hitsMod.add(new int[]{x + 5, y, CW - 10, ROW - 2, ModuleManager.ALL.indexOf(m)});
+                y += ROW;
+                if (m == open) {
+                    for (int i = 0; i < m.settings.size(); i++) {
+                        Setting st = m.settings.get(i);
+                        Draw.text(g, st.name, x + 12, y + 3, DIM);
+                        String v = st.text();
+                        Draw.text(g, v, x + CW - 10 - Draw.tw(v), y + 3, st.type == Setting.Type.BOOL && !st.on ? DIM : TXT);
+                        if (st.type == Setting.Type.NUM) {
+                            int tx = x + 10, tww = CW - 20; double f = (st.val - st.min) / (st.max - st.min);
+                            g.fill(tx, y + SROW - 3, tx + tww, y + SROW - 2, LINE); g.fill(tx, y + SROW - 3, tx + (int) (tww * f), y + SROW - 2, acc);
+                        }
+                        hitsSet.add(new int[]{x + 5, y, CW - 10, SROW, ModuleManager.ALL.indexOf(m), i});
+                        y += SROW;
+                    }
+                    y += 8;
+                }
+            }
+        }
+        Draw.text(g, "Dulik Client", vw / 2 - Draw.tw("Dulik Client") / 2, Math.max(6, top - 18), acc);
+        String hint = "LMB toggle    RMB settings    MMB bind key";
+        Draw.text(g, hint, vw / 2 - Draw.tw(hint) / 2, top + ph + 12, DIM);
+        if (ka != null) ka.render(g, vw, vh, mx, my);
+        g.pose().popMatrix();
+    }
+
+    static String keyName(int key) {
+        String n = GLFW.glfwGetKeyName(key, 0);
+        if (n != null) return n.toUpperCase();
+        return switch (key) {
+            case GLFW.GLFW_KEY_RIGHT_SHIFT -> "RSHIFT"; case GLFW.GLFW_KEY_LEFT_SHIFT -> "LSHIFT"; case GLFW.GLFW_KEY_LEFT_CONTROL -> "LCTRL";
+            case GLFW.GLFW_KEY_LEFT_ALT -> "LALT"; case GLFW.GLFW_KEY_SPACE -> "SPACE"; case GLFW.GLFW_KEY_TAB -> "TAB"; default -> "K" + key;
+        };
+    }
+
+    static void setNum(Setting s, double mx, int x, int w) {
+        double f = Math.max(0, Math.min(1, (mx - x) / w)); double v = s.min + f * (s.max - s.min);
+        s.val = Math.round(v / s.step) * s.step;
+        s.val = Math.max(s.min, Math.min(s.max, s.val));
+    }
+
+    @Override public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
+        double mx = e.x() / k, my = e.y() / k; int b = e.button();
+        if (ka != null) { if (ka.click(mx, my, b)) return true; if (!ka.inside(mx, my)) ka = null; return true; }
+        if (Draw.in(mx, my, themeBtn[0], themeBtn[1], themeBtn[2], themeBtn[3])) { Theme.i = (Theme.i + (b == 1 ? Theme.C.length - 1 : 1)) % Theme.C.length; return true; }
+        for (int[] h : hitsSet) if (Draw.in(mx, my, h[0], h[1], h[2], h[3])) {
+            Setting s = ModuleManager.ALL.get(h[4]).settings.get(h[5]);
+            switch (s.type) {
+                case BOOL -> s.on = !s.on;
+                case MODE -> s.idx = (s.idx + (b == 1 ? s.opts.length - 1 : 1)) % s.opts.length;
+                case NUM -> { drag = s; dragX = h[0] + 5; dragW = h[2] - 10; setNum(s, mx, dragX, dragW); }
+            }
+            return true;
+        }
+        for (int[] h : hitsMod) if (Draw.in(mx, my, h[0], h[1], h[2], h[3])) {
+            Module m = ModuleManager.ALL.get(h[4]);
+            if (b == 0) m.toggle();
+            else if (b == 1) { if (m instanceof KillAura kam) ka = new KillAuraWindow(kam); else open = open == m ? null : m; }
+            else if (b == 2) binding = m;
+            return true;
+        }
+        return super.mouseClicked(e, dbl);
+    }
+    @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
+        if (drag != null) { setNum(drag, e.x() / k, dragX, dragW); return true; }
+        if (ka != null && ka.drag(e.x() / k)) return true;
+        return super.mouseDragged(e, dx, dy);
+    }
+    @Override public boolean mouseReleased(MouseButtonEvent e) { drag = null; if (ka != null) ka.release(); return super.mouseReleased(e); }
+    @Override public boolean mouseScrolled(double mx, double my, double sx, double sy) {
+        if (ka != null) { ka.scroll(sy); return true; }
+        return super.mouseScrolled(mx, my, sx, sy);
+    }
+    @Override public boolean keyPressed(KeyEvent e) {
+        if (binding != null) {
+            int key = e.key();
+            binding.key = (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_DELETE || key == GLFW.GLFW_KEY_BACKSPACE) ? -1 : key;
+            binding = null; return true;
+        }
+        if (e.key() == GLFW.GLFW_KEY_ESCAPE && ka != null) { ka = null; return true; }
+        return super.keyPressed(e);
+    }
+    @Override public boolean isPauseScreen() { return false; }
+
+    /** Красивое окно KillAura: вкладки Legit / HVH, под ними настройки выбранного режима + общие. */
+    static final class KillAuraWindow {
+        private final KillAura m;
+        private static final int W = 230, RH = 16; private int x, y, h, scroll, maxScroll;
+        private final List<Object[]> hits = new ArrayList<>(); // {int[] rect, Object what}
+        private Setting dragS; private int dX, dW;
+
+        KillAuraWindow(KillAura m) { this.m = m; }
+        boolean inside(double mx, double my) { return Draw.in(mx, my, x, y, W, h); }
+
+        void render(GuiGraphics g, int vw, int vh, int mx, int my) {
+            final int acc = Theme.acc();
+            hits.clear();
+            h = Math.min(vh - 30, 300); x = (vw - W) / 2; y = (vh - h) / 2;
+            g.fill(0, 0, vw, vh, 0x66000000);
+            Draw.rr(g, x - 2, y - 2, W + 4, h + 4, 9, acc & 0x00FFFFFF | 0x55000000);
+            Draw.rr(g, x, y, W, h, 8, 0xF20C0C10);
+            Draw.rr(g, x, y, W, 24, 8, HEAD); g.fill(x, y + 16, x + W, y + 24, HEAD);
+            Draw.text(g, "KillAura", x + 10, y + 8, TXT);
+            // включатель
+            int sx = x + W - 38, sy = y + 6;
+            Draw.rr(g, sx, sy, 28, 12, 6, m.on ? acc : LINE); Draw.rr(g, m.on ? sx + 16 : sx + 2, sy + 2, 10, 8, 4, TXT);
+            hits.add(new Object[]{new int[]{sx, sy, 28, 12}, "toggle"});
+            // вкладки режимов
+            int tw = (W - 30) / 2, ty = y + 30;
+            for (int i = 0; i < 2; i++) {
+                int tx = x + 10 + i * (tw + 10); boolean sel = m.mode.i() == i;
+                Draw.rr(g, tx, ty, tw, 20, 6, sel ? acc : SUB);
+                String n = i == 0 ? "Legit" : "HVH";
+                Draw.text(g, n, tx + tw / 2 - Draw.tw(n) / 2, ty + 6, sel ? 0xFF0A0A0E : DIM);
+                hits.add(new Object[]{new int[]{tx, ty, tw, 20}, "mode" + i});
+            }
+            String sub = m.mode.i() == 0 ? "Human-like aim, 3.0 reach, cooldown hits" : "Snap aim, long reach, fast hits, crits";
+            Draw.text(g, sub, x + W / 2 - Draw.tw(sub) / 2, ty + 25, DIM);
+            // список настроек
+            List<Setting> list = new ArrayList<>(m.mode.i() == 0 ? m.legit : m.hvh);
+            list.addAll(m.common);
+            int ly = ty + 38, lh = y + h - ly - 8; int content = list.size() * RH;
+            maxScroll = Math.max(0, content - lh); scroll = Math.max(0, Math.min(maxScroll, scroll));
+            int cy = ly - scroll;
+            for (Setting s : list) {
+                if (cy >= ly - RH + 2 && cy < ly + lh) {
+                    boolean hov = Draw.in(mx, my, x + 8, cy, W - 16, RH - 2);
+                    Draw.rr(g, x + 8, cy, W - 16, RH - 2, 4, hov ? HOV : SUB);
+                    Draw.text(g, s.name, x + 14, cy + 4, DIM);
+                    String v = s.text();
+                    Draw.text(g, v, x + W - 14 - Draw.tw(v), cy + 4, s.type == Setting.Type.BOOL && !s.on ? DIM : TXT);
+                    if (s.type == Setting.Type.NUM) {
+                        int tx = x + 12, tww = W - 24; double f = (s.val - s.min) / (s.max - s.min);
+                        g.fill(tx, cy + RH - 4, tx + tww, cy + RH - 3, LINE); g.fill(tx, cy + RH - 4, tx + (int) (tww * f), cy + RH - 3, acc);
+                    }
+                    if (cy >= ly) hits.add(new Object[]{new int[]{x + 8, cy, W - 16, RH - 2}, s});
+                }
+                cy += RH;
+            }
+            if (maxScroll > 0) { int bh = Math.max(16, lh * lh / content); int by = ly + (lh - bh) * scroll / maxScroll; Draw.rr(g, x + W - 5, by, 2, bh, 1, acc); }
+            String hint = "Esc / click outside - close    wheel - scroll";
+            Draw.text(g, hint, x + W / 2 - Draw.tw(hint) / 2, y + h + 6, DIM);
+        }
+
+        boolean click(double mx, double my, int b) {
+            for (Object[] hit : hits) {
+                int[] r = (int[]) hit[0];
+                if (!Draw.in(mx, my, r[0], r[1], r[2], r[3])) continue;
+                Object w = hit[1];
+                if (w instanceof String str) {
+                    if (str.equals("toggle")) m.toggle(); else m.mode.idx = str.equals("mode0") ? 0 : 1;
+                    scroll = 0;
+                } else if (w instanceof Setting s) {
+                    switch (s.type) {
+                        case BOOL -> s.on = !s.on;
+                        case MODE -> s.idx = (s.idx + (b == 1 ? s.opts.length - 1 : 1)) % s.opts.length;
+                        case NUM -> { dragS = s; dX = r[0] + 4; dW = r[2] - 8; setNum(s, mx, dX, dW); }
+                    }
+                }
+                return true;
+            }
+            return inside(mx, my);
+        }
+        boolean drag(double mx) { if (dragS != null) { setNum(dragS, mx, dX, dW); return true; } return false; }
+        void release() { dragS = null; }
+        void scroll(double sy) { scroll -= (int) (sy * 14); }
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "dulik",
+  "version": "${version}",
+  "name": "Dulik Client",
+  "description": "Dulik Client: тестовый клиент для проверки собственного античита. Меню: правый Shift.",
+  "authors": ["kroha69639-hue"],
+  "license": "MIT",
+  "environment": "client",
+  "mixins": ["dulik.mixins.json"],
+  "entrypoints": { "client": ["com.dulik.DulikClient"] },
+  "depends": { "fabricloader": ">=0.18.0", "minecraft": "~1.21.11", "java": ">=21", "fabric-api": "*" }
+}
