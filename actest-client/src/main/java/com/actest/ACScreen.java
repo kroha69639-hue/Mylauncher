@@ -43,6 +43,10 @@ public class ACScreen extends Screen {
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
         g.fill(0, 0, width, height, 0x88000000);
         hitsMod.clear(); hitsSet.clear();
+        k = Math.max(0.5f, Math.min(1.4f, width * 0.62f / (CATS.length * CW + (CATS.length - 1) * GAP)));
+        final int vw = Math.round(width / k), vh = Math.round(height / k);
+        mx = Math.round(mx / k); my = Math.round(my / k);
+        g.pose().pushMatrix(); g.pose().scale(k, k);
         int need0 = 104;
         for (Module m : ModuleManager.ALL) {
             need0 = Math.max(need0, tw(m.name) + 44);
@@ -53,21 +57,21 @@ public class ACScreen extends Screen {
             }
         }
         CW = need0;
-        int total = CATS.length * CW + (CATS.length - 1) * GAP, x0 = (width - total) / 2;
+        int total = CATS.length * CW + (CATS.length - 1) * GAP, x0 = (vw - total) / 2;
         int need = 0;
         for (int c = 0; c < CATS.length; c++) {
             int bh = 10;
             for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c])) bh += ROW + (m == open ? m.settings.size() * SROW + 8 : 0);
             need = Math.max(need, HDR + bh);
         }
-        int ph = Math.max(need, (int) (height * 0.46)), top = Math.max(24, (int) (height * 0.5 - ph / 2.0) + 6);
+        int ph = Math.max(need, (int) (vh * 0.46)), top = Math.max(24, (int) (vh * 0.5 - ph / 2.0) + 6);
         // плашка активных модулей слева сверху и координаты слева снизу
         int ky = 6, kw = 84; List<String> act = new ArrayList<>();
         for (Module m : ModuleManager.ALL) if (m.on) act.add(m.name);
         rr(g, 6, ky, kw, 16, 4, HEAD); text(g, "Активные", 6 + kw / 2 - tw("Активные") / 2, ky + 3, TXT);
         int ay = ky + 19;
         for (String n : act) { rr(g, 6, ay, kw, 14, 3, PANEL); text(g, n, 11, ay + 2, ACC); ay += 16; }
-        if (minecraft != null && minecraft.player != null) text(g, String.format(java.util.Locale.ROOT, "x: %d  y: %d  z: %d", (int) minecraft.player.getX(), (int) minecraft.player.getY(), (int) minecraft.player.getZ()), 8, height - 14, TXT);
+        if (minecraft != null && minecraft.player != null) text(g, String.format(java.util.Locale.ROOT, "x: %d  y: %d  z: %d", (int) minecraft.player.getX(), (int) minecraft.player.getY(), (int) minecraft.player.getZ()), 8, vh - 12, TXT);
         for (int c = 0; c < CATS.length; c++) {
             int x = x0 + c * (CW + GAP);
             List<Module> mods = new ArrayList<>();
@@ -103,9 +107,10 @@ public class ACScreen extends Screen {
                 }
             }
         }
-        text(g, "Dind Client", width / 2 - tw("Dind Client") / 2, Math.max(6, top - 20), ACC);
+        text(g, "Dind Client", vw / 2 - tw("Dind Client") / 2, Math.max(6, top - 20), ACC);
         String hint = "ЛКМ - вкл/выкл     ПКМ - настройки";
-        text(g, hint, width / 2 - tw(hint) / 2, top + ph + 12, DIM);
+        text(g, hint, vw / 2 - tw(hint) / 2, top + ph + 12, DIM);
+            g.pose().popMatrix();
     }
 
     private void setNum(Setting s, double mx, int x, int w) {
@@ -115,7 +120,7 @@ public class ACScreen extends Screen {
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
-        double mx = e.x(), my = e.y(); int b = e.button();
+        double mx = e.x() / k, my = e.y() / k; int b = e.button();
         for (int[] h : hitsSet) if (in(mx, my, h[0], h[1], h[2], h[3])) {
             Setting s = ModuleManager.ALL.get(h[4]).settings.get(h[5]);
             switch (s.type) {
@@ -133,7 +138,7 @@ public class ACScreen extends Screen {
         return super.mouseClicked(e, dbl);
     }
     @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
-        if (drag != null) { setNum(drag, e.x(), dragX, dragW); return true; }
+        if (drag != null) { setNum(drag, e.x() / k, dragX, dragW); return true; }
         return super.mouseDragged(e, dx, dy);
     }
     @Override public boolean mouseReleased(MouseButtonEvent e) { if (drag != null) { drag = null; return true; } return super.mouseReleased(e); }
