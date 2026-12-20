@@ -24,7 +24,7 @@ public class ACScreen extends Screen {
     private Setting drag; private int dragX, dragW;
     private boolean rightWasDown = true;
 
-    public ACScreen() { super(Component.literal("ACTest")); }
+    public ACScreen() { super(Component.literal("Dind Client")); }
 
     private Component t(String s) { return Component.literal(s).withStyle(UI); }
     private void text(GuiGraphics g, String s, int x, int y, int c) { g.drawString(font, t(s), x, y, c, false); }
@@ -82,6 +82,7 @@ public class ACScreen extends Screen {
                 }
             }
         }
+        text(g, "Dind Client", width / 2 - tw("Dind Client") / 2, Math.max(8, top - 22), ACC);
         String hint = "ЛКМ - вкл/выкл     ПКМ - настройки";
         text(g, hint, width / 2 - tw(hint) / 2, top + 6 + 180 + 40, DIM);
     }

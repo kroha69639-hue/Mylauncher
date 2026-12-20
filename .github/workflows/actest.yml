@@ -31,11 +31,11 @@ jobs:
           for j in $(find ~/.gradle actest-client/.gradle -name 'minecraft*.jar' 2>/dev/null | grep -v sources); do echo "== $j"; javap -p -cp $j net.minecraft.client.player.LocalPlayer 2>&1 | grep -i 'sendPosition\|method_' | head -3; done
           unzip -p actest-client/build/libs/ACTest-1.0.0.jar actest.mixins.json
       - name: Файл мода
-        run: cp actest-client/build/libs/ACTest-1.0.0.jar ACTest-1.21.11.jar
+        run: cp actest-client/build/libs/ACTest-1.0.0.jar DindClient-1.21.11.jar
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: actest
-          name: ACTest — тест-клиент 1.21.11
-          body: Тестовый клиент для проверки своего античита. Положи ACTest-1.21.11.jar и Fabric API в mods. Меню — правый Shift.
+          name: Dind Client 1.21.11
+          body: Dind Client. Положи DindClient-1.21.11.jar и Fabric API в mods. Меню — правый Shift.
           make_latest: false
-          files: ACTest-1.21.11.jar
+          files: DindClient-1.21.11.jar
