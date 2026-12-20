@@ -15,7 +15,7 @@ import java.util.List;
 public class ACScreen extends Screen {
     private static final Style UI = Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("actest", "ui")));
     private static final String[] CATS = {"Бой", "Движение", "Игрок", "Мир", "Визуал"};
-    private static final int CW = 128, GAP = 12, HDR = 22, ROW = 17, SROW = 15;
+    private int CW = 140; private static final int GAP = 8, HDR = 28, ROW = 22, SROW = 19;
     private static final int PANEL = 0xEC0D0D11, HEAD = 0xF2111116, LINE = 0xFF24242E, TXT = 0xFFE9E9F2, DIM = 0xFF7C7C8E, ACC = 0xFF8C6CFF, SUB = 0xFF16161C, HOV = 0xFF1C1C25;
 
     private static Module open;                       // модуль с раскрытыми настройками
@@ -43,48 +43,60 @@ public class ACScreen extends Screen {
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
         g.fill(0, 0, width, height, 0x88000000);
         hitsMod.clear(); hitsSet.clear();
-        int total = CATS.length * CW + (CATS.length - 1) * GAP, x0 = (width - total) / 2, top = Math.max(30, height / 2 - 120);
+        CW = Math.max(130, (int) (width * 0.125));
+        int total = CATS.length * CW + (CATS.length - 1) * GAP, x0 = (width - total) / 2;
+        int need = 0;
+        for (int c = 0; c < CATS.length; c++) {
+            int bh = 10;
+            for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c])) bh += ROW + (m == open ? m.settings.size() * SROW + 8 : 0);
+            need = Math.max(need, HDR + bh);
+        }
+        int ph = Math.max(need, (int) (height * 0.5)), top = Math.max(24, (int) (height * 0.5 - ph / 2.0) + 6);
+        // плашка активных модулей слева сверху и координаты слева снизу
+        int ky = 8, kw = 96; List<String> act = new ArrayList<>();
+        for (Module m : ModuleManager.ALL) if (m.on) act.add(m.name);
+        rr(g, 8, ky, kw, 20, 5, HEAD); text(g, "Активные", 8 + kw / 2 - tw("Активные") / 2, ky + 6, TXT);
+        int ay = ky + 24;
+        for (String n : act) { rr(g, 8, ay, kw, 18, 4, PANEL); text(g, n, 14, ay + 5, ACC); ay += 20; }
+        if (minecraft != null && minecraft.player != null) text(g, String.format(java.util.Locale.ROOT, "x: %d  y: %d  z: %d", (int) minecraft.player.getX(), (int) minecraft.player.getY(), (int) minecraft.player.getZ()), 8, height - 14, TXT);
         for (int c = 0; c < CATS.length; c++) {
             int x = x0 + c * (CW + GAP);
             List<Module> mods = new ArrayList<>();
             for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c])) mods.add(m);
-            int bodyH = 6;
-            for (Module m : mods) bodyH += ROW + (m == open ? m.settings.size() * SROW + 6 : 0);
-            if (mods.isEmpty()) bodyH = 24;
-            rr(g, x, top, CW, HDR + bodyH, 7, PANEL);
-            rr(g, x, top, CW, HDR, 7, HEAD); g.fill(x, top + HDR - 3, x + CW, top + HDR, HEAD);
-            g.fill(x + 8, top + HDR, x + CW - 8, top + HDR + 1, LINE);
-            text(g, CATS[c], x + CW / 2 - tw(CATS[c]) / 2, top + 7, TXT);
-            int y = top + HDR + 4;
+            rr(g, x, top, CW, ph, 8, PANEL);
+            rr(g, x, top, CW, HDR, 8, HEAD); g.fill(x, top + HDR - 4, x + CW, top + HDR, HEAD);
+            g.fill(x + 10, top + HDR, x + CW - 10, top + HDR + 1, LINE);
+            text(g, CATS[c], x + CW / 2 - tw(CATS[c]) / 2, top + 9, TXT);
+            int y = top + HDR + 5;
             if (mods.isEmpty()) text(g, "нет модулей", x + CW / 2 - tw("нет модулей") / 2, y + 6, DIM);
             for (Module m : mods) {
-                boolean hov = in(mx, my, x + 4, y, CW - 8, ROW - 1);
-                if (hov || m == open) rr(g, x + 4, y, CW - 8, ROW - 1, 4, hov ? HOV : SUB);
-                if (m.on) g.fill(x + 4, y + 3, x + 6, y + ROW - 4, ACC);
-                text(g, m.name, x + 11, y + 4, m.on ? TXT : DIM);
-                text(g, m == open ? "v" : ">", x + CW - 15, y + 4, m.on ? ACC : DIM);
-                hitsMod.add(new int[]{x + 4, y, CW - 8, ROW - 1, ModuleManager.ALL.indexOf(m)});
+                boolean hov = in(mx, my, x + 5, y, CW - 10, ROW - 2);
+                if (hov || m == open) rr(g, x + 5, y, CW - 10, ROW - 2, 5, hov ? HOV : SUB);
+                if (m.on) g.fill(x + 5, y + 4, x + 8, y + ROW - 6, ACC);
+                text(g, m.name, x + 14, y + 6, m.on ? TXT : DIM);
+                text(g, m == open ? "v" : ">", x + CW - 18, y + 6, m.on ? ACC : DIM);
+                hitsMod.add(new int[]{x + 5, y, CW - 10, ROW - 2, ModuleManager.ALL.indexOf(m)});
                 y += ROW;
                 if (m == open) {
                     for (int i = 0; i < m.settings.size(); i++) {
-                        Setting s = m.settings.get(i);
-                        text(g, s.name, x + 11, y + 3, DIM);
-                        String v = s.text();
-                        text(g, v, x + CW - 10 - tw(v), y + 3, s.type == Setting.Type.BOOL && !s.on ? DIM : TXT);
-                        if (s.type == Setting.Type.NUM) {
-                            int tx = x + 10, tww = CW - 20; double f = (s.val - s.min) / (s.max - s.min);
-                            g.fill(tx, y + SROW - 3, tx + tww, y + SROW - 2, LINE); g.fill(tx, y + SROW - 3, tx + (int) (tww * f), y + SROW - 2, ACC);
+                        Setting st = m.settings.get(i);
+                        text(g, st.name, x + 14, y + 4, DIM);
+                        String v = st.text();
+                        text(g, v, x + CW - 12 - tw(v), y + 4, st.type == Setting.Type.BOOL && !st.on ? DIM : TXT);
+                        if (st.type == Setting.Type.NUM) {
+                            int tx = x + 12, tww = CW - 24; double f = (st.val - st.min) / (st.max - st.min);
+                            g.fill(tx, y + SROW - 4, tx + tww, y + SROW - 2, LINE); g.fill(tx, y + SROW - 4, tx + (int) (tww * f), y + SROW - 2, ACC);
                         }
-                        hitsSet.add(new int[]{x + 4, y, CW - 8, SROW, ModuleManager.ALL.indexOf(m), i});
+                        hitsSet.add(new int[]{x + 5, y, CW - 10, SROW, ModuleManager.ALL.indexOf(m), i});
                         y += SROW;
                     }
-                    y += 6;
+                    y += 8;
                 }
             }
         }
-        text(g, "Dind Client", width / 2 - tw("Dind Client") / 2, Math.max(8, top - 22), ACC);
+        text(g, "Dind Client", width / 2 - tw("Dind Client") / 2, Math.max(6, top - 20), ACC);
         String hint = "ЛКМ - вкл/выкл     ПКМ - настройки";
-        text(g, hint, width / 2 - tw(hint) / 2, top + 6 + 180 + 40, DIM);
+        text(g, hint, width / 2 - tw(hint) / 2, top + ph + 12, DIM);
     }
 
     private void setNum(Setting s, double mx, int x, int w) {
@@ -100,7 +112,7 @@ public class ACScreen extends Screen {
             switch (s.type) {
                 case BOOL -> s.on = !s.on;
                 case MODE -> s.idx = (s.idx + (b == 1 ? s.opts.length - 1 : 1)) % s.opts.length;
-                case NUM -> { drag = s; dragX = h[0] + 6; dragW = h[2] - 12; setNum(s, mx, dragX, dragW); }
+                case NUM -> { drag = s; dragX = h[0] + 7; dragW = h[2] - 14; setNum(s, mx, dragX, dragW); }
             }
             return true;
         }
