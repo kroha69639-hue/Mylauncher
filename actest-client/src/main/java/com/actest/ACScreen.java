@@ -43,7 +43,16 @@ public class ACScreen extends Screen {
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
         g.fill(0, 0, width, height, 0x88000000);
         hitsMod.clear(); hitsSet.clear();
-        CW = Math.max(104, Math.min(122, (int) (width * 0.105)));
+        int need0 = 104;
+        for (Module m : ModuleManager.ALL) {
+            need0 = Math.max(need0, tw(m.name) + 44);
+            for (Setting st : m.settings) {
+                int vw = tw(st.text());
+                if (st.type == Setting.Type.MODE) for (String o : st.opts) vw = Math.max(vw, tw(o));
+                need0 = Math.max(need0, tw(st.name) + vw + 34);
+            }
+        }
+        CW = need0;
         int total = CATS.length * CW + (CATS.length - 1) * GAP, x0 = (width - total) / 2;
         int need = 0;
         for (int c = 0; c < CATS.length; c++) {

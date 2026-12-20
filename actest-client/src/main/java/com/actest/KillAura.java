@@ -26,13 +26,18 @@ final class KillAura extends Module {
     final Setting fov = add(Setting.num("Поле зрения", 30, 360, 140, 5));
     final Setting walls = add(Setting.bool("Сквозь стены", false));
     final Setting predict = add(Setting.bool("Предсказание", true));
+    final Setting style = add(Setting.mode("Стиль поворота", 0, "Плавный", "Инерция", "Рывок", "Ступени"));
+    final Setting rand = add(Setting.num("Случайность", 0, 100, 50, 5));
+    final Setting timing = add(Setting.mode("Тайминг", 0, "Кулдаун", "CPS"));
+    final Setting cps = add(Setting.num("CPS", 4, 20, 10, 1));
+    final Setting swDelay = add(Setting.num("Смена цели", 0, 20, 4, 1));
     final Setting players = add(Setting.bool("Игроки", true));
     final Setting mobs = add(Setting.bool("Мобы", true));
 
     private Entity target;
     private float sY, sP; private boolean init;
     private int cd, reaction, ticks; private double thr = 0.95, ph1, ph2, ph3;
-    private int lastId = -1;
+    private int lastId = -1, away, awayDir = 1, switchCd; private float velY, velP; private double cpsAcc;
 
     KillAura() { super("KillAura", "Бой", "Автоудар: тихая ротация, приоритет цели, проверка луча"); }
 
@@ -53,7 +58,7 @@ final class KillAura extends Module {
             Entity n = pick(mc, p, scan);
             if (n != target) {
                 target = n;
-                if (n != null) { reaction = mode.i() == 0 ? 2 + Util.RND.nextInt(5) : 0; ph1 = Util.RND.nextDouble() * 6.28; ph2 = Util.RND.nextDouble() * 6.28; ph3 = Util.RND.nextDouble() * 6.28; }
+                if (n != null) { reaction = (mode.i() == 0 ? 2 + Util.RND.nextInt(5) : 0) + (int) swDelay.d(); ph1 = Util.RND.nextDouble() * 6.28; ph2 = Util.RND.nextDouble() * 6.28; ph3 = Util.RND.nextDouble() * 6.28; }
             }
         }
         if (target != null && reaction > 0) { reaction--; }
@@ -70,26 +75,36 @@ final class KillAura extends Module {
         Vec3 aim;
         if (mode.i() == 0) {
             // плавно «плавающая» точка внутри хитбокса, обычно грудь-голова
-            double fy = 0.62 + 0.14 * Math.sin(t * 0.07 + ph2);
-            double ox = 0.16 * w * Math.sin(t * 0.11 + ph1), oz = 0.16 * w * Math.sin(t * 0.09 + ph3);
+            double fy = 0.62 + 0.14 * (rand.d() / 50.0) * Math.sin(t * 0.07 + ph2);
+            double k = rand.d() / 50.0; double ox = 0.16 * k * w * Math.sin(t * 0.11 + ph1), oz = 0.16 * k * w * Math.sin(t * 0.09 + ph3);
             aim = new Vec3(bb.getCenter().x + ox, bb.minY + h * fy, bb.getCenter().z + oz);
         } else {
             aim = Modules2.closest(bb, p.getEyePosition());
         }
         if (predict.b()) { Vec3 v = target.getDeltaMovement(); aim = aim.add(v.x * 1.5, 0, v.z * 1.5); }
         float[] to = Util.anglesTo(p, aim);
+        if (away > 0) { to[0] += awayDir * (9f + Util.RND.nextFloat() * 6f); to[1] += (Util.RND.nextFloat() - 0.3f) * 5f; away--; }
         float dy = Mth.wrapDegrees(to[0] - sY), dp = to[1] - sP;
         float dist = (float) Math.hypot(dy, dp);
         if (dist < 0.001f) return;
-        float max = (float) speed.d(), step;
-        switch (mode.i()) {
-            case 0 -> step = Math.min(dist, Math.min(max, Math.max(2.0f, dist * (0.28f + Util.RND.nextFloat() * 0.14f))));
-            case 1 -> step = Math.min(dist, max * (0.7f + Util.RND.nextFloat() * 0.3f));
-            default -> step = dist;
+        float max = (float) speed.d(), ky, kp, rk = (float) (rand.d() / 50.0);
+        int st = mode.i() == 0 || mode.i() == 1 ? style.i() : 0;
+        if (st == 1) {                                  // инерция: скорость нарастает и гасится
+            velY = Mth.clamp(velY * 0.62f + dy * 0.22f, -max, max); velP = Mth.clamp(velP * 0.62f + dp * 0.22f, -max * 0.6f, max * 0.6f);
+            ky = velY; kp = velP;
+        } else if (st == 3) {                           // ступени: короткие шаги раз в несколько тиков
+            if (ticks % 3 != 0) return;
+            float step = Math.min(dist, max * 0.9f); ky = dy * step / dist; kp = dp * step / dist;
+        } else {
+            float step;
+            if (mode.i() == 0) step = Math.min(dist, Math.min(max, Math.max(2.0f, dist * (0.28f + Util.RND.nextFloat() * 0.14f))));
+            else if (mode.i() == 1) step = Math.min(dist, max * (0.7f + Util.RND.nextFloat() * 0.3f));
+            else step = dist;
+            if (st == 2) step = Math.min(dist, max);   // рывок: полная скорость до цели
+            ky = dy * step / dist; kp = dp * step / dist;
         }
-        float ky = dy * step / dist, kp = dp * step / dist;
         if (mode.i() != 2) {
-            if (mode.i() == 0) { ky += (Util.RND.nextFloat() - 0.5f) * 0.15f; kp += (Util.RND.nextFloat() - 0.5f) * 0.10f; }
+            if (mode.i() == 0) { ky += (Util.RND.nextFloat() - 0.5f) * 0.15f * rk; kp += (Util.RND.nextFloat() - 0.5f) * 0.10f * rk; }
             ky = Util.snapGcd(mc, ky); kp = Util.snapGcd(mc, kp);
         }
         sY += ky; sP = Mth.clamp(sP + kp, -90f, 90f);
@@ -115,11 +130,15 @@ final class KillAura extends Module {
         float yaw = rot.i() == 0 ? sY : p.getYRot(), pitch = rot.i() == 0 ? sP : p.getXRot();
         if (m != 2 && !rayHits(p, target, r, yaw, pitch)) return;
         if (m == 2 && Modules2.closest(target.getBoundingBox(), p.getEyePosition()).distanceToSqr(p.getEyePosition()) > r * r) return;
-        if (m != 2) {
+        if (m != 2 && timing.i() == 1) {
+            cpsAcc += cps.d() * (1 + (Util.RND.nextDouble() - 0.5) * 0.4 * rand.d() / 50.0) / 20.0;
+            if (cpsAcc < 1) return; cpsAcc -= 1;
+        } else if (m != 2) {
             if (p.getAttackStrengthScale(0.5f) < thr) return;
             if (m == 0 && Util.RND.nextInt(25) == 0) { cd = 1 + Util.RND.nextInt(3); return; }
         }
         mc.gameMode.attack(p, target); p.swing(InteractionHand.MAIN_HAND);
+        if (style.i() == 2 && m < 2) { away = 2 + Util.RND.nextInt(3); awayDir = Util.RND.nextBoolean() ? 1 : -1; }
         thr = m == 0 ? 0.90 + Util.RND.nextDouble() * 0.10 : 0.94;
         cd = m == 2 ? 2 : Util.RND.nextInt(m == 0 ? 3 : 2);
     }
