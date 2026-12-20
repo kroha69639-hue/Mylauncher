@@ -40,7 +40,7 @@ final class KillAura extends Module {
     final Setting lPrio = Setting.mode("Priority", 0, "Distance", "Health", "Angle");
     final Setting lFov = Setting.num("FOV", 30, 360, 140, 5);
     final Setting lPredict = Setting.bool("Predict", true);
-    final Setting lStyle = Setting.mode("Turn style", 0, "Smooth", "Inertia", "Jerk", "Steps");
+    final Setting lStyle = Setting.mode("Turn style", 4, "Smooth", "Inertia", "Jerk", "Steps", "Spring", "Arc", "Fitts");
     final Setting lRand = Setting.num("Randomness", 0, 100, 50, 5);
     final Setting lTiming = Setting.mode("Timing", 0, "Cooldown", "CPS");
     final Setting lCps = Setting.num("CPS", 4, 20, 10, 1);
@@ -57,7 +57,7 @@ final class KillAura extends Module {
 
     // HVH
     final Setting hRange = Setting.num("Range", 3.0, 6.0, 4.5, 0.1);
-    final Setting hRot = Setting.mode("Rotation", 0, "Snap", "Fast", "Smooth");
+    final Setting hRot = Setting.mode("Rotation", 0, "Snap", "Fast", "Smooth", "Human");
     final Setting hSilent = Setting.bool("Silent", true);
     final Setting hSpeed = Setting.num("Turn speed", 30, 180, 120, 5);
     final Setting hAim = Setting.mode("Aim point", 0, "Closest", "Center", "Head");
@@ -79,7 +79,7 @@ final class KillAura extends Module {
     private Entity target;
     private float sY, sP; private boolean init;
     private int cd, reaction, ticks, multiIdx; private double thr = 0.95, ph1, ph2, ph3;
-    private int strafeDir = 1; private int away, awayDir = 1; private float velY, velP; private double cpsAcc; private int lastHit = -100, gap;
+    private int strafeDir = 1; private float arcSign = 1f; private int away, awayDir = 1; private float velY, velP; private double cpsAcc; private int lastHit = -100, gap;
 
     KillAura() { super("KillAura", "Combat", "Auto attack. Right click: Legit / HVH settings"); }
 
@@ -110,7 +110,7 @@ final class KillAura extends Module {
             Entity n = pick(mc, p, scan, lFov.d(), lPrio.i());
             if (n != target) {
                 target = n;
-                if (n != null) { reaction = 2 + Util.RND.nextInt(5) + (int) lSwitch.d(); ph1 = Util.RND.nextDouble() * 6.28; ph2 = Util.RND.nextDouble() * 6.28; ph3 = Util.RND.nextDouble() * 6.28; }
+                if (n != null) { reaction = 2 + Util.RND.nextInt(5) + (int) lSwitch.d(); ph1 = Util.RND.nextDouble() * 6.28; ph2 = Util.RND.nextDouble() * 6.28; ph3 = Util.RND.nextDouble() * 6.28; arcSign = Util.RND.nextBoolean() ? 1f : -1f; velY = 0; velP = 0; }
             }
         }
         if (target != null && reaction > 0) reaction--;
@@ -146,6 +146,18 @@ final class KillAura extends Module {
         if (st == 1) {
             velY = Mth.clamp(velY * 0.62f + dy * 0.22f, -max, max); velP = Mth.clamp(velP * 0.62f + dp * 0.22f, -max * 0.6f, max * 0.6f);
             ky = velY; kp = velP;
+        } else if (st == 4) {                         // пружина: колоколообразная скорость, как у живой руки
+            velY = Mth.clamp(velY * 0.55f + dy * 0.16f, -max, max); velP = Mth.clamp(velP * 0.55f + dp * 0.11f, -max * 0.6f, max * 0.6f);
+            ky = velY; kp = velP;
+        } else if (st == 5) {                         // дуга: путь слегка изогнут, а не прямая линия
+            float step = Math.min(dist, Math.min(max, Math.max(1.6f, dist * 0.26f)));
+            float ux = dy / dist, uy = dp / dist;
+            float bend = Math.min(1f, dist / 25f) * arcSign * (0.25f + 0.1f * (float) Math.sin(ticks * 0.2 + ph1));
+            ky = (ux - uy * bend) * step; kp = (uy + ux * bend) * step * 0.8f;
+        } else if (st == 6) {                         // закон Фиттса: быстро издалека, у цели мелкие поправки
+            float step = dist > 12f ? Math.min(max, dist * 0.38f) : Math.max(0.5f, dist * 0.22f);
+            step = Math.min(dist, step * (0.85f + Util.RND.nextFloat() * 0.3f));
+            ky = dy * step / dist; kp = dp * step / dist;
         } else if (st == 3) {
             if (ticks % 3 != 0) return;
             float step = Math.min(dist, max * 0.9f); ky = dy * step / dist; kp = dp * step / dist;
@@ -184,6 +196,7 @@ final class KillAura extends Module {
         if (dist > 0.001f) {
             if (hRot.i() == 1) { float step = Math.min(dist, (float) hSpeed.d()); ky = dy * step / dist; kp = dp * step / dist; }
             else if (hRot.i() == 2) { ky = dy * 0.55f; kp = dp * 0.55f; }
+            else if (hRot.i() == 3) { float step = Math.min(dist, (float) hSpeed.d() * (0.6f + Util.RND.nextFloat() * 0.4f)); step = Math.max(step, dist * 0.45f); ky = dy * step / dist + (Util.RND.nextFloat() - 0.5f) * 0.3f; kp = dp * step / dist + (Util.RND.nextFloat() - 0.5f) * 0.2f; }
             ky = Util.snapGcd(mc, ky); kp = Util.snapGcd(mc, kp);
             sY += ky; sP = Mth.clamp(sP + kp, -90f, 90f);
         }
