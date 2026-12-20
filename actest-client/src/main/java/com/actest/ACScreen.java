@@ -15,7 +15,7 @@ import java.util.List;
 public class ACScreen extends Screen {
     private static final Style UI = Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("actest", "ui")));
     private static final String[] CATS = {"Бой", "Движение", "Игрок", "Мир", "Визуал"};
-    private int CW = 140; private static final int GAP = 6, HDR = 20, ROW = 16, SROW = 14;
+    private int CW = 112; private float k = 1f; private static final int GAP = 6, HDR = 20, ROW = 16, SROW = 14;
     private static final int PANEL = 0xEC0D0D11, HEAD = 0xF2111116, LINE = 0xFF24242E, TXT = 0xFFE9E9F2, DIM = 0xFF7C7C8E, ACC = 0xFF8C6CFF, SUB = 0xFF16161C, HOV = 0xFF1C1C25;
 
     private static Module open;                       // модуль с раскрытыми настройками
@@ -43,20 +43,20 @@ public class ACScreen extends Screen {
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
         g.fill(0, 0, width, height, 0x88000000);
         hitsMod.clear(); hitsSet.clear();
-        k = Math.max(0.5f, Math.min(1.4f, width * 0.62f / (CATS.length * CW + (CATS.length - 1) * GAP)));
-        final int vw = Math.round(width / k), vh = Math.round(height / k);
-        mx = Math.round(mx / k); my = Math.round(my / k);
-        g.pose().pushMatrix(); g.pose().scale(k, k);
         int need0 = 104;
         for (Module m : ModuleManager.ALL) {
             need0 = Math.max(need0, tw(m.name) + 44);
             for (Setting st : m.settings) {
-                int vw = tw(st.text());
-                if (st.type == Setting.Type.MODE) for (String o : st.opts) vw = Math.max(vw, tw(o));
-                need0 = Math.max(need0, tw(st.name) + vw + 34);
+                int sw = tw(st.text());
+                if (st.type == Setting.Type.MODE) for (String o : st.opts) sw = Math.max(sw, tw(o));
+                need0 = Math.max(need0, tw(st.name) + sw + 34);
             }
         }
         CW = need0;
+        k = Math.max(0.5f, Math.min(1.4f, width * 0.62f / (CATS.length * CW + (CATS.length - 1) * GAP)));
+        final int vw = Math.round(width / k), vh = Math.round(height / k);
+        mx = Math.round(mx / k); my = Math.round(my / k);
+        g.pose().pushMatrix(); g.pose().scale(k, k);
         int total = CATS.length * CW + (CATS.length - 1) * GAP, x0 = (vw - total) / 2;
         int need = 0;
         for (int c = 0; c < CATS.length; c++) {
@@ -64,7 +64,7 @@ public class ACScreen extends Screen {
             for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c])) bh += ROW + (m == open ? m.settings.size() * SROW + 8 : 0);
             need = Math.max(need, HDR + bh);
         }
-        int ph = Math.max(need, (int) (vh * 0.46)), top = Math.max(24, (int) (vh * 0.5 - ph / 2.0) + 6);
+        int ph = Math.max(need, (int) (vh * 0.48)), top = Math.max(24, (int) (vh * 0.22));
         // плашка активных модулей слева сверху и координаты слева снизу
         int ky = 6, kw = 84; List<String> act = new ArrayList<>();
         for (Module m : ModuleManager.ALL) if (m.on) act.add(m.name);
@@ -79,12 +79,12 @@ public class ACScreen extends Screen {
             rr(g, x, top, CW, ph, 6, PANEL);
             rr(g, x, top, CW, HDR, 6, HEAD); g.fill(x, top + HDR - 4, x + CW, top + HDR, HEAD);
             g.fill(x + 10, top + HDR, x + CW - 10, top + HDR + 1, LINE);
-            text(g, CATS[c], x + CW / 2 - tw(CATS[c]) / 2, top + 6, TXT);
+            text(g, CATS[c], x + 9, top + 6, TXT);
             int y = top + HDR + 5;
             if (mods.isEmpty()) text(g, "нет модулей", x + CW / 2 - tw("нет модулей") / 2, y + 6, DIM);
             for (Module m : mods) {
                 boolean hov = in(mx, my, x + 5, y, CW - 10, ROW - 2);
-                if (hov || m == open) rr(g, x + 5, y, CW - 10, ROW - 2, 5, hov ? HOV : SUB);
+                rr(g, x + 5, y, CW - 10, ROW - 2, 4, hov ? HOV : SUB);
                 if (m.on) g.fill(x + 5, y + 3, x + 7, y + ROW - 5, ACC);
                 text(g, m.name, x + 12, y + 4, m.on ? TXT : DIM);
                 text(g, m == open ? "v" : ">", x + CW - 15, y + 4, m.on ? ACC : DIM);
@@ -110,7 +110,7 @@ public class ACScreen extends Screen {
         text(g, "Dind Client", vw / 2 - tw("Dind Client") / 2, Math.max(6, top - 20), ACC);
         String hint = "ЛКМ - вкл/выкл     ПКМ - настройки";
         text(g, hint, vw / 2 - tw(hint) / 2, top + ph + 12, DIM);
-            g.pose().popMatrix();
+        g.pose().popMatrix();
     }
 
     private void setNum(Setting s, double mx, int x, int w) {
