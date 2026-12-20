@@ -5,7 +5,8 @@ import net.minecraft.client.Minecraft;
 /** Базовый модуль: включён/выключен, режим «умный обход» и одно числовое значение. */
 public abstract class Module {
     public final String name, category, desc, valName;
-    public boolean on, smart = true;
+    public boolean on; public int mode; public String[] modes = {"Умный", "Грубый"};
+    public boolean smart() { return mode == 0; }
     public double val, min, max;
 
     protected Module(String name, String category, String desc, String valName, double min, double max, double def) {
