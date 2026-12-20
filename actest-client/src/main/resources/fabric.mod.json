@@ -7,6 +7,7 @@
   "authors": ["kroha69639-hue"],
   "license": "MIT",
   "environment": "client",
+  "mixins": ["actest.mixins.json"],
   "entrypoints": { "client": ["com.actest.ACTestClient"] },
   "depends": { "fabricloader": ">=0.18.0", "minecraft": "~1.21.11", "java": ">=21", "fabric-api": "*" }
 }

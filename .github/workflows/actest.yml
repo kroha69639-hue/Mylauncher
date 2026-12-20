@@ -25,6 +25,10 @@ jobs:
       - name: Сборка
         working-directory: actest-client
         run: gradle build --no-daemon
+      - name: Проверка цели миксина
+        run: |
+          J=$(find ~/.gradle -name 'minecraft-*.jar' | grep -v sources | head -3); echo "$J"
+          for j in $J; do javap -p -cp $j net.minecraft.client.player.LocalPlayer 2>/dev/null | grep -i 'sendPosition' && echo FOUND in $j; done || true
       - name: Файл мода
         run: cp actest-client/build/libs/ACTest-1.0.0.jar ACTest-1.21.11.jar
       - uses: softprops/action-gh-release@v2

@@ -9,6 +9,7 @@ import org.lwjgl.glfw.GLFW;
 public class ACTestClient implements ClientModInitializer {
     private boolean wasDown;
     @Override public void onInitializeClient() {
+        ClientTickEvents.START_CLIENT_TICK.register(ModuleManager::pre);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (mc.getWindow() == null) return;
             ModuleManager.tick(mc);

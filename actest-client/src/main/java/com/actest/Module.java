@@ -2,17 +2,16 @@ package com.actest;
 
 import net.minecraft.client.Minecraft;
 
-/** Базовый модуль: включён/выключен, режим «умный обход» и одно числовое значение. */
-public abstract class Module {
-    public final String name, category, desc, valName;
-    public boolean on; public int mode; public String[] modes = {"Умный", "Грубый"};
-    public boolean smart() { return mode == 0; }
-    public double val, min, max;
+import java.util.ArrayList;
+import java.util.List;
 
-    protected Module(String name, String category, String desc, String valName, double min, double max, double def) {
-        this.name = name; this.category = category; this.desc = desc; this.valName = valName;
-        this.min = min; this.max = max; this.val = def;
-    }
+public abstract class Module {
+    public final String name, category, desc;
+    public boolean on;
+    public final List<Setting> settings = new ArrayList<>();
+
+    protected Module(String name, String category, String desc) { this.name = name; this.category = category; this.desc = desc; }
+    protected <T extends Setting> T add(T s) { settings.add(s); return s; }
 
     public void toggle() { setOn(!on); }
     public void setOn(boolean v) {
@@ -22,5 +21,8 @@ public abstract class Module {
     }
     protected void onEnable(Minecraft mc) {}
     protected void onDisable(Minecraft mc) {}
+    /** В начале тика: расчёт цели и поворота. */
+    public void pre(Minecraft mc) {}
+    /** В конце тика (после отправки пакета позиции): удар. */
     public void tick(Minecraft mc) {}
 }
