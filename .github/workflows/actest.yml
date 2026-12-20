@@ -25,10 +25,11 @@ jobs:
       - name: Сборка
         working-directory: actest-client
         run: gradle build --no-daemon
-      - name: Проверка цели миксина
+      - name: Проверка миксина
         run: |
-          J=$(find ~/.gradle -name 'minecraft-*.jar' | grep -v sources | head -3); echo "$J"
-          for j in $J; do javap -p -cp $j net.minecraft.client.player.LocalPlayer 2>/dev/null | grep -i 'sendPosition' && echo FOUND in $j; done || true
+          find actest-client/build -iname '*refmap*' | head; find ~/.gradle -iname '*mojang*' -name '*.jar' | head -5
+          for j in $(find ~/.gradle actest-client/.gradle -name 'minecraft*.jar' 2>/dev/null | grep -v sources); do echo "== $j"; javap -p -cp $j net.minecraft.client.player.LocalPlayer 2>&1 | grep -i 'sendPosition\|method_' | head -3; done
+          unzip -p actest-client/build/libs/ACTest-1.0.0.jar actest.mixins.json
       - name: Файл мода
         run: cp actest-client/build/libs/ACTest-1.0.0.jar ACTest-1.21.11.jar
       - uses: softprops/action-gh-release@v2
