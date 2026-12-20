@@ -33,6 +33,10 @@ final class KillAura extends Module {
     final Setting maxCps = add(Setting.num("Макс. CPS", 1, 20, 6, 1));
     final Setting extra = add(Setting.num("Доп. задержка", 0, 10, 2, 1));
     final Setting swDelay = add(Setting.num("Смена цели", 0, 20, 4, 1));
+    final Setting hbox = add(Setting.num("Хитбокс +", 0, 0.5, 0, 0.05));
+    final Setting critOnly = add(Setting.bool("Только криты", false));
+    final Setting sprintReset = add(Setting.bool("Сброс спринта", false));
+    final Setting noSwing = add(Setting.bool("Без взмаха", false));
     final Setting players = add(Setting.bool("Игроки", true));
     final Setting mobs = add(Setting.bool("Мобы", true));
 
@@ -131,7 +135,7 @@ final class KillAura extends Module {
         int m = mode.i();
         if (ticks - lastHit < gap) return;
         float yaw = rot.i() == 0 ? sY : p.getYRot(), pitch = rot.i() == 0 ? sP : p.getXRot();
-        if (m != 2 && !rayHits(p, target, r, yaw, pitch)) return;
+        if (m != 2 && !rayHits(p, target, r, yaw, pitch, hbox.d())) return;
         if (m == 2 && Modules2.closest(target.getBoundingBox(), p.getEyePosition()).distanceToSqr(p.getEyePosition()) > r * r) return;
         if (m != 2 && timing.i() == 1) {
             cpsAcc += cps.d() * (1 + (Util.RND.nextDouble() - 0.5) * 0.4 * rand.d() / 50.0) / 20.0;
@@ -140,17 +144,19 @@ final class KillAura extends Module {
             if (p.getAttackStrengthScale(0.5f) < thr) return;
             if (m == 0 && Util.RND.nextInt(25) == 0) { cd = 1 + Util.RND.nextInt(3); return; }
         }
-        mc.gameMode.attack(p, target); p.swing(InteractionHand.MAIN_HAND);
+        if (critOnly.b() && (p.onGround() || p.fallDistance <= 0 || p.getDeltaMovement().y >= 0)) return;
+        if (sprintReset.b()) p.setSprinting(false);
+        mc.gameMode.attack(p, target); if (!noSwing.b()) p.swing(InteractionHand.MAIN_HAND);
         lastHit = ticks; gap = (int) Math.ceil(20.0 / Math.max(1, maxCps.d())) + Util.RND.nextInt((int) extra.d() + 1);
         if (style.i() == 2 && m < 2) { away = 2 + Util.RND.nextInt(3); awayDir = Util.RND.nextBoolean() ? 1 : -1; }
         thr = m == 0 ? 0.90 + Util.RND.nextDouble() * 0.10 : 0.94;
         cd = m == 2 ? 2 : Util.RND.nextInt(m == 0 ? 3 : 2);
     }
 
-    private static boolean rayHits(LocalPlayer p, Entity t, double reach, float yaw, float pitch) {
+    private static boolean rayHits(LocalPlayer p, Entity t, double reach, float yaw, float pitch, double ex) {
         double yr = Math.toRadians(yaw), pr = Math.toRadians(pitch), cp = Math.cos(pr);
         Vec3 look = new Vec3(-Math.sin(yr) * cp, -Math.sin(pr), Math.cos(yr) * cp), eye = p.getEyePosition();
-        return t.getBoundingBox().inflate(t.getPickRadius()).clip(eye, eye.add(look.scale(reach))).isPresent();
+        return t.getBoundingBox().inflate(t.getPickRadius() + ex).clip(eye, eye.add(look.scale(reach))).isPresent();
     }
 
     // ------------------------------------------------------------------ выбор цели
