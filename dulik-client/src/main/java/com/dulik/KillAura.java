@@ -40,7 +40,7 @@ final class KillAura extends Module {
     final Setting lPrio = Setting.mode("Priority", 0, "Distance", "Health", "Angle");
     final Setting lFov = Setting.num("FOV", 30, 360, 140, 5);
     final Setting lPredict = Setting.bool("Predict", true);
-    final Setting lStyle = Setting.mode("Turn style", 4, "Smooth", "Inertia", "Jerk", "Steps", "Spring", "Arc", "Fitts", "Owepor");
+    final Setting lStyle = Setting.mode("Turn style", 4, "Smooth", "Inertia", "Jerk", "Steps", "Spring", "Arc", "Fitts", "Owepor", "FOV");
     final Setting lRand = Setting.num("Randomness", 0, 100, 50, 5);
     final Setting lTiming = Setting.mode("Timing", 0, "Cooldown", "CPS");
     final Setting lCps = Setting.num("CPS", 4, 20, 10, 1);
@@ -53,11 +53,12 @@ final class KillAura extends Module {
     final Setting lAim = Setting.mode("Aim point", 0, "Dynamic", "Chest", "Head");
     final Setting lChance = Setting.num("Hit chance", 60, 100, 94, 1);
     final Setting lOver = Setting.bool("Overshoot", true);
-    final List<Setting> legit = List.of(lRange, lRot, lSpeed, lAim, lPrio, lFov, lPredict, lStyle, lRand, lOver, lTiming, lCps, lMaxCps, lChance, lExtra, lSwitch, lHbox, lCritOnly, lSprint);
+    final Setting lRotFov = Setting.num("Rotation FOV", 5, 90, 25, 1);
+    final List<Setting> legit = List.of(lRange, lRot, lSpeed, lAim, lPrio, lFov, lPredict, lStyle, lRotFov, lRand, lOver, lTiming, lCps, lMaxCps, lChance, lExtra, lSwitch, lHbox, lCritOnly, lSprint);
 
     // HVH
     final Setting hRange = Setting.num("Range", 3.0, 6.0, 4.5, 0.1);
-    final Setting hRot = Setting.mode("Rotation", 0, "Snap", "Fast", "Smooth", "Human", "Owepor");
+    final Setting hRot = Setting.mode("Rotation", 0, "Snap", "Fast", "Smooth", "Human", "Owepor", "FOV");
     final Setting hSilent = Setting.bool("Silent", true);
     final Setting hSpeed = Setting.num("Turn speed", 30, 180, 120, 5);
     final Setting hAim = Setting.mode("Aim point", 0, "Closest", "Center", "Head");
@@ -71,10 +72,11 @@ final class KillAura extends Module {
     final Setting hPredict = Setting.bool("Predict", true);
     final Setting hHbox = Setting.num("Hitbox +", 0, 0.5, 0.1, 0.05);
     final Setting hSprint = Setting.bool("Sprint reset", true);
+    final Setting hRotFov = Setting.num("Rotation FOV", 5, 90, 30, 1);
     final Setting hStrafe = Setting.mode("Orbit", 1, "Off", "Orbit", "Orbit + jump");
     final Setting hStrafeSpd = Setting.num("Orbit speed", 0.1, 1.0, 0.45, 0.05);
     final Setting hStrafeR = Setting.num("Orbit radius", 1.5, 5.0, 3.0, 0.1);
-    final List<Setting> hvh = List.of(hRange, hRot, hSilent, hSpeed, hAim, hStrafe, hStrafeSpd, hStrafeR, hPrio, hFov, hMulti, hTiming, hCps, hCrit, hRay, hPredict, hHbox, hSprint);
+    final List<Setting> hvh = List.of(hRange, hRot, hRotFov, hSilent, hSpeed, hAim, hStrafe, hStrafeSpd, hStrafeR, hPrio, hFov, hMulti, hTiming, hCps, hCrit, hRay, hPredict, hHbox, hSprint);
 
     private Entity target;
     private float sY, sP; private boolean init;
@@ -116,6 +118,7 @@ final class KillAura extends Module {
         if (target != null && reaction > 0) reaction--;
         else if (target != null) aimLegit(mc, p, silent);
         else if (silent) easeBack(mc, p);
+        if (lStyle.i() == 8 && silent) clampFov(p, (float) lRotFov.d());
         apply(p, silent);
     }
 
@@ -147,7 +150,7 @@ final class KillAura extends Module {
         if (st == 1) {
             velY = Mth.clamp(velY * 0.62f + dy * 0.22f, -max, max); velP = Mth.clamp(velP * 0.62f + dp * 0.22f, -max * 0.6f, max * 0.6f);
             ky = velY; kp = velP;
-        } else if (st == 4) {                         // пружина: колоколообразная скорость, как у живой руки
+        } else if (st == 4 || st == 8) {                         // пружина: колоколообразная скорость, как у живой руки
             velY = Mth.clamp(velY * 0.55f + dy * 0.16f, -max, max); velP = Mth.clamp(velP * 0.55f + dp * 0.11f, -max * 0.6f, max * 0.6f);
             ky = velY; kp = velP;
         } else if (st == 7) {                         // Owepor: редкие мягкие подводки только когда прицел ушёл с цели
@@ -198,7 +201,7 @@ final class KillAura extends Module {
         float dy = Mth.wrapDegrees(to[0] - sY), dp = to[1] - sP, dist = (float) Math.hypot(dy, dp);
         float ky = dy, kp = dp;
         if (dist > 0.001f) {
-            if (hRot.i() == 1) { float step = Math.min(dist, (float) hSpeed.d()); ky = dy * step / dist; kp = dp * step / dist; }
+            if (hRot.i() == 1 || hRot.i() == 5) { float step = Math.min(dist, (float) hSpeed.d()); ky = dy * step / dist; kp = dp * step / dist; }
             else if (hRot.i() == 2) { ky = dy * 0.55f; kp = dp * 0.55f; }
             else if (hRot.i() == 4) {
                 if (rayHits(p, target, hRange.d() + 0.3, sY, sP, hHbox.d())) { ky = 0; kp = 0; }
@@ -214,7 +217,15 @@ final class KillAura extends Module {
         if (hCrit.i() == 2 && p.onGround() && !p.isInWater() && Modules2.closest(bb, eye).distanceToSqr(eye) <= hRange.d() * hRange.d()) {
             Vec3 m = p.getDeltaMovement(); p.setDeltaMovement(m.x, 0.42, m.z);
         }
+        if (hRot.i() == 5 && silent) clampFov(p, (float) hRotFov.d());
         apply(p, silent);
+    }
+
+    /** Серверный поворот не уходит от камеры игрока дальше лимита (конус «FOV»): yaw ±лимит, pitch ±70% лимита. */
+    private void clampFov(LocalPlayer p, float lim) {
+        float cy = p.getYRot(), cp = p.getXRot();
+        sY = cy + Mth.clamp(Mth.wrapDegrees(sY - cy), -lim, lim);
+        sP = Mth.clamp(Mth.clamp(sP, cp - lim * 0.7f, cp + lim * 0.7f), -90f, 90f);
     }
 
     /** Бег по кругу вокруг цели: касательное движение + поправка на радиус. */
