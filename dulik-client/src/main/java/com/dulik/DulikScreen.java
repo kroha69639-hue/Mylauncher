@@ -85,7 +85,7 @@ public class DulikScreen extends Screen {
                 Draw.rr(g, x + 5, y, CW - 10, ROW - 2, 4, hov ? HOV : SUB);
                 if (m.on) g.fill(x + 5, y + 3, x + 7, y + ROW - 5, acc);
                 Draw.text(g, m == binding ? "press key..." : m.name, x + 12, y + 4, m.on ? TXT : DIM);
-                boolean ka = m instanceof KillAura;
+                boolean ka = m instanceof KillAura || m instanceof ChessMod;
                 Draw.text(g, ka ? ">" : (m == open ? "v" : ">"), x + CW - 15, y + 4, m.on ? acc : DIM);
                 hitsMod.add(new int[]{x + 5, y, CW - 10, ROW - 2, ModuleManager.ALL.indexOf(m)});
                 y += ROW;
@@ -144,7 +144,7 @@ public class DulikScreen extends Screen {
         for (int[] h : hitsMod) if (Draw.in(mx, my, h[0], h[1], h[2], h[3])) {
             Module m = ModuleManager.ALL.get(h[4]);
             if (b == 0) m.toggle();
-            else if (b == 1) { if (m instanceof KillAura kam) ka = new KillAuraWindow(kam); else open = open == m ? null : m; }
+            else if (b == 1) { if (m instanceof KillAura kam) ka = new KillAuraWindow(kam); else if (m instanceof ChessMod) minecraft.setScreen(new ChessScreen()); else open = open == m ? null : m; }
             else if (b == 2) binding = m;
             return true;
         }
