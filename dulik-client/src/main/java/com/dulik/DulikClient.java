@@ -14,6 +14,7 @@ public class DulikClient implements ClientModInitializer {
     private boolean wasShift; private final boolean[] wasKey = new boolean[ModuleManager.ALL.size()];
     @Override public void onInitializeClient() {
         ClientTickEvents.START_CLIENT_TICK.register(ModuleManager::pre);
+        ClientTickEvents.START_CLIENT_TICK.register(mc -> Account.load());
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (mc.getWindow() == null) return;
             if (mc.screen != null && mc.screen.getClass() == net.minecraft.client.gui.screens.TitleScreen.class) mc.setScreen(new TitleMenu());

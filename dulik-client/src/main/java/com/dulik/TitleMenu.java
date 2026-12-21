@@ -25,7 +25,7 @@ public class TitleMenu extends Screen {
     private final float[] sx = new float[N], sy = new float[N], sv = new float[N], ss = new float[N], sp = new float[N];
     private final Random rnd = new Random(7);
     private long last = System.nanoTime(); private double time;
-    private final int[][] hits = new int[5][4];
+    private final int[][] hits = new int[5][4]; private int[] acctHit = new int[4];
 
     public TitleMenu() {
         super(Component.literal("Dulik Client"));
@@ -129,10 +129,19 @@ public class TitleMenu extends Screen {
             Draw.text(g, labels[i], r[0] + r[2] / 2 - Draw.tw(labels[i]) / 2, r[1] + 5, hov ? 0xFFFFFFFF : 0xFFC4C0D2);
         }
         Draw.text(g, "Minecraft 1.21.11", 6, height - 12, 0x88FFFFFF);
+        // аккаунт (правый верхний угол)
+        String an = "аккаунт: " + Account.name(); int aw = Draw.tw(an) + 14, ax = width - aw - 6;
+        acctHit = new int[]{ax, 6, aw, 17};
+        boolean ah = Draw.in(mx, my, ax, 6, aw, 17);
+        g.pose().pushMatrix(); g.pose().scale(1f / s, 1f / s);
+        Draw.rrPx(g, ax * s, 6 * s, aw * s, 17 * s, 4 * s, ah ? 0xEE2B2538 : 0xCC17141F);
+        g.pose().popMatrix();
+        Draw.text(g, an, ax + 7, 11, ah ? 0xFFFFFFFF : 0xFFC4C0D2);
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
         if (e.button() != 0 || minecraft == null) return super.mouseClicked(e, dbl);
+        if (Draw.in(e.x(), e.y(), acctHit[0], acctHit[1], acctHit[2], acctHit[3]) && acctHit[2] > 0) { minecraft.setScreen(new AccountScreen(this)); return true; }
         for (int i = 0; i < 5; i++) {
             int[] h = hits[i];
             if (h[2] > 0 && Draw.in(e.x(), e.y(), h[0], h[1], h[2], h[3])) {
