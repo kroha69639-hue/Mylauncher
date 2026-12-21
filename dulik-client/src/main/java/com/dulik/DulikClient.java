@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.resources.Identifier;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import org.lwjgl.glfw.GLFW;
 
 /** Dulik Client: тестовый клиент для проверки собственного античита. Меню: правый Shift. */
@@ -32,6 +33,7 @@ public class DulikClient implements ClientModInitializer {
         });
         ClientReceiveMessageEvents.ALLOW_GAME.register((msg, overlay) -> !ChessMod.onText(msg.getString()));
         ClientReceiveMessageEvents.ALLOW_CHAT.register((msg, signed, sender, params, ts) -> !ChessMod.onText(msg.getString()));
+        ClientSendMessageEvents.ALLOW_CHAT.register(msg -> !ChessMod.command(msg));
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("dulik", "hud"), (g, tick) -> Hud.render(g));
     }
 }

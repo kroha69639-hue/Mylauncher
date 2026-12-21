@@ -38,8 +38,9 @@ public class ChessScreen extends Screen {
         if (menu) super.render(g, mx, my, dt);
     }
 
-    private void button(GuiGraphics g, int x, int y, int w, int h, String s, int mx, int my, int id) {
-        boolean hov = Draw.in(mx, my, x, y, w, h); hits.add(new int[]{x, y, w, h, id});
+    private void button(GuiGraphics g, int x, int y, int w, int h, String s, int mx, int my, int id) { button(g, x, y, w, h, s, mx, my, id, 0); }
+    private void button(GuiGraphics g, int x, int y, int w, int h, String s, int mx, int my, int id, int arg) {
+        boolean hov = Draw.in(mx, my, x, y, w, h); hits.add(new int[]{x, y, w, h, id, arg});
         Draw.rr(g, x, y, w, h, 5, hov ? 0xFF2B2538 : 0xFF1B1824);
         if (hov) g.fill(x + 5, y + h - 2, x + w - 5, y + h - 1, Theme.acc());
         Draw.text(g, s, x + w / 2 - Draw.tw(s) / 2, y + h / 2 - 4, hov ? 0xFFFFFFFF : 0xFFC4C0D2);
@@ -47,18 +48,42 @@ public class ChessScreen extends Screen {
 
     // ------------------------------------------------------------------ меню
     private void renderMenu(GuiGraphics g, int mx, int my) {
-        int pw = 220, ph = 214, x = width / 2 - pw / 2, y = height / 2 - ph / 2;
+        int pw = 448, ph = 244, x = width / 2 - pw / 2, y = Math.max(4, height / 2 - ph / 2), lx = x + 14, rx = x + 220, rw = 214;
         Draw.rr(g, x - 1, y - 1, pw + 2, ph + 2, 7, Theme.acc() & 0x00FFFFFF | 0x99000000); Draw.rr(g, x, y, pw, ph, 6, PANEL);
-        String t = "Chess"; Draw.text(g, t, width / 2 - Draw.tw(t) / 2, y + 8, Theme.acc());
+        Draw.text(g, "Chess", x + pw / 2 - Draw.tw("Chess") / 2, y + 7, Theme.acc());
+        g.fill(x + 211, y + 24, x + 212, y + ph - 12, 0xFF24242E);
+        // слева: боты
+        Draw.text(g, "Play against a bot", lx, y + 26, DIM);
         String[] cn = {"Play as: White", "Play as: Black", "Play as: Random"};
-        button(g, x + 14, y + 24, pw - 28, 18, cn[colorPick], mx, my, 1);
-        button(g, x + 14, y + 48, pw - 28, 18, "Magnus Carlsen  (strong engine)", mx, my, 2);
-        button(g, x + 14, y + 72, pw - 28, 18, "Beginner bot", mx, my, 3);
-        String s = "or play a real player:"; Draw.text(g, s, width / 2 - Draw.tw(s) / 2, y + 102, DIM);
-        nick.setX(width / 2 - 70); nick.setY(y + 116);
-        button(g, x + 14, y + 140, pw - 28, 18, ChessMod.outTo != null ? "Waiting for " + ChessMod.outTo + "... (click to cancel)" : "Send invite", mx, my, 4);
-        String n1 = "They need Dulik Client with Chess on."; Draw.text(g, n1, width / 2 - Draw.tw(n1) / 2, y + 166, DIM);
-        if (ChessMod.game != null) button(g, x + 14, y + 184, pw - 28, 18, "Back to current game", mx, my, 5);
+        button(g, lx, y + 40, 190, 18, cn[colorPick], mx, my, 1);
+        button(g, lx, y + 64, 190, 18, "Magnus Carlsen  (strong engine)", mx, my, 2);
+        button(g, lx, y + 88, 190, 18, "Beginner bot", mx, my, 3);
+        if (ChessMod.game != null) button(g, lx, y + 112, 190, 18, "Back to current game", mx, my, 5);
+        String[] hint = {"Duels work only with players who", "have Dulik Client with Chess on.", "Chat:  .mah <nick>  - send a duel", ".mah add <nick>  - add a friend", ".mah yes / .mah no  - answer"};
+        for (int i = 0; i < hint.length; i++) Draw.text(g, hint[i], lx, y + 150 + i * 12, DIM);
+        // справа: дуэль, заявки, друзья
+        Draw.text(g, "Duel a player", rx, y + 26, DIM);
+        nick.setX(rx); nick.setY(y + 38); nick.setWidth(110);
+        button(g, rx + 114, y + 38, 46, 16, ChessMod.outTo != null ? "Cancel" : "Duel", mx, my, 4);
+        button(g, rx + 164, y + 38, 50, 16, "+ Friend", mx, my, 14);
+        if (ChessMod.outTo != null) Draw.text(g, "Waiting for " + ChessMod.outTo + "...", rx, y + 58, Theme.acc());
+        Draw.text(g, "Duel requests (" + ChessMod.invites.size() + ")", rx, y + 70, DIM);
+        if (ChessMod.invites.isEmpty()) Draw.text(g, "none", rx + 4, y + 84, 0xFF55556A);
+        for (int i = 0; i < Math.min(3, ChessMod.invites.size()); i++) {
+            int ry = y + 82 + i * 20; ChessMod.Invite iv = ChessMod.invites.get(i);
+            Draw.rr(g, rx, ry, rw, 18, 4, 0xFF16161C); Draw.text(g, iv.from, rx + 6, ry + 5, TXT);
+            button(g, rx + rw - 96, ry + 1, 48, 16, "Accept", mx, my, 12, i); button(g, rx + rw - 46, ry + 1, 44, 16, "Decline", mx, my, 13, i);
+        }
+        Draw.text(g, "Friends (" + ChessMod.friends.size() + ")", rx, y + 146, DIM);
+        if (ChessMod.friends.isEmpty()) Draw.text(g, "none yet", rx + 4, y + 160, 0xFF55556A);
+        for (int i = 0; i < Math.min(4, ChessMod.friends.size()); i++) {
+            int ry = y + 158 + i * 20; String f = ChessMod.friends.get(i); boolean on = ChessMod.online(f);
+            Draw.rr(g, rx, ry, rw, 18, 4, 0xFF16161C);
+            Draw.rr(g, rx + 6, ry + 6, 6, 6, 3, on ? 0xFF3DDC84 : 0xFF55556A);
+            Draw.text(g, f, rx + 18, ry + 5, on ? TXT : DIM);
+            button(g, rx + rw - 66, ry + 1, 44, 16, "Duel", mx, my, 10, i); button(g, rx + rw - 20, ry + 1, 18, 16, "x", mx, my, 11, i);
+        }
+        if (ChessMod.friends.size() > 4) Draw.text(g, "+" + (ChessMod.friends.size() - 4) + " more (.mah list)", rx + 4, y + 240 - 8, DIM);
     }
 
     // ------------------------------------------------------------------ доска
@@ -159,7 +184,7 @@ public class ChessScreen extends Screen {
 
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
         double mx = e.x(), my = e.y();
-        for (int[] h : hits) if (Draw.in(mx, my, h[0], h[1], h[2], h[3])) { if (action(h[4])) return true; }
+        for (int[] h : hits) if (Draw.in(mx, my, h[0], h[1], h[2], h[3])) { if (action(h[4], h[5])) return true; }
         if (!menu && e.button() == 0 && g() != null && g().humanTurn()) {
             ChessGame gm = g(); int s = squareAt(mx, my, !gm.humanWhite);
             if (s >= 0) {
@@ -177,12 +202,17 @@ public class ChessScreen extends Screen {
         return super.mouseClicked(e, dbl);
     }
 
-    private boolean action(int id) {
+    private boolean action(int id, int arg) {
         switch (id) {
             case 1 -> colorPick = (colorPick + 1) % 3;
             case 2, 3 -> { ChessMod.startGame(id == 2 ? ChessGame.MAGNUS : ChessGame.DUMB, white(), null, "bot"); menu = false; sel = -1; selMoves = new ArrayList<>(); }
             case 4 -> { if (ChessMod.outTo != null) { ChessMod.outTo = null; ChessMod.note("Invite cancelled"); } else ChessMod.invite(nick.getValue().trim(), white()); }
             case 5 -> menu = false;
+            case 10 -> { if (arg < ChessMod.friends.size()) ChessMod.invite(ChessMod.friends.get(arg), white()); }
+            case 11 -> ChessMod.removeFriend(arg);
+            case 12 -> { if (arg < ChessMod.invites.size()) { ChessMod.accept(ChessMod.invites.get(arg)); menu = false; sel = -1; selMoves = new ArrayList<>(); } }
+            case 13 -> { if (arg < ChessMod.invites.size()) ChessMod.decline(ChessMod.invites.get(arg)); }
+            case 14 -> { ChessMod.addFriend(nick.getValue().trim()); }
             case 6 -> { menu = true; }
             case 7 -> { ChessGame gm = g(); if (gm != null && !gm.over()) { gm.resign(true); if (gm.mode == ChessGame.ONLINE) ChessMod.send(gm.opp, gm.gid, "R", ""); } }
             default -> { return false; }

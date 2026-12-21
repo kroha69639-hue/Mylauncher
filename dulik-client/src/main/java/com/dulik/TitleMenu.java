@@ -1,12 +1,17 @@
 package com.dulik;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import java.util.Random;
 
@@ -32,31 +37,38 @@ public class TitleMenu extends Screen {
         sv[i] = 0.04f + rnd.nextFloat() * 0.07f; ss[i] = 1 + rnd.nextInt(3); sp[i] = rnd.nextFloat() * 6.28f;
     }
 
-    /** Быстрая заливка без сглаживания (для мягких слабых ореолов). */
-    private static void polyFast(GuiGraphics g, double[] px, double[] py, int c) {
-        int n = px.length; double minY = 1e9, maxY = -1e9;
-        for (double v : py) { minY = Math.min(minY, v); maxY = Math.max(maxY, v); }
-        double[] xs = new double[n];
-        for (int y = (int) Math.floor(minY); y <= (int) Math.ceil(maxY); y++) {
-            double yy = y + 0.5; int k = 0;
-            for (int i = 0; i < n; i++) {
-                int j = (i + 1) % n;
-                if ((py[i] <= yy && py[j] > yy) || (py[j] <= yy && py[i] > yy)) xs[k++] = px[i] + (yy - py[i]) / (py[j] - py[i]) * (px[j] - px[i]);
-            }
-            java.util.Arrays.sort(xs, 0, k);
-            for (int i = 0; i + 1 < k; i += 2) g.fill((int) Math.round(xs[i]), y, (int) Math.round(xs[i + 1]), y + 1, c);
-        }
+    // ---- текстуры звезды и снега: рисуются один раз, потом выводятся одним вызовом (быстро)
+    private static final int FR = 7; private static final double STEP = 0.03;
+    private static final Identifier[] STAR_ID = new Identifier[FR]; private static DynamicTexture[] starTex = new DynamicTexture[FR]; private static int starN = -1, starCount;
+    private static final Identifier[] DOT_ID = new Identifier[3]; private static DynamicTexture[] dotTex = new DynamicTexture[3]; private static final int[] dotN = new int[3]; private static int dotGs = -1;
+
+    private static DynamicTexture make(Identifier id, int n, int[] argb) {
+        NativeImage img = new NativeImage(n, n, true);
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) img.setPixel(x, y, argb[y * n + x]);
+        DynamicTexture t = new DynamicTexture(() -> id.toString(), img);
+        Minecraft.getInstance().getTextureManager().register(id, t); t.upload(); return t;
     }
 
-    /** Контур мягкой пятиконечной звезды (полярная кривая). */
-    private static double[][] starPts(double cx, double cy, double R, double rot, int m) {
-        double[] px = new double[m], py = new double[m];
-        for (int i = 0; i < m; i++) {
-            double th = i * Math.PI * 2 / m, cs = Math.cos(5 * (th - rot));
-            double r = R * (0.42 + 0.58 * Math.pow((cs + 1) / 2, 0.75));
-            px[i] = cx + Math.sin(th) * r; py[i] = cy - Math.cos(th) * r;
+    private static void ensureTextures(double Rp, int gs) {
+        int n = 2 * (int) Math.ceil(Rp * 2.25);
+        if (n != starN) {
+            for (DynamicTexture t : starTex) if (t != null) t.close();
+            starCount++;
+            for (int i = 0; i < FR; i++) {
+                STAR_ID[i] = Identifier.fromNamespaceAndPath("dulik", "star" + starCount + "_" + i);
+                starTex[i] = make(STAR_ID[i], n, StarArt.star(n, Rp, (i - FR / 2) * STEP));
+            }
+            starN = n;
         }
-        return new double[][]{px, py};
+        if (gs != dotGs) {
+            for (DynamicTexture t : dotTex) if (t != null) t.close();
+            for (int k = 0; k < 3; k++) {
+                double r = (0.55 + 0.45 * (k + 1)) * gs * 0.75; int m = (int) Math.ceil(r * 1.9 * 2) + 2; dotN[k] = m;
+                DOT_ID[k] = Identifier.fromNamespaceAndPath("dulik", "dot" + starCount + "_" + k + "_" + gs);
+                dotTex[k] = make(DOT_ID[k], m, StarArt.dot(m, r));
+            }
+            dotGs = gs;
+        }
     }
 
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
@@ -78,12 +90,9 @@ public class TitleMenu extends Screen {
         // ---- фигуры (физические пиксели)
         g.pose().pushMatrix(); g.pose().scale(1f / s, 1f / s);
         double Rp = R * s, cxp = sx0 * s, cyp = sy0 * s;
-        for (int i = 8; i >= 1; i--) {
-            double[][] h = starPts(cxp, cyp, Rp + i * 5.0 * s, sway, 90);
-            polyFast(g, h[0], h[1], ((int) (7 + (9 - i) * 1.7) << 24) | 0xFFFFFF);
-        }
-        double[][] halo = starPts(cxp, cyp, Rp * 1.07, sway, 150); Draw.polyAA(g, halo[0], halo[1], 0x44FFFFFF);
-        double[][] st = starPts(cxp, cyp, Rp, sway, 180); Draw.polyAA(g, st[0], st[1], 0xFFFFFFFF);
+        ensureTextures(Rp, s);
+        int fi = Math.max(0, Math.min(FR - 1, (int) Math.round(sway / STEP) + FR / 2));
+        g.blit(RenderPipelines.GUI_TEXTURED, STAR_ID[fi], (int) Math.round(cxp) - starN / 2, (int) Math.round(cyp) - starN / 2, 0f, 0f, starN, starN, starN, starN);
         // глаза
         int eh = blink ? 3 * s / 2 : (int) (Rp * 0.42), ew = Math.max(5, (int) (Rp * 0.13)), exo = (int) (Rp * 0.24), off = (int) (gust * 1.5 * s);
         int ey = (int) (cyp + Rp * 0.02) - eh / 2 + (blink ? (int) (Rp * 0.2) : 0);
@@ -94,10 +103,8 @@ public class TitleMenu extends Screen {
             sy[i] += sv[i] * (float) d; sx[i] += (float) ((gust * 0.035 + Math.sin(time * 0.9 + sp[i]) * 0.012) * d);
             if (sy[i] > 1.02f) respawn(i, false);
             if (sx[i] > 1.02f) sx[i] -= 1.04f; if (sx[i] < -0.02f) sx[i] += 1.04f;
-            double fx = sx[i] * width * s, fy = sy[i] * height * s, r = (0.55 + 0.45 * ss[i]) * s * 0.75;
-            int a = Math.min(255, 110 + (int) (ss[i] * 48));
-            Draw.discPx(g, fx, fy, r * 1.9, (a / 7 << 24) | 0xFFFFFF);   // мягкий ореол
-            Draw.discPx(g, fx, fy, r, (a << 24) | 0xFFFFFF);
+            int k = (int) ss[i] - 1, m = dotN[k], a = Math.min(255, 110 + (int) (ss[i] * 48));
+            g.blit(RenderPipelines.GUI_TEXTURED, DOT_ID[k], (int) (sx[i] * width * s) - m / 2, (int) (sy[i] * height * s) - m / 2, 0f, 0f, m, m, m, m, (a << 24) | 0xFFFFFF);
         }
         // панель
         Draw.rrPx(g, (px - 1) * s, (py - 1) * s, (pw + 2) * s, (ph + 2) * s, 6 * s, acc & 0x00FFFFFF | 0x99000000);
