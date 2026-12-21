@@ -4,12 +4,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 
 /** Цифры того, что реально уходит на сервер каждый тик (после подмены ротации): по ним видно, чем ротация «палится». */
-final class RotStats {
+public final class RotStats {
     static float dy, dp, acc, gridErr, std; static int snaps; static boolean has;
     private static float ly, lp, ldy, ldp; private static final float[] win = new float[20]; private static int wi, filled;
     private RotStats() {}
 
-    static void onSend(float yaw, float pitch) {
+    public static void onSend(float yaw, float pitch) {
         if (!has) { ly = yaw; lp = pitch; has = true; return; }
         dy = Mth.wrapDegrees(yaw - ly); dp = pitch - lp; ly = yaw; lp = pitch;
         acc = (float) Math.hypot(dy - ldy, dp - ldp); ldy = dy; ldp = dp;
