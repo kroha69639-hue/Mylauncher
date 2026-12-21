@@ -40,7 +40,7 @@ final class KillAura extends Module {
     final Setting lPrio = Setting.mode("Priority", 0, "Distance", "Health", "Angle");
     final Setting lFov = Setting.num("FOV", 30, 360, 140, 5);
     final Setting lPredict = Setting.bool("Predict", true);
-    final Setting lStyle = Setting.mode("Turn style", 4, "Smooth", "Inertia", "Jerk", "Steps", "Spring", "Arc", "Fitts");
+    final Setting lStyle = Setting.mode("Turn style", 4, "Smooth", "Inertia", "Jerk", "Steps", "Spring", "Arc", "Fitts", "Owepor");
     final Setting lRand = Setting.num("Randomness", 0, 100, 50, 5);
     final Setting lTiming = Setting.mode("Timing", 0, "Cooldown", "CPS");
     final Setting lCps = Setting.num("CPS", 4, 20, 10, 1);
@@ -57,7 +57,7 @@ final class KillAura extends Module {
 
     // HVH
     final Setting hRange = Setting.num("Range", 3.0, 6.0, 4.5, 0.1);
-    final Setting hRot = Setting.mode("Rotation", 0, "Snap", "Fast", "Smooth", "Human");
+    final Setting hRot = Setting.mode("Rotation", 0, "Snap", "Fast", "Smooth", "Human", "Owepor");
     final Setting hSilent = Setting.bool("Silent", true);
     final Setting hSpeed = Setting.num("Turn speed", 30, 180, 120, 5);
     final Setting hAim = Setting.mode("Aim point", 0, "Closest", "Center", "Head");
@@ -120,12 +120,13 @@ final class KillAura extends Module {
     }
 
     private void aimLegit(Minecraft mc, LocalPlayer p, boolean silent) {
+        if (lStyle.i() == 7 && rayHits(p, target, Math.min(lRange.d(), 3.0) + 0.2, sY, sP, 0)) { velY = 0; velP = 0; SilentRot.active = silent; return; }
         AABB bb = target.getBoundingBox();
         double w = bb.getXsize(), h = bb.getYsize(), t = ticks, k = lRand.d() / 50.0;
         double fy = 0.62 + 0.14 * k * Math.sin(t * 0.07 + ph2);
         double ox = 0.16 * k * w * Math.sin(t * 0.11 + ph1), oz = 0.16 * k * w * Math.sin(t * 0.09 + ph3);
         Vec3 aim;
-        if (lAim.i() == 0) {
+        if (lAim.i() == 0 || lStyle.i() == 7) {
             // ближайшая к перекрестию точка хитбокса: если уже наведён, почти не крутится (как живая рука)
             Vec3 eye = p.getEyePosition();
             double yr = Math.toRadians(sY), pr = Math.toRadians(sP), cp = Math.cos(pr);
@@ -148,6 +149,9 @@ final class KillAura extends Module {
             ky = velY; kp = velP;
         } else if (st == 4) {                         // пружина: колоколообразная скорость, как у живой руки
             velY = Mth.clamp(velY * 0.55f + dy * 0.16f, -max, max); velP = Mth.clamp(velP * 0.55f + dp * 0.11f, -max * 0.6f, max * 0.6f);
+            ky = velY; kp = velP;
+        } else if (st == 7) {                         // Owepor: редкие мягкие подводки только когда прицел ушёл с цели
+            velY = Mth.clamp(velY * 0.5f + dy * 0.2f, -max * 0.55f, max * 0.55f); velP = Mth.clamp(velP * 0.5f + dp * 0.14f, -max * 0.35f, max * 0.35f);
             ky = velY; kp = velP;
         } else if (st == 5) {                         // дуга: путь слегка изогнут, а не прямая линия
             float step = Math.min(dist, Math.min(max, Math.max(1.6f, dist * 0.26f)));
@@ -196,6 +200,10 @@ final class KillAura extends Module {
         if (dist > 0.001f) {
             if (hRot.i() == 1) { float step = Math.min(dist, (float) hSpeed.d()); ky = dy * step / dist; kp = dp * step / dist; }
             else if (hRot.i() == 2) { ky = dy * 0.55f; kp = dp * 0.55f; }
+            else if (hRot.i() == 4) {
+                if (rayHits(p, target, hRange.d() + 0.3, sY, sP, hHbox.d())) { ky = 0; kp = 0; }
+                else { float step = Math.min(dist, Math.min((float) hSpeed.d() * 0.6f, Math.max(4f, dist * 0.5f))); ky = dy * step / dist; kp = dp * step / dist; }
+            }
             else if (hRot.i() == 3) { float step = Math.min(dist, (float) hSpeed.d() * (0.6f + Util.RND.nextFloat() * 0.4f)); step = Math.max(step, dist * 0.45f); ky = dy * step / dist + (Util.RND.nextFloat() - 0.5f) * 0.3f; kp = dp * step / dist + (Util.RND.nextFloat() - 0.5f) * 0.2f; }
             ky = Util.snapGcd(mc, ky); kp = Util.snapGcd(mc, kp);
             sY += ky; sP = Mth.clamp(sP + kp, -90f, 90f);
@@ -261,6 +269,7 @@ final class KillAura extends Module {
         hit(mc, p, target);
         lastHit = ticks; gap = (int) Math.ceil(20.0 / Math.max(1, lMaxCps.d())) + Util.RND.nextInt((int) lExtra.d() + 1);
         if (lStyle.i() == 2) { away = 2 + Util.RND.nextInt(3); awayDir = Util.RND.nextBoolean() ? 1 : -1; }
+        if (lStyle.i() == 7) gap += Util.RND.nextInt(2);
         thr = 0.90 + Util.RND.nextDouble() * 0.10;
         cd = Util.RND.nextInt(3);
     }
