@@ -30,6 +30,14 @@ jobs:
           find dulik-client/build -iname '*refmap*' | head; find ~/.gradle -iname '*mojang*' -name '*.jar' | head -5
           for j in $(find ~/.gradle dulik-client/.gradle -name 'minecraft*.jar' 2>/dev/null | grep -v sources); do echo "== $j"; javap -p -cp $j net.minecraft.client.player.LocalPlayer 2>&1 | grep -i 'sendPosition\|method_' | head -3; done
           unzip -p dulik-client/build/libs/DulikClient-1.0.0.jar dulik.mixins.json
+      - name: Зонд API
+        continue-on-error: true
+        run: |
+          for j in $(find ~/.gradle -name '*.jar' 2>/dev/null | grep -i 'minecraft' | grep -vi 'sources\|fabric-api\|loader' | head -8); do
+            for c in net.minecraft.client.gui.GuiGraphics com.mojang.blaze3d.platform.NativeImage net.minecraft.client.renderer.texture.DynamicTexture net.minecraft.client.renderer.texture.AbstractTexture net.minecraft.client.renderer.texture.TextureManager net.minecraft.client.multiplayer.ClientPacketListener net.minecraft.client.multiplayer.PlayerInfo; do
+              out=$(javap -p -cp $j $c 2>/dev/null) && { echo "=== $c ($j)"; echo "$out" | grep -E "blit|setPixel|NativeImage\(|DynamicTexture\(|upload|setFilter|register|getOnlinePlayers|getProfile|getPixel|close\(" | head -30; }
+            done
+          done
       - name: Файл мода
         run: cp dulik-client/build/libs/DulikClient-1.0.0.jar DulikClient-1.21.11.jar
       - uses: softprops/action-gh-release@v2
