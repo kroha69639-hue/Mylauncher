@@ -63,6 +63,7 @@ final class Hud {
         Mods2.Radar rd = ModuleManager.get(Mods2.Radar.class); if (rd != null && rd.on) rd.draw(g, mc, acc);
         Mods2.PotionHud ph = ModuleManager.get(Mods2.PotionHud.class); if (ph != null && ph.on) ph.draw(g, mc, acc);
         Mods2.Crosshair ch = ModuleManager.get(Mods2.Crosshair.class); if (ch != null && ch.on) ch.draw(g, mc, acc);
+        Mods2.RotDebug rdb = ModuleManager.get(Mods2.RotDebug.class); if (rdb != null && rdb.on) rdb.draw(g, mc, acc);
         Mods.ArmorHud ah = ModuleManager.get(Mods.ArmorHud.class);
         if (ah != null && ah.on) {
             EquipmentSlot[] sl = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};

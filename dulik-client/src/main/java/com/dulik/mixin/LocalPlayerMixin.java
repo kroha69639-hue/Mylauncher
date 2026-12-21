@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(LocalPlayer.class)
 public abstract class LocalPlayerMixin {
     @Inject(method = "sendPosition", at = @At("HEAD"))
-    private void dulik$pre(CallbackInfo ci) { SilentRot.begin((LocalPlayer) (Object) this); }
+    private void dulik$pre(CallbackInfo ci) { LocalPlayer p = (LocalPlayer) (Object) this; SilentRot.begin(p); com.dulik.RotStats.onSend(p.getYRot(), p.getXRot()); }
 
     @Inject(method = "sendPosition", at = @At("RETURN"))
     private void dulik$post(CallbackInfo ci) { SilentRot.end((LocalPlayer) (Object) this); }

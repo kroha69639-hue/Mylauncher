@@ -35,12 +35,12 @@ final class KillAura extends Module {
 
     // Legit
     final Setting lRange = Setting.num("Range", 2.5, 3.0, 3.0, 0.1);
-    final Setting lRot = Setting.mode("Rotation", 0, "Silent", "Visible");
+    final Setting lRot = Setting.mode("Visibility", 0, "Silent", "Visible");
+    final Setting lRotation = Setting.mode("Rotation", Rotations.SPRING, Rotations.NAMES);
     final Setting lSpeed = Setting.num("Turn speed", 10, 180, 70, 1);
     final Setting lPrio = Setting.mode("Priority", 0, "Distance", "Health", "Angle");
     final Setting lFov = Setting.num("FOV", 30, 360, 140, 5);
     final Setting lPredict = Setting.bool("Predict", true);
-    final Setting lStyle = Setting.mode("Turn style", 4, "Smooth", "Inertia", "Jerk", "Steps", "Spring", "Arc", "Fitts", "Owepor", "FOV");
     final Setting lRand = Setting.num("Randomness", 0, 100, 50, 5);
     final Setting lTiming = Setting.mode("Timing", 0, "Cooldown", "CPS");
     final Setting lCps = Setting.num("CPS", 4, 20, 10, 1);
@@ -54,11 +54,13 @@ final class KillAura extends Module {
     final Setting lChance = Setting.num("Hit chance", 60, 100, 94, 1);
     final Setting lOver = Setting.bool("Overshoot", true);
     final Setting lRotFov = Setting.num("Rotation FOV", 5, 90, 25, 1);
-    final List<Setting> legit = List.of(lRange, lRot, lSpeed, lAim, lPrio, lFov, lPredict, lStyle, lRotFov, lRand, lOver, lTiming, lCps, lMaxCps, lChance, lExtra, lSwitch, lHbox, lCritOnly, lSprint);
+    final Setting lAccel = Setting.num("Accel limit", 0, 60, 28, 2);
+    final Setting lDrift = Setting.bool("Micro drift", true);
+    final List<Setting> legit = List.of(lRange, lRot, lRotation, lRotFov, lSpeed, lAccel, lDrift, lAim, lPrio, lFov, lPredict, lRand, lOver, lTiming, lCps, lMaxCps, lChance, lExtra, lSwitch, lHbox, lCritOnly, lSprint);
 
     // HVH
     final Setting hRange = Setting.num("Range", 3.0, 6.0, 4.5, 0.1);
-    final Setting hRot = Setting.mode("Rotation", 0, "Snap", "Fast", "Smooth", "Human", "Owepor", "FOV");
+    final Setting hRotation = Setting.mode("Rotation", Rotations.SNAP, Rotations.NAMES);
     final Setting hSilent = Setting.bool("Silent", true);
     final Setting hSpeed = Setting.num("Turn speed", 30, 180, 120, 5);
     final Setting hAim = Setting.mode("Aim point", 0, "Closest", "Center", "Head");
@@ -73,19 +75,21 @@ final class KillAura extends Module {
     final Setting hHbox = Setting.num("Hitbox +", 0, 0.5, 0.1, 0.05);
     final Setting hSprint = Setting.bool("Sprint reset", true);
     final Setting hRotFov = Setting.num("Rotation FOV", 5, 90, 30, 1);
+    final Setting hAccel = Setting.num("Accel limit", 0, 90, 0, 2);
+    final Setting hDrift = Setting.bool("Micro drift", false);
     final Setting hStrafe = Setting.mode("Orbit", 1, "Off", "Orbit", "Orbit + jump");
     final Setting hStrafeSpd = Setting.num("Orbit speed", 0.1, 1.0, 0.45, 0.05);
     final Setting hStrafeR = Setting.num("Orbit radius", 1.5, 5.0, 3.0, 0.1);
-    final List<Setting> hvh = List.of(hRange, hRot, hRotFov, hSilent, hSpeed, hAim, hStrafe, hStrafeSpd, hStrafeR, hPrio, hFov, hMulti, hTiming, hCps, hCrit, hRay, hPredict, hHbox, hSprint);
+    final List<Setting> hvh = List.of(hRange, hRotation, hRotFov, hSilent, hSpeed, hAccel, hDrift, hAim, hStrafe, hStrafeSpd, hStrafeR, hPrio, hFov, hMulti, hTiming, hCps, hCrit, hRay, hPredict, hHbox, hSprint);
 
-    private Entity target;
+    private Entity target, lastHvh;
     private float sY, sP; private boolean init;
     private int cd, reaction, ticks, multiIdx; private double thr = 0.95, ph1, ph2, ph3;
-    private int strafeDir = 1; private float arcSign = 1f; private int away, awayDir = 1; private float velY, velP; private double cpsAcc; private int lastHit = -100, gap;
+    private final Rotations.State rs = new Rotations.State(); private int strafeDir = 1; private int away, awayDir = 1; private double cpsAcc; private int lastHit = -100, gap;
 
     KillAura() { super("KillAura", "Combat", "Auto attack. Right click: Legit / HVH settings"); }
 
-    @Override protected void onEnable(Minecraft mc) { init = false; target = null; }
+    @Override protected void onEnable(Minecraft mc) { init = false; target = null; rs.reset(); RotStats.reset(); }
     @Override protected void onDisable(Minecraft mc) { SilentRot.active = false; target = null; current = null; init = false; }
 
     private boolean hvh() { return mode.i() == 1; }
@@ -112,24 +116,39 @@ final class KillAura extends Module {
             Entity n = pick(mc, p, scan, lFov.d(), lPrio.i());
             if (n != target) {
                 target = n;
-                if (n != null) { reaction = 2 + Util.RND.nextInt(5) + (int) lSwitch.d(); ph1 = Util.RND.nextDouble() * 6.28; ph2 = Util.RND.nextDouble() * 6.28; ph3 = Util.RND.nextDouble() * 6.28; arcSign = Util.RND.nextBoolean() ? 1f : -1f; velY = 0; velP = 0; }
+                if (n != null) { reaction = 2 + Util.RND.nextInt(5) + (int) lSwitch.d(); ph1 = Util.RND.nextDouble() * 6.28; ph2 = Util.RND.nextDouble() * 6.28; ph3 = Util.RND.nextDouble() * 6.28; rs.reset(); }
             }
         }
         if (target != null && reaction > 0) reaction--;
         else if (target != null) aimLegit(mc, p, silent);
         else if (silent) easeBack(mc, p);
-        if (lStyle.i() == 8 && silent) clampFov(p, (float) lRotFov.d());
+        if (lRotation.i() == Rotations.FOV && silent) clampFov(p, (float) lRotFov.d());
         apply(p, silent);
     }
 
+    /** Общий конец любого шага ротации: лимит ускорения, подгонка под шаг мыши, микро-дрейф, применение. */
+    private void applyStep(Minecraft mc, float ky, float kp, double accel, boolean drift) {
+        if (accel > 0) { float a = (float) accel; ky = Mth.clamp(ky, rs.lastKy - a, rs.lastKy + a); kp = Mth.clamp(kp, rs.lastKp - a * 0.7f, rs.lastKp + a * 0.7f); }
+        ky = Util.snapGcd(mc, ky); kp = Util.snapGcd(mc, kp);
+        if (drift && ky == 0 && kp == 0 && Util.RND.nextInt(8) == 0) {   // живая рука не стоит абсолютно неподвижно
+            float g = (float) Util.gcd(mc), sg = Util.RND.nextBoolean() ? g : -g;
+            if (Util.RND.nextInt(3) != 0) ky = sg; else kp = sg;
+        }
+        rs.lastKy = ky; rs.lastKp = kp;
+        sY += ky; sP = Mth.clamp(sP + kp, -90f, 90f);
+    }
+
     private void aimLegit(Minecraft mc, LocalPlayer p, boolean silent) {
-        if (lStyle.i() == 7 && rayHits(p, target, Math.min(lRange.d(), 3.0) + 0.2, sY, sP, 0)) { velY = 0; velP = 0; SilentRot.active = silent; return; }
+        int id = lRotation.i();
+        if (id == Rotations.OWEPOR && rayHits(p, target, Math.min(lRange.d(), 3.0) + 0.2, sY, sP, 0)) {
+            rs.velY = 0; rs.velP = 0; applyStep(mc, 0, 0, lAccel.d(), lDrift.b()); SilentRot.active = silent; return;
+        }
         AABB bb = target.getBoundingBox();
         double w = bb.getXsize(), h = bb.getYsize(), t = ticks, k = lRand.d() / 50.0;
         double fy = 0.62 + 0.14 * k * Math.sin(t * 0.07 + ph2);
         double ox = 0.16 * k * w * Math.sin(t * 0.11 + ph1), oz = 0.16 * k * w * Math.sin(t * 0.09 + ph3);
         Vec3 aim;
-        if (lAim.i() == 0 || lStyle.i() == 7) {
+        if (lAim.i() == 0 || id == Rotations.OWEPOR) {
             // ближайшая к перекрестию точка хитбокса: если уже наведён, почти не крутится (как живая рука)
             Vec3 eye = p.getEyePosition();
             double yr = Math.toRadians(sY), pr = Math.toRadians(sP), cp = Math.cos(pr);
@@ -145,38 +164,12 @@ final class KillAura extends Module {
         float dy = Mth.wrapDegrees(to[0] - sY), dp = to[1] - sP;
         float dist = (float) Math.hypot(dy, dp);
         if (dist < 0.001f) return;
-        float max = (float) lSpeed.d(), ky, kp, rk = (float) k;
-        int st = lStyle.i();
-        if (st == 1) {
-            velY = Mth.clamp(velY * 0.62f + dy * 0.22f, -max, max); velP = Mth.clamp(velP * 0.62f + dp * 0.22f, -max * 0.6f, max * 0.6f);
-            ky = velY; kp = velP;
-        } else if (st == 4 || st == 8) {                         // пружина: колоколообразная скорость, как у живой руки
-            velY = Mth.clamp(velY * 0.55f + dy * 0.16f, -max, max); velP = Mth.clamp(velP * 0.55f + dp * 0.11f, -max * 0.6f, max * 0.6f);
-            ky = velY; kp = velP;
-        } else if (st == 7) {                         // Owepor: редкие мягкие подводки только когда прицел ушёл с цели
-            velY = Mth.clamp(velY * 0.5f + dy * 0.2f, -max * 0.55f, max * 0.55f); velP = Mth.clamp(velP * 0.5f + dp * 0.14f, -max * 0.35f, max * 0.35f);
-            ky = velY; kp = velP;
-        } else if (st == 5) {                         // дуга: путь слегка изогнут, а не прямая линия
-            float step = Math.min(dist, Math.min(max, Math.max(1.6f, dist * 0.26f)));
-            float ux = dy / dist, uy = dp / dist;
-            float bend = Math.min(1f, dist / 25f) * arcSign * (0.25f + 0.1f * (float) Math.sin(ticks * 0.2 + ph1));
-            ky = (ux - uy * bend) * step; kp = (uy + ux * bend) * step * 0.8f;
-        } else if (st == 6) {                         // закон Фиттса: быстро издалека, у цели мелкие поправки
-            float step = dist > 12f ? Math.min(max, dist * 0.38f) : Math.max(0.5f, dist * 0.22f);
-            step = Math.min(dist, step * (0.85f + Util.RND.nextFloat() * 0.3f));
-            ky = dy * step / dist; kp = dp * step / dist;
-        } else if (st == 3) {
-            if (ticks % 3 != 0) return;
-            float step = Math.min(dist, max * 0.9f); ky = dy * step / dist; kp = dp * step / dist;
-        } else {
-            float step = Math.min(dist, Math.min(max, Math.max(2.0f, dist * (0.28f + Util.RND.nextFloat() * 0.14f))));
-            if (st == 2) step = Math.min(dist, max);
-            ky = dy * step / dist; kp = dp * step / dist;
-        }
+        float[] r = Rotations.step(id, rs, dy, dp, (float) lSpeed.d(), ticks);
+        if (r == null) return;
+        float ky = r[0], kp = r[1], rk = (float) k;
         if (lOver.b() && dist < 3.5f && Math.abs(dy) < 2.5f && Util.RND.nextInt(40) == 0) { ky += Math.signum(dy) * (0.8f + Util.RND.nextFloat() * 1.6f); kp += (Util.RND.nextFloat() - 0.5f) * 1.2f; }
         ky += (Util.RND.nextFloat() - 0.5f) * 0.15f * rk; kp += (Util.RND.nextFloat() - 0.5f) * 0.10f * rk;
-        ky = Util.snapGcd(mc, ky); kp = Util.snapGcd(mc, kp);
-        sY += ky; sP = Mth.clamp(sP + kp, -90f, 90f);
+        applyStep(mc, ky, kp, lAccel.d(), lDrift.b());
         SilentRot.active = silent;
     }
 
@@ -190,6 +183,7 @@ final class KillAura extends Module {
         if (hMulti.b()) target = cand.get(multiIdx % cand.size());
         else if (target == null || !cand.contains(target)) target = cand.get(0);
 
+        if (target != lastHvh) { rs.reset(); lastHvh = target; }
         AABB bb = target.getBoundingBox(); Vec3 eye = p.getEyePosition();
         Vec3 aim = switch (hAim.i()) {
             case 1 -> bb.getCenter();
@@ -199,17 +193,11 @@ final class KillAura extends Module {
         if (hPredict.b()) { Vec3 v = target.getDeltaMovement(); aim = aim.add(v.x * 1.2, 0, v.z * 1.2); }
         float[] to = Util.anglesTo(p, aim);
         float dy = Mth.wrapDegrees(to[0] - sY), dp = to[1] - sP, dist = (float) Math.hypot(dy, dp);
-        float ky = dy, kp = dp;
         if (dist > 0.001f) {
-            if (hRot.i() == 1 || hRot.i() == 5) { float step = Math.min(dist, (float) hSpeed.d()); ky = dy * step / dist; kp = dp * step / dist; }
-            else if (hRot.i() == 2) { ky = dy * 0.55f; kp = dp * 0.55f; }
-            else if (hRot.i() == 4) {
-                if (rayHits(p, target, hRange.d() + 0.3, sY, sP, hHbox.d())) { ky = 0; kp = 0; }
-                else { float step = Math.min(dist, Math.min((float) hSpeed.d() * 0.6f, Math.max(4f, dist * 0.5f))); ky = dy * step / dist; kp = dp * step / dist; }
-            }
-            else if (hRot.i() == 3) { float step = Math.min(dist, (float) hSpeed.d() * (0.6f + Util.RND.nextFloat() * 0.4f)); step = Math.max(step, dist * 0.45f); ky = dy * step / dist + (Util.RND.nextFloat() - 0.5f) * 0.3f; kp = dp * step / dist + (Util.RND.nextFloat() - 0.5f) * 0.2f; }
-            ky = Util.snapGcd(mc, ky); kp = Util.snapGcd(mc, kp);
-            sY += ky; sP = Mth.clamp(sP + kp, -90f, 90f);
+            int id = hRotation.i();
+            float[] r = (id == Rotations.OWEPOR && rayHits(p, target, hRange.d() + 0.3, sY, sP, hHbox.d())) ? new float[]{0f, 0f}
+                    : Rotations.step(id, rs, dy, dp, (float) hSpeed.d(), ticks);
+            if (r != null) applyStep(mc, r[0], r[1], hAccel.d(), hDrift.b());
         }
         SilentRot.active = silent;
         orbit(mc, p, bb);
@@ -217,7 +205,7 @@ final class KillAura extends Module {
         if (hCrit.i() == 2 && p.onGround() && !p.isInWater() && Modules2.closest(bb, eye).distanceToSqr(eye) <= hRange.d() * hRange.d()) {
             Vec3 m = p.getDeltaMovement(); p.setDeltaMovement(m.x, 0.42, m.z);
         }
-        if (hRot.i() == 5 && silent) clampFov(p, (float) hRotFov.d());
+        if (hRotation.i() == Rotations.FOV && silent) clampFov(p, (float) hRotFov.d());
         apply(p, silent);
     }
 
@@ -279,8 +267,8 @@ final class KillAura extends Module {
         if (lSprint.b()) p.setSprinting(false);
         hit(mc, p, target);
         lastHit = ticks; gap = (int) Math.ceil(20.0 / Math.max(1, lMaxCps.d())) + Util.RND.nextInt((int) lExtra.d() + 1);
-        if (lStyle.i() == 2) { away = 2 + Util.RND.nextInt(3); awayDir = Util.RND.nextBoolean() ? 1 : -1; }
-        if (lStyle.i() == 7) gap += Util.RND.nextInt(2);
+        if (lRotation.i() == Rotations.BURST) { away = 2 + Util.RND.nextInt(3); awayDir = Util.RND.nextBoolean() ? 1 : -1; }
+        if (lRotation.i() == Rotations.OWEPOR) gap += Util.RND.nextInt(2);
         thr = 0.90 + Util.RND.nextDouble() * 0.10;
         cd = Util.RND.nextInt(3);
     }

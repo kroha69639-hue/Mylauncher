@@ -251,4 +251,23 @@ final class Mods2 {
             g.fill(cx, cy - gp - l, cx + 1, cy - gp, acc); g.fill(cx, cy + gp + 1, cx + 1, cy + gp + l + 1, acc);
         }
     }
+
+    static final class RotDebug extends Module {
+        RotDebug() { super("RotDebug", "Visuals", "Shows the rotation numbers that the server receives"); }
+        void draw(GuiGraphics g, Minecraft mc, int acc) {
+            int w = 150, x = mc.getWindow().getGuiScaledWidth() - w - 6, y = mc.getWindow().getGuiScaledHeight() / 2 - 40;
+            Draw.rr(g, x, y, w, 76, 5, 0xAA0D0D11);
+            Draw.text(g, "Rotation sent to server", x + 8, y + 5, acc);
+            String[] l = {
+                String.format(Locale.ROOT, "yaw %.2f   pitch %.2f", RotStats.dy, RotStats.dp),
+                String.format(Locale.ROOT, "accel %.2f", RotStats.acc),
+                String.format(Locale.ROOT, "mouse-grid error %.3f", RotStats.gridErr),
+                String.format(Locale.ROOT, "spread (20 ticks) %.2f", RotStats.std),
+                String.format(Locale.ROOT, "snaps over 35 deg: %d", RotStats.snaps)};
+            for (int i = 0; i < l.length; i++) {
+                int c = (i == 2 && RotStats.gridErr > 0.02f) ? 0xFFFF5470 : 0xFFE9E9F2;
+                Draw.text(g, l[i], x + 8, y + 19 + i * 11, c);
+            }
+        }
+    }
 }
