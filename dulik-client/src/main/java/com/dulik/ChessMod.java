@@ -26,7 +26,7 @@ final class ChessMod extends Module {
     static String notice = ""; static long noticeAt;
 
     final Setting cmd = add(Setting.mode("Whisper cmd", 0, "msg", "w", "tell", "m"));
-    final Setting magnusTime = add(Setting.num("Magnus think (s)", 1, 10, 2, 1));
+    final Setting magnusTime = add(Setting.num("Magnus think (s)", 0.2, 10, 0.8, 0.2));
     private boolean wasY, wasN;
 
     ChessMod() { super("Chess", "Visuals", "Chess: bots, or a duel with a player who has the client. Right click: board, requests, friends"); I = this; loadFriends(); }

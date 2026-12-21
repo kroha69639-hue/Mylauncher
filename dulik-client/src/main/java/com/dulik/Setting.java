@@ -14,6 +14,6 @@ public final class Setting {
     public int i() { return idx; }
     public boolean b() { return on; }
     public String text() {
-        return switch (type) { case NUM -> step >= 1 ? String.valueOf((int) Math.round(val)) : String.format(java.util.Locale.ROOT, "%.1f", val); case MODE -> opts[idx]; case BOOL -> on ? "Вкл" : "Выкл"; };
+        return switch (type) { case NUM -> step >= 1 ? String.valueOf((int) Math.round(val)) : String.format(java.util.Locale.ROOT, step >= 0.1 ? "%.1f" : "%.2f", val); case MODE -> opts[idx]; case BOOL -> on ? "Вкл" : "Выкл"; };
     }
 }

@@ -171,10 +171,10 @@ public class DulikScreen extends Screen {
     }
     @Override public boolean isPauseScreen() { return false; }
 
-    /** Красивое окно KillAura: вкладки Legit / HVH, под ними настройки выбранного режима + общие. */
+    /** Окно KillAura: вкладки Legit / HVH; плашки ротаций (у каждой свои настройки); общие настройки режима. */
     static final class KillAuraWindow {
         private final KillAura m;
-        private static final int W = 230, RH = 16; private int x, y, h, scroll, maxScroll;
+        private static final int W = 244, RH = 16; private int x, y, h, scroll, maxScroll;
         private final List<Object[]> hits = new ArrayList<>(); // {int[] rect, Object what}
         private Setting dragS; private int dX, dW;
 
@@ -184,13 +184,12 @@ public class DulikScreen extends Screen {
         void render(GuiGraphics g, int vw, int vh, int mx, int my) {
             final int acc = Theme.acc();
             hits.clear();
-            h = Math.min(vh - 30, 300); x = (vw - W) / 2; y = (vh - h) / 2;
+            h = Math.min(vh - 30, 330); x = (vw - W) / 2; y = (vh - h) / 2;
             g.fill(0, 0, vw, vh, 0x66000000);
             Draw.rr(g, x - 2, y - 2, W + 4, h + 4, 9, acc & 0x00FFFFFF | 0x55000000);
             Draw.rr(g, x, y, W, h, 8, 0xF20C0C10);
             Draw.rr(g, x, y, W, 24, 8, HEAD); g.fill(x, y + 16, x + W, y + 24, HEAD);
             Draw.text(g, "KillAura", x + 10, y + 8, TXT);
-            // включатель
             int sx = x + W - 38, sy = y + 6;
             Draw.rr(g, sx, sy, 28, 12, 6, m.on ? acc : LINE); Draw.rr(g, m.on ? sx + 16 : sx + 2, sy + 2, 10, 8, 4, TXT);
             hits.add(new Object[]{new int[]{sx, sy, 28, 12}, "toggle"});
@@ -203,26 +202,44 @@ public class DulikScreen extends Screen {
                 Draw.text(g, n, tx + tw / 2 - Draw.tw(n) / 2, ty + 6, sel ? 0xFF0A0A0E : DIM);
                 hits.add(new Object[]{new int[]{tx, ty, tw, 20}, "mode" + i});
             }
-            String sub = m.mode.i() == 0 ? "Human-like aim, 3.0 reach, cooldown hits" : "Snap aim, long reach, fast hits, crits";
-            Draw.text(g, sub, x + W / 2 - Draw.tw(sub) / 2, ty + 25, DIM);
-            // список настроек
-            List<Setting> list = new ArrayList<>(m.mode.i() == 0 ? m.legit : m.hvh);
-            list.addAll(m.common);
-            int ly = ty + 38, lh = y + h - ly - 8; int content = list.size() * RH;
+            int md = m.mode.i(); Setting rotSel = m.rotSel(md);
+            // плашки ротаций выбранного режима
+            Draw.text(g, "Rotation", x + 10, ty + 26, DIM);
+            int cols = 4, cw = (W - 20 - (cols - 1) * 4) / cols, cy0 = ty + 38;
+            for (int i = 0; i < Rotations.NAMES.length; i++) {
+                int cx = x + 10 + (i % cols) * (cw + 4), cyy = cy0 + (i / cols) * 19; boolean sel = rotSel.i() == i;
+                boolean hov = Draw.in(mx, my, cx, cyy, cw, 16);
+                Draw.rr(g, cx, cyy, cw, 16, 5, sel ? acc : hov ? HOV : SUB);
+                String n = Rotations.NAMES[i];
+                Draw.text(g, n, cx + cw / 2 - Draw.tw(n) / 2, cyy + 4, sel ? 0xFF0A0A0E : TXT);
+                hits.add(new Object[]{new int[]{cx, cyy, cw, 16}, "rot" + i});
+            }
+            // список: настройки выбранной ротации, потом общие настройки режима
+            List<Object> list = new ArrayList<>();
+            list.add("hdr:" + Rotations.NAMES[rotSel.i()] + (m.rotParams(md).isEmpty() ? " (no settings)" : " settings"));
+            list.addAll(m.rotParams(md));
+            list.add("hdr:" + (md == 0 ? "Legit" : "HVH") + " settings");
+            list.addAll(m.general(md));
+            int ly = cy0 + 3 * 19 + 6, lh = y + h - ly - 8, content = list.size() * RH;
             maxScroll = Math.max(0, content - lh); scroll = Math.max(0, Math.min(maxScroll, scroll));
             int cy = ly - scroll;
-            for (Setting s : list) {
+            for (Object o : list) {
                 if (cy >= ly - RH + 2 && cy < ly + lh) {
-                    boolean hov = Draw.in(mx, my, x + 8, cy, W - 16, RH - 2);
-                    Draw.rr(g, x + 8, cy, W - 16, RH - 2, 4, hov ? HOV : SUB);
-                    Draw.text(g, s.name, x + 14, cy + 4, DIM);
-                    String v = s.text();
-                    Draw.text(g, v, x + W - 14 - Draw.tw(v), cy + 4, s.type == Setting.Type.BOOL && !s.on ? DIM : TXT);
-                    if (s.type == Setting.Type.NUM) {
-                        int tx = x + 12, tww = W - 24; double f = (s.val - s.min) / (s.max - s.min);
-                        g.fill(tx, cy + RH - 4, tx + tww, cy + RH - 3, LINE); g.fill(tx, cy + RH - 4, tx + (int) (tww * f), cy + RH - 3, acc);
+                    if (o instanceof String hd) {
+                        if (cy >= ly) Draw.text(g, hd.substring(4), x + 12, cy + 4, acc);
+                    } else {
+                        Setting s = (Setting) o;
+                        boolean hov = Draw.in(mx, my, x + 8, cy, W - 16, RH - 2);
+                        Draw.rr(g, x + 8, cy, W - 16, RH - 2, 4, hov ? HOV : SUB);
+                        Draw.text(g, s.name, x + 14, cy + 4, DIM);
+                        String v = s.text();
+                        Draw.text(g, v, x + W - 14 - Draw.tw(v), cy + 4, s.type == Setting.Type.BOOL && !s.on ? DIM : TXT);
+                        if (s.type == Setting.Type.NUM) {
+                            int tx = x + 12, tww = W - 24; double f = (s.val - s.min) / (s.max - s.min);
+                            g.fill(tx, cy + RH - 4, tx + tww, cy + RH - 3, LINE); g.fill(tx, cy + RH - 4, tx + (int) (tww * f), cy + RH - 3, acc);
+                        }
+                        if (cy >= ly) hits.add(new Object[]{new int[]{x + 8, cy, W - 16, RH - 2}, s});
                     }
-                    if (cy >= ly) hits.add(new Object[]{new int[]{x + 8, cy, W - 16, RH - 2}, s});
                 }
                 cy += RH;
             }
@@ -237,8 +254,9 @@ public class DulikScreen extends Screen {
                 if (!Draw.in(mx, my, r[0], r[1], r[2], r[3])) continue;
                 Object w = hit[1];
                 if (w instanceof String str) {
-                    if (str.equals("toggle")) m.toggle(); else m.mode.idx = str.equals("mode0") ? 0 : 1;
-                    scroll = 0;
+                    if (str.equals("toggle")) m.toggle();
+                    else if (str.startsWith("rot")) { m.rotSel(m.mode.i()).idx = Integer.parseInt(str.substring(3)); scroll = 0; }
+                    else { m.mode.idx = str.equals("mode0") ? 0 : 1; scroll = 0; }
                 } else if (w instanceof Setting s) {
                     switch (s.type) {
                         case BOOL -> s.on = !s.on;

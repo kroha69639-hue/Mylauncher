@@ -63,7 +63,7 @@ final class ChessGame {
             thinking = true; botMove = -1; thinkAt = System.currentTimeMillis(); final ChessEngine.Pos snap = pos;
             Thread t = new Thread(() -> { int m = mode == MAGNUS ? ChessEngine.best(snap, magnusMs, 9) : ChessEngine.dumb(snap); botMove = m; }, "dulik-chess");
             t.setDaemon(true); t.start();
-        } else if (botMove >= 0 && System.currentTimeMillis() - thinkAt >= 450) {
+        } else if (botMove >= 0 && System.currentTimeMillis() - thinkAt >= (mode == DUMB ? 120 : 0)) {
             int m = botMove; thinking = false; botMove = -1;
             if (m == 0 || !apply(m)) { if (result == null) checkEnd(); }
         }

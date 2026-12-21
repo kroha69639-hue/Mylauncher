@@ -53,10 +53,9 @@ final class KillAura extends Module {
     final Setting lAim = Setting.mode("Aim point", 0, "Dynamic", "Chest", "Head");
     final Setting lChance = Setting.num("Hit chance", 60, 100, 94, 1);
     final Setting lOver = Setting.bool("Overshoot", true);
-    final Setting lRotFov = Setting.num("Rotation FOV", 5, 90, 25, 1);
     final Setting lAccel = Setting.num("Accel limit", 0, 60, 28, 2);
     final Setting lDrift = Setting.bool("Micro drift", true);
-    final List<Setting> legit = List.of(lRange, lRot, lRotation, lRotFov, lSpeed, lAccel, lDrift, lAim, lPrio, lFov, lPredict, lRand, lOver, lTiming, lCps, lMaxCps, lChance, lExtra, lSwitch, lHbox, lCritOnly, lSprint);
+    final List<Setting> legit = List.of(lRange, lRot, lSpeed, lAccel, lDrift, lAim, lPrio, lFov, lPredict, lRand, lOver, lTiming, lCps, lMaxCps, lChance, lExtra, lSwitch, lHbox, lCritOnly, lSprint);
 
     // HVH
     final Setting hRange = Setting.num("Range", 3.0, 6.0, 4.5, 0.1);
@@ -74,13 +73,19 @@ final class KillAura extends Module {
     final Setting hPredict = Setting.bool("Predict", true);
     final Setting hHbox = Setting.num("Hitbox +", 0, 0.5, 0.1, 0.05);
     final Setting hSprint = Setting.bool("Sprint reset", true);
-    final Setting hRotFov = Setting.num("Rotation FOV", 5, 90, 30, 1);
     final Setting hAccel = Setting.num("Accel limit", 0, 90, 0, 2);
     final Setting hDrift = Setting.bool("Micro drift", false);
     final Setting hStrafe = Setting.mode("Orbit", 1, "Off", "Orbit", "Orbit + jump");
     final Setting hStrafeSpd = Setting.num("Orbit speed", 0.1, 1.0, 0.45, 0.05);
     final Setting hStrafeR = Setting.num("Orbit radius", 1.5, 5.0, 3.0, 0.1);
-    final List<Setting> hvh = List.of(hRange, hRotation, hRotFov, hSilent, hSpeed, hAccel, hDrift, hAim, hStrafe, hStrafeSpd, hStrafeR, hPrio, hFov, hMulti, hTiming, hCps, hCrit, hRay, hPredict, hHbox, hSprint);
+    final List<Setting> hvh = List.of(hRange, hSilent, hSpeed, hAccel, hDrift, hAim, hStrafe, hStrafeSpd, hStrafeR, hPrio, hFov, hMulti, hTiming, hCps, hCrit, hRay, hPredict, hHbox, hSprint);
+
+    /** Свои настройки каждой ротации: отдельно для Legit и для HVH. */
+    final List<List<Setting>> legitRotP = new java.util.ArrayList<>(), hvhRotP = new java.util.ArrayList<>();
+    { for (int i = 0; i < Rotations.NAMES.length; i++) { legitRotP.add(Rotations.create(i)); hvhRotP.add(Rotations.create(i)); } }
+    Setting rotSel(int mode) { return mode == 0 ? lRotation : hRotation; }
+    List<Setting> rotParams(int mode) { return (mode == 0 ? legitRotP : hvhRotP).get(rotSel(mode).i()); }
+    List<Setting> general(int mode) { List<Setting> l = new java.util.ArrayList<>(mode == 0 ? legit : hvh); l.addAll(common); return l; }
 
     private Entity target, lastHvh;
     private float sY, sP; private boolean init;
@@ -122,7 +127,7 @@ final class KillAura extends Module {
         if (target != null && reaction > 0) reaction--;
         else if (target != null) aimLegit(mc, p, silent);
         else if (silent) easeBack(mc, p);
-        if (lRotation.i() == Rotations.FOV && silent) clampFov(p, (float) lRotFov.d());
+        if (lRotation.i() == Rotations.FOV && silent) clampFov(p, (float) legitRotP.get(Rotations.FOV).get(0).d());
         apply(p, silent);
     }
 
@@ -140,7 +145,7 @@ final class KillAura extends Module {
 
     private void aimLegit(Minecraft mc, LocalPlayer p, boolean silent) {
         int id = lRotation.i();
-        if (id == Rotations.OWEPOR && rayHits(p, target, Math.min(lRange.d(), 3.0) + 0.2, sY, sP, 0)) {
+        if (id == Rotations.OWEPOR && rayHits(p, target, Math.min(lRange.d(), 3.0) + 0.2, sY, sP, legitRotP.get(Rotations.OWEPOR).get(1).d())) {
             rs.velY = 0; rs.velP = 0; applyStep(mc, 0, 0, lAccel.d(), lDrift.b()); SilentRot.active = silent; return;
         }
         AABB bb = target.getBoundingBox();
@@ -164,7 +169,7 @@ final class KillAura extends Module {
         float dy = Mth.wrapDegrees(to[0] - sY), dp = to[1] - sP;
         float dist = (float) Math.hypot(dy, dp);
         if (dist < 0.001f) return;
-        float[] r = Rotations.step(id, rs, dy, dp, (float) lSpeed.d(), ticks);
+        float[] r = Rotations.step(id, rs, dy, dp, (float) lSpeed.d(), ticks, legitRotP.get(id));
         if (r == null) return;
         float ky = r[0], kp = r[1], rk = (float) k;
         if (lOver.b() && dist < 3.5f && Math.abs(dy) < 2.5f && Util.RND.nextInt(40) == 0) { ky += Math.signum(dy) * (0.8f + Util.RND.nextFloat() * 1.6f); kp += (Util.RND.nextFloat() - 0.5f) * 1.2f; }
@@ -195,8 +200,8 @@ final class KillAura extends Module {
         float dy = Mth.wrapDegrees(to[0] - sY), dp = to[1] - sP, dist = (float) Math.hypot(dy, dp);
         if (dist > 0.001f) {
             int id = hRotation.i();
-            float[] r = (id == Rotations.OWEPOR && rayHits(p, target, hRange.d() + 0.3, sY, sP, hHbox.d())) ? new float[]{0f, 0f}
-                    : Rotations.step(id, rs, dy, dp, (float) hSpeed.d(), ticks);
+            float[] r = (id == Rotations.OWEPOR && rayHits(p, target, hRange.d() + 0.3, sY, sP, hHbox.d() + hvhRotP.get(Rotations.OWEPOR).get(1).d())) ? new float[]{0f, 0f}
+                    : Rotations.step(id, rs, dy, dp, (float) hSpeed.d(), ticks, hvhRotP.get(id));
             if (r != null) applyStep(mc, r[0], r[1], hAccel.d(), hDrift.b());
         }
         SilentRot.active = silent;
@@ -205,7 +210,7 @@ final class KillAura extends Module {
         if (hCrit.i() == 2 && p.onGround() && !p.isInWater() && Modules2.closest(bb, eye).distanceToSqr(eye) <= hRange.d() * hRange.d()) {
             Vec3 m = p.getDeltaMovement(); p.setDeltaMovement(m.x, 0.42, m.z);
         }
-        if (hRotation.i() == Rotations.FOV && silent) clampFov(p, (float) hRotFov.d());
+        if (hRotation.i() == Rotations.FOV && silent) clampFov(p, (float) hvhRotP.get(Rotations.FOV).get(0).d());
         apply(p, silent);
     }
 

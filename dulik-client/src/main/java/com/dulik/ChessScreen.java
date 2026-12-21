@@ -16,6 +16,7 @@ public class ChessScreen extends Screen {
     private int sel = -1; private List<Integer> selMoves = new ArrayList<>();
     private EditBox nick; private final List<int[]> hits = new ArrayList<>();
     private int ox, oy, sq;
+    private boolean dragging; private int dragFrom = -1, dragPc; private double dragX, dragY;
 
     public ChessScreen() {
         super(Component.literal("Chess"));
@@ -108,7 +109,7 @@ public class ChessScreen extends Screen {
         // король под шахом
         if (ChessEngine.inCheck(gm.pos, gm.pos.white)) for (int s = 0; s < 64; s++) if (gm.pos.b[s] == (gm.pos.white ? 6 : -6)) g.fill(sqX(s, flip), sqY(s, flip), sqX(s, flip) + sq, sqY(s, flip) + sq, 0x99FF4040);
         // фигуры
-        for (int s = 0; s < 64; s++) if (gm.pos.b[s] != 0) piece(g, gm.pos.b[s], sqX(s, flip), sqY(s, flip), sq);
+        for (int s = 0; s < 64; s++) if (gm.pos.b[s] != 0 && !(dragging && s == dragFrom)) piece(g, gm.pos.b[s], sqX(s, flip), sqY(s, flip), sq);
         // подсказки ходов
         int sc = Draw.gs(); g.pose().pushMatrix(); g.pose().scale(1f / sc, 1f / sc);
         for (int m : selMoves) {
@@ -119,6 +120,7 @@ public class ChessScreen extends Screen {
         }
         g.pose().popMatrix();
 
+        if (dragging) piece(g, dragPc, (int) dragX - sq / 2, (int) dragY - sq / 2, sq);
         // правая панель
         int px = ox + 8 * sq + 14, py = oy, pw = side, ph = 8 * sq;
         Draw.rr(g, px, py, pw, ph, 6, PANEL);
@@ -191,15 +193,36 @@ public class ChessScreen extends Screen {
                 int pc = gm.pos.b[s]; boolean mine = pc != 0 && (pc > 0) == gm.humanWhite;
                 int chosen = -1;
                 for (int m : selMoves) if (ChessEngine.to(m) == s && (ChessEngine.promo(m) == 0 || ChessEngine.promo(m) == 5)) { chosen = m; break; }
-                if (sel >= 0 && chosen >= 0) {
-                    if (gm.apply(chosen)) { if (gm.mode == ChessGame.ONLINE) ChessMod.send(gm.opp, gm.gid, "M", ChessEngine.uci(chosen)); }
-                    sel = -1; selMoves = new ArrayList<>();
-                } else if (mine) { sel = s; selMoves = gm.movesFrom(s); }
+                if (sel >= 0 && chosen >= 0) play(chosen);
+                else if (mine) { sel = s; selMoves = gm.movesFrom(s); dragging = true; dragFrom = s; dragPc = pc; dragX = mx; dragY = my; }
                 else { sel = -1; selMoves = new ArrayList<>(); }
                 return true;
             }
         }
         return super.mouseClicked(e, dbl);
+    }
+
+    /** Сделать ход человека: локально сразу, сопернику по сети тут же. */
+    private void play(int chosen) {
+        ChessGame gm = g();
+        if (gm.apply(chosen) && gm.mode == ChessGame.ONLINE) ChessMod.send(gm.opp, gm.gid, "M", ChessEngine.uci(chosen));
+        sel = -1; selMoves = new ArrayList<>();
+    }
+
+    @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
+        if (dragging) { dragX = e.x(); dragY = e.y(); return true; }
+        return super.mouseDragged(e, dx, dy);
+    }
+    @Override public boolean mouseReleased(MouseButtonEvent e) {
+        if (dragging) {
+            dragging = false; ChessGame gm = g();
+            if (gm != null && gm.humanTurn()) {
+                int s = squareAt(e.x(), e.y(), !gm.humanWhite);
+                if (s >= 0 && s != dragFrom) for (int m : selMoves) if (ChessEngine.to(m) == s && (ChessEngine.promo(m) == 0 || ChessEngine.promo(m) == 5)) { play(m); break; }
+            }
+            return true;
+        }
+        return super.mouseReleased(e);
     }
 
     private boolean action(int id, int arg) {
