@@ -132,7 +132,11 @@ final class Mods {
      * (лестница, прыжок у стены), а не равномерный подъём. Для проверки своего античита.
      */
     static final class Spider extends Module {
-        final Setting mode = add(Setting.mode("Mode", 0, "Ladder", "WallHop", "Pulse", "Crawl", "Stairs"));
+        final Setting mode = add(Setting.mode("Mode", 0, "Ladder", "WallHop", "Pulse", "Crawl", "Stairs", "Blocks"));
+        final Setting block = add(Setting.mode("Block (Blocks mode)", 0, "Any in hotbar", "Cobblestone", "Stone", "Dirt", "Planks", "Wool", "Glass", "Netherrack", "Scaffolding"));
+        final Setting bdelay = add(Setting.num("Place delay", 0, 10, 2, 1));
+        final Setting bswing = add(Setting.bool("Swing on place", true));
+        private int bwait, oldSlot = -1;
         final Setting speed = add(Setting.num("Speed", 0.05, 0.30, 0.15, 0.01));
         final Setting jitter = add(Setting.num("Jitter %", 0, 40, 12, 1));
         final Setting fwd = add(Setting.bool("Need forward key", true));
@@ -169,12 +173,50 @@ final class Mods {
                     case 3 -> { // ползком: низкая скорость с гравитационным «провисанием»
                         if (want || wallGround) p.setDeltaMovement(m.x, Math.max(m.y, speed.d() * 0.55 * j()), m.z);
                     }
+                    case 5 -> { }
                     default -> { // «ступеньки»: микро-подпрыгивания высотой почти в блок-ступень, с каждым тиком по шагу
                         if ((want || wallGround) && tick % 2 == 0) p.setDeltaMovement(m.x, 0.3 * j(), m.z);
                     }
                 }
             }
             if (spoof != spoofed) { SilentRot.spoofGround = spoof; spoofed = spoof; }
+        }
+
+        private boolean matches(ItemStack st) {
+            if (!(st.getItem() instanceof BlockItem)) return false;
+            String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).getPath();
+            return switch (block.idx) {
+                case 0 -> true; case 1 -> id.equals("cobblestone"); case 2 -> id.equals("stone"); case 3 -> id.equals("dirt");
+                case 4 -> id.endsWith("_planks"); case 5 -> id.endsWith("_wool"); case 6 -> id.endsWith("glass"); case 7 -> id.equals("netherrack");
+                default -> id.equals("scaffolding");
+            };
+        }
+
+        /** Режим Blocks: у стены прыгаем и ставим выбранный блок под ноги, прислоняя его к стене, — получается колонна по стене. */
+        @Override public void tick(Minecraft mc) {
+            LocalPlayer p = mc.player;
+            if (oldSlot >= 0) { p.getInventory().setSelectedSlot(oldSlot); oldSlot = -1; }
+            if (mode.idx != 5 || mc.screen != null) return;
+            if (bwait > 0) { bwait--; return; }
+            if (!p.horizontalCollision || (fwd.b() && !mc.options.keyUp.isDown())) return;
+            Vec3 m = p.getDeltaMovement();
+            if (p.onGround()) { p.setDeltaMovement(m.x, 0.42, m.z); bwait = 1; return; }
+            if (m.y > 0.12) return; // ставим у верхней точки прыжка
+            BlockPos below = BlockPos.containing(p.getX(), p.getY() - 0.6, p.getZ());
+            if (!mc.level.getBlockState(below).canBeReplaced()) return;
+            Direction wall = null; Direction fc = p.getDirection();
+            if (!mc.level.getBlockState(below.relative(fc)).canBeReplaced()) wall = fc;
+            else for (Direction d : Direction.Plane.HORIZONTAL) if (!mc.level.getBlockState(below.relative(d)).canBeReplaced()) { wall = d; break; }
+            if (wall == null) return;
+            int slot = -1;
+            for (int i = 0; i < 9; i++) if (matches(p.getInventory().getItem(i))) { slot = i; break; }
+            if (slot < 0) return;
+            if (slot != p.getInventory().getSelectedSlot()) { oldSlot = p.getInventory().getSelectedSlot(); p.getInventory().setSelectedSlot(slot); }
+            BlockPos nb = below.relative(wall); Direction face = wall.getOpposite();
+            Vec3 loc = new Vec3(nb.getX() + 0.5 + face.getStepX() * 0.5, nb.getY() + 0.5, nb.getZ() + 0.5 + face.getStepZ() * 0.5);
+            mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, new BlockHitResult(loc, face, nb, false));
+            if (bswing.b()) p.swing(InteractionHand.MAIN_HAND);
+            bwait = (int) Math.max(0, Math.round(bdelay.d() * j()));
         }
     }
 
