@@ -46,7 +46,7 @@ final class LoadScene {
         return sp;
     }
 
-    void frame(Sink k, double t, int s) {
+    void frame(Sink k, double t, int s, double exit) {
         budget = 2;
         double U = Math.min(W, H) * 0.5, cx = W * 0.5, cy = H * 0.43;
         k.img(bg, 0, 0, ease(t / 0.9));
@@ -79,13 +79,13 @@ final class LoadScene {
                 double a = i * 2.399 + 0.4, sp = 0.35 + frac(Math.sin(i * 91.7) * 1e3) * 0.9, d = U * sp * (1 - Math.exp(-tm * 2.2)) * 1.0, fa = Math.max(0, 1 - tm / 1.6);
                 LoadArt.Sprite dd = dots[(i % 3)]; k.img(dd, (int) (cx + Math.cos(a) * d) - dd.w / 2, (int) (cy + Math.sin(a) * d) - dd.h / 2, 0.8 * fa * fa);
             }
-            double Rc = U * 0.22 * back(tm / 0.9) * (1 + 0.012 * Math.sin(t * 2.2));
+            double Rc = U * 0.22 * back(tm / 0.9) * (1 + 0.012 * Math.sin(t * 2.2)) * (1 + 0.7 * exit * exit);
             LoadArt.Sprite core = planetSprite(9, Rc, mix(coreCol, 0xFFB86AE8, 0.35), 2, true, 5, 0.9);
             k.img(core, (int) cx - core.w / 2, (int) cy - core.h / 2, Math.min(1, tm / 0.25));
             for (int i = 0; i < LoadArt.G.length; i++) {
                 double a = ease((tm - 0.65 - i * 0.07) / 0.5); if (a <= 0.01) continue;
-                int lift = (int) ((1 - a) * Math.max(4, U * 0.03));
-                int x = (int) (cx - txt.w / 2.0) + tx0[i], y = (int) (cy + U * 0.22 * 1.0 + U * 0.36) - txt.h / 2 + lift;
+                int lift = (int) ((1 - a) * Math.max(4, U * 0.03) - exit * U * 0.10);
+                int x = (int) (cx - txt.w / 2.0) + tx0[i], y = (int) (cy + U * 0.22 * (1 + 0.7 * exit * exit) + U * 0.36) - txt.h / 2 + lift;
                 sub(k, txt, tx0[i], tx1[i], x, y, a);
             }
         }

@@ -15,18 +15,20 @@ public final class Loading {
 
     private static final class Tex { Identifier id; DynamicTexture t; }
 
-    public static void draw(GuiGraphics g) {
+    public static void draw(GuiGraphics g, long fadeOutStart) {
+        final double exit = fadeOutStart < 0 ? 0 : Math.max(0, Math.min(1, (net.minecraft.util.Util.getMillis() - fadeOutStart) / 1000.0));
+        final double fade = 1 - exit * exit;
         long now = System.nanoTime();
         if (start < 0 || now - lastCall > 1_500_000_000L) start = now;
         lastCall = now;
         double t = (now - start) / 1e9;
         final int s = Draw.gs(), W = g.guiWidth() * s, H = g.guiHeight() * s;
-        g.fill(0, 0, g.guiWidth(), g.guiHeight(), 0xFF050509);
+        g.fill(0, 0, g.guiWidth(), g.guiHeight(), Draw.mulA(0xFF050509, fade));
         SCENE.init(W, H, Theme.acc() | 0xFF000000);
         g.pose().pushMatrix(); g.pose().scale(1f / s, 1f / s);
         SCENE.frame(new LoadScene.Sink() {
             @Override public void img(LoadArt.Sprite sp, int x, int y, double a) {
-                if (a <= 0.004) return;
+                a *= fade; if (a <= 0.004) return;
                 Tex tx = (Tex) sp.tex;
                 if (tx == null) {
                     tx = new Tex(); tx.id = Identifier.fromNamespaceAndPath("dulik", "ld" + (counter++));
@@ -38,8 +40,8 @@ public final class Loading {
                 int al = (int) Math.round(Math.min(1, a) * 255);
                 g.blit(RenderPipelines.GUI_TEXTURED, tx.id, x, y, 0f, 0f, sp.w, sp.h, sp.w, sp.h, (al << 24) | 0xFFFFFF);
             }
-            @Override public void fill(int x0, int y0, int x1, int y1, int argb) { g.fill(x0, y0, x1, y1, argb); }
-        }, t, s);
+            @Override public void fill(int x0, int y0, int x1, int y1, int argb) { g.fill(x0, y0, x1, y1, Draw.mulA(argb, fade)); }
+        }, t, s, exit);
         g.pose().popMatrix();
     }
 }

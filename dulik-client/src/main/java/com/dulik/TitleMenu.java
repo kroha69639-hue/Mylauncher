@@ -25,7 +25,7 @@ public class TitleMenu extends Screen {
     private final float[] sx = new float[N], sy = new float[N], sv = new float[N], ss = new float[N], sp = new float[N];
     private final Random rnd = new Random(7);
     private long last = System.nanoTime(); private double time;
-    private final int[][] hits = new int[5][4]; private int[] acctHit = new int[4];
+    private final int[][] hits = new int[5][4]; private int[] acctHit = new int[4], cfgHit = new int[4];
 
     public TitleMenu() {
         super(Component.literal("Dulik Client"));
@@ -132,15 +132,19 @@ public class TitleMenu extends Screen {
         // аккаунт (правый верхний угол)
         String an = "аккаунт: " + Account.name(); int aw = Draw.tw(an) + 14, ax = width - aw - 6;
         acctHit = new int[]{ax, 6, aw, 17};
+        String cn = "конфиги"; int cw = Draw.tw(cn) + 14, cx2 = ax - cw - 4; cfgHit = new int[]{cx2, 6, cw, 17}; boolean ch = Draw.in(mx, my, cx2, 6, cw, 17);
         boolean ah = Draw.in(mx, my, ax, 6, aw, 17);
         g.pose().pushMatrix(); g.pose().scale(1f / s, 1f / s);
         Draw.rrPx(g, ax * s, 6 * s, aw * s, 17 * s, 4 * s, ah ? 0xEE2B2538 : 0xCC17141F);
+        Draw.rrPx(g, cx2 * s, 6 * s, cw * s, 17 * s, 4 * s, ch ? 0xEE2B2538 : 0xCC17141F);
         g.pose().popMatrix();
         Draw.text(g, an, ax + 7, 11, ah ? 0xFFFFFFFF : 0xFFC4C0D2);
+        Draw.text(g, cn, cx2 + 7, 11, ch ? 0xFFFFFFFF : 0xFFC4C0D2);
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
         if (e.button() != 0 || minecraft == null) return super.mouseClicked(e, dbl);
+        if (cfgHit[2] > 0 && Draw.in(e.x(), e.y(), cfgHit[0], cfgHit[1], cfgHit[2], cfgHit[3])) { minecraft.setScreen(new ConfigScreen(this)); return true; }
         if (Draw.in(e.x(), e.y(), acctHit[0], acctHit[1], acctHit[2], acctHit[3]) && acctHit[2] > 0) { minecraft.setScreen(new AccountScreen(this)); return true; }
         for (int i = 0; i < 5; i++) {
             int[] h = hits[i];
