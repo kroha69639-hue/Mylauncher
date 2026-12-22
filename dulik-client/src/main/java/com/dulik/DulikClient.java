@@ -35,6 +35,6 @@ public class DulikClient implements ClientModInitializer {
         ClientReceiveMessageEvents.ALLOW_GAME.register((msg, overlay) -> !ChessMod.onText(msg.getString()));
         ClientReceiveMessageEvents.ALLOW_CHAT.register((msg, signed, sender, params, ts) -> !ChessMod.onText(msg.getString()));
         ClientSendMessageEvents.ALLOW_CHAT.register(msg -> !ChessMod.command(msg));
-        HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("dulik", "hud"), (g, tick) -> Hud.render(g));
+        HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("dulik", "hud"), (g, tick) -> { Patrick.drawWorld(g); Hud.render(g); });
     }
 }

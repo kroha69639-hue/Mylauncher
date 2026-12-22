@@ -127,11 +127,54 @@ final class Mods {
         }
     }
 
+    /**
+     * Spider с несколькими «обходами»: каждый режим повторяет движение, которое сервер уже видит от обычных игроков
+     * (лестница, прыжок у стены), а не равномерный подъём. Для проверки своего античита.
+     */
     static final class Spider extends Module {
-        Spider() { super("Spider", "Movement", "Climb walls"); }
+        final Setting mode = add(Setting.mode("Mode", 0, "Ladder", "WallHop", "Pulse", "Crawl", "Stairs"));
+        final Setting speed = add(Setting.num("Speed", 0.05, 0.30, 0.15, 0.01));
+        final Setting jitter = add(Setting.num("Jitter %", 0, 40, 12, 1));
+        final Setting fwd = add(Setting.bool("Need forward key", true));
+        final Setting ground = add(Setting.bool("Ground spoof on hop", true));
+        final Setting gap = add(Setting.num("Hop gap (ticks)", 1, 12, 4, 1));
+        final Setting burst = add(Setting.num("Burst ticks", 1, 10, 3, 1));
+        final Setting rest = add(Setting.num("Rest ticks", 1, 12, 4, 1));
+        private int tick, phase, wait; private boolean spoofed;
+        Spider() { super("Spider", "Movement", "Climb walls (several modes)"); }
+
+        private double j() { double k = jitter.d() / 100.0; return 1 + (Util.RND.nextDouble() * 2 - 1) * k; }
+        @Override protected void onDisable(Minecraft mc) { if (spoofed) { SilentRot.spoofGround = false; spoofed = false; } }
+
         @Override public void pre(Minecraft mc) {
             LocalPlayer p = mc.player;
-            if (p.horizontalCollision) { Vec3 m = p.getDeltaMovement(); p.setDeltaMovement(m.x, 0.25, m.z); }
+            boolean spoof = false;
+            boolean want = p.horizontalCollision && !p.onGround() && !p.isInWater() && !p.isInLava() && (!fwd.b() || mc.options.keyUp.isDown());
+            boolean wallGround = p.horizontalCollision && p.onGround() && (!fwd.b() || mc.options.keyUp.isDown());
+            Vec3 m = p.getDeltaMovement();
+            if (!p.horizontalCollision) { tick = 0; phase = 0; wait = 0; }
+            else {
+                tick++;
+                switch (mode.idx) {
+                    case 0 -> { // как на лестнице: потолок скорости по x/z и фиксированный подъём
+                        if (want || wallGround) p.setDeltaMovement(Math.max(-0.15, Math.min(0.15, m.x)), Math.min(0.2, speed.d() + 0.05) * j(), Math.max(-0.15, Math.min(0.15, m.z)));
+                    }
+                    case 1 -> { // «прыжки» по стене с интервалом: выглядят как серия обычных прыжков
+                        if (--wait <= 0 && (want || wallGround)) { p.setDeltaMovement(m.x, 0.42 * j(), m.z); wait = Math.max(1, (int) Math.round(gap.d() * j())); spoof = ground.b(); }
+                    }
+                    case 2 -> { // рывками: подъём burst тиков, пауза rest тиков
+                        if (phase == 0) { if (want || wallGround) { p.setDeltaMovement(m.x, speed.d() * 1.4 * j(), m.z); } if (--wait <= 0) { phase = 1; wait = (int) Math.max(1, Math.round(rest.d() * j())); } }
+                        else if (--wait <= 0) { phase = 0; wait = (int) Math.max(1, Math.round(burst.d() * j())); }
+                    }
+                    case 3 -> { // ползком: низкая скорость с гравитационным «провисанием»
+                        if (want || wallGround) p.setDeltaMovement(m.x, Math.max(m.y, speed.d() * 0.55 * j()), m.z);
+                    }
+                    default -> { // «ступеньки»: микро-подпрыгивания высотой почти в блок-ступень, с каждым тиком по шагу
+                        if ((want || wallGround) && tick % 2 == 0) p.setDeltaMovement(m.x, 0.3 * j(), m.z);
+                    }
+                }
+            }
+            if (spoof != spoofed) { SilentRot.spoofGround = spoof; spoofed = spoof; }
         }
     }
 

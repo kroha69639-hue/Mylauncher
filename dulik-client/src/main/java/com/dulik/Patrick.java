@@ -5,13 +5,11 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.animal.rabbit.Rabbit;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -49,7 +47,6 @@ final class Patrick extends Module {
     @Override protected void onDisable(Minecraft mc) { clear(mc); }
 
     private static void clear(Minecraft mc) {
-        if (mc.level != null) for (Run r : RUNS) r.remove(mc.level);
         RUNS.clear(); HITS.clear(); HP.clear();
     }
 
@@ -80,14 +77,27 @@ final class Patrick extends Module {
     private void spawn(Minecraft mc) {
         Vec3 pp = mc.player.position(); double a = Util.RND.nextDouble() * Math.PI * 2, d = dist.d();
         Run r = new Run(); r.x = pp.x + Math.cos(a) * d; r.z = pp.z + Math.sin(a) * d; r.y = groundY(mc.level, r.x, pp.y, r.z);
-        Rabbit rb = new Rabbit(EntityType.RABBIT, mc.level);
-        rb.setId(nextId--); rb.setNoAi(true); rb.setNoGravity(true); rb.noPhysics = true; rb.setSilent(true);
-        rb.setCustomName(Component.literal("Patrick")); rb.setCustomNameVisible(true);
-        rb.setPos(r.x, r.y, r.z);
-        ItemEntity cab = new ItemEntity(mc.level, r.x, r.y, r.z, new ItemStack(Items.MOSS_BLOCK));
-        cab.setId(nextId--); cab.setNoGravity(true); cab.setNeverPickUp(); cab.noPhysics = true;
-        mc.level.addEntity(rb); mc.level.addEntity(cab);
-        r.rabbit = rb; r.cabbage = cab; RUNS.add(r);
+        r.px = r.x; r.py = r.y; r.pz = r.z; r.hx = -Math.cos(a); r.hz = -Math.sin(a); RUNS.add(r);
+    }
+
+    /** Рисует зайцев (вызывается из HUD до чата): свои кубики, проекция по камере игрока. */
+    static void drawWorld(GuiGraphics g) {
+        Minecraft mc = Minecraft.getInstance();
+        if (RUNS.isEmpty() || mc.player == null || mc.level == null || !mc.options.getCameraType().isFirstPerson()) return;
+        float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+        Vec3 eye = mc.player.getEyePosition(pt);
+        double yaw = mc.player.getViewYRot(pt), pitch = mc.player.getViewXRot(pt);
+        int s = Draw.gs(); double W = g.guiWidth() * (double) s, H = g.guiHeight() * (double) s;
+        double fov = mc.options.fov().get();
+        for (Run r : RUNS) {
+            double x = r.px + (r.x - r.px) * pt, y = r.py + (r.y - r.py) * pt, z = r.pz + (r.z - r.pz) * pt;
+            Vec3 c = new Vec3(x, y + 0.5, z);
+            if (mc.level.clip(new ClipContext(eye, c, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, mc.player)).getType() != HitResult.Type.MISS) continue;
+            java.util.List<PatrickModel.Poly> ps = PatrickModel.build(x, y, z, r.hx, r.hz, r.t + pt, r.moving, 1.6, eye.x, eye.y, eye.z, yaw, pitch, W, H, fov);
+            g.pose().pushMatrix(); g.pose().scale(1f / s, 1f / s);
+            for (PatrickModel.Poly p : ps) Draw.polyAA(g, p.x, p.y, p.color);
+            g.pose().popMatrix();
+        }
     }
 
     private static double groundY(ClientLevel lv, double x, double py, double z) {
@@ -101,10 +111,10 @@ final class Patrick extends Module {
 
     /** Один бегущий заяц. */
     private static final class Run {
-        Rabbit rabbit; ItemEntity cabbage; double x, y, z; int phase, t, stayT; double fx, fz;
+        double x, y, z, px, py, pz, hx, hz, fx, fz; int phase, t, stayT; boolean moving;
 
         boolean update(Minecraft mc, double v, int stay) {
-            t++;
+            t++; px = x; py = y; pz = z;
             Vec3 pp = mc.player.position();
             double dx = pp.x - x, dz = pp.z - z, d = Math.hypot(dx, dz);
             double mx = 0, mz = 0;
@@ -118,29 +128,13 @@ final class Patrick extends Module {
                 if (d > 26 || t > 400) return false;
             }
             if (t > 600) return false;
-            x += mx; z += mz;
-            double gy = groundY(mc.level, x, pp.y, z);
-            double hop = (mx != 0 || mz != 0) ? Math.abs(Math.sin(t * 0.5)) * 0.4 : 0;
-            y = gy + hop;
-            float yaw = (mx != 0 || mz != 0) ? (float) (Math.toDegrees(Math.atan2(mz, mx)) - 90.0) : (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
-            place(rabbit, x, y, z, yaw);
-            double yr = Math.toRadians(yaw);
-            place(cabbage, x - Math.sin(yr) * 0.42, y + 0.28, z + Math.cos(yr) * 0.42, yaw);
+            x += mx; z += mz; moving = mx != 0 || mz != 0;
+            y = groundY(mc.level, x, pp.y, z);
+            double hl = moving ? Math.hypot(mx, mz) : Math.max(0.001, d);
+            double tx = moving ? mx / hl : dx / hl, tz = moving ? mz / hl : dz / hl;
+            hx += (tx - hx) * 0.35; hz += (tz - hz) * 0.35; double n = Math.max(1e-6, Math.hypot(hx, hz)); hx /= n; hz /= n;
             return true;
         }
-
-        private static void place(Entity e, double nx, double ny, double nz, float yaw) {
-            e.xo = e.getX(); e.yo = e.getY(); e.zo = e.getZ();
-            e.setPos(nx, ny, nz);
-            e.setDeltaMovement(Vec3.ZERO);
-            if (e instanceof LivingEntity le) {
-                e.yRotO = yaw; e.setYRot(yaw); le.yBodyRotO = yaw; le.yBodyRot = yaw; le.yHeadRotO = yaw; le.yHeadRot = yaw;
-            }
-        }
-
-        void remove(ClientLevel lv) {
-            if (rabbit != null) lv.removeEntity(rabbit.getId(), Entity.RemovalReason.DISCARDED);
-            if (cabbage != null) lv.removeEntity(cabbage.getId(), Entity.RemovalReason.DISCARDED);
-        }
+        void remove(ClientLevel lv) {}
     }
 }
