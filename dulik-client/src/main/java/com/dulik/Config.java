@@ -120,7 +120,7 @@ final class Config {
     }
     static boolean delete(String name) { try { String n = clean(name); boolean a = Files.deleteIfExists(dir().resolve(n + ".json")), b = Files.deleteIfExists(dir().resolve(n + ".cfg")); return a || b; } catch (Exception e) { return false; } }
 
-    private static void say(String s) { Minecraft mc = Minecraft.getInstance(); if (mc.player != null) mc.player.displayClientMessage(Component.literal("§d[Dulik]§r " + s), false); }
+    static void say(String s) { Minecraft mc = Minecraft.getInstance(); if (mc.player != null) mc.player.displayClientMessage(Component.literal("§d[Dulik]§r " + s), false); }
 
     /** Команды чата: .cfg save|load|list|delete <имя>, .cfg — окно конфигов. true — сообщение не отправлять на сервер. */
     static boolean command(String msg) {

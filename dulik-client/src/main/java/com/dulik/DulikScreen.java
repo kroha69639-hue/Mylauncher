@@ -220,7 +220,7 @@ public class DulikScreen extends Screen {
             list.addAll(m.rotParams(md));
             list.add("hdr:" + (md == 0 ? "Legit" : "HVH") + " settings");
             list.addAll(m.general(md));
-            int ly = cy0 + 3 * 19 + 6, lh = y + h - ly - 8, content = list.size() * RH;
+            int ly = cy0 + ((Rotations.NAMES.length + cols - 1) / cols) * 19 + 6, lh = y + h - ly - 8, content = list.size() * RH;
             maxScroll = Math.max(0, content - lh); scroll = Math.max(0, Math.min(maxScroll, scroll));
             int cy = ly - scroll;
             for (Object o : list) {

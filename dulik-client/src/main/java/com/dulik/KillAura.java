@@ -133,7 +133,7 @@ final class KillAura extends Module {
 
     /** Общий конец любого шага ротации: лимит ускорения, подгонка под шаг мыши, микро-дрейф, применение. */
     private void applyStep(Minecraft mc, float ky, float kp, double accel, boolean drift) {
-        if (accel > 0) { float a = (float) accel; ky = Mth.clamp(ky, rs.lastKy - a, rs.lastKy + a); kp = Mth.clamp(kp, rs.lastKp - a * 0.7f, rs.lastKp + a * 0.7f); }
+        if (accel > 0 && !rs.noAccel) { float a = (float) accel; ky = Mth.clamp(ky, rs.lastKy - a, rs.lastKy + a); kp = Mth.clamp(kp, rs.lastKp - a * 0.7f, rs.lastKp + a * 0.7f); }
         ky = Util.snapGcd(mc, ky); kp = Util.snapGcd(mc, kp);
         if (drift && ky == 0 && kp == 0 && Util.RND.nextInt(8) == 0) {   // живая рука не стоит абсолютно неподвижно
             float g = (float) Util.gcd(mc), sg = Util.RND.nextBoolean() ? g : -g;
@@ -141,6 +141,18 @@ final class KillAura extends Module {
         }
         rs.lastKy = ky; rs.lastKp = kp;
         sY += ky; sP = Mth.clamp(sP + kp, -90f, 90f);
+    }
+
+    /** Данные для Obhod: насколько серверный поворот отстоит от камеры и пора ли готовиться к удару. */
+    private void feed(LocalPlayer p, boolean hvhMode) {
+        rs.cdy = Mth.wrapDegrees(p.getYRot() - sY); rs.cdp = p.getXRot() - sP;
+        int pre = (int) (hvhMode ? hvhRotP : legitRotP).get(Rotations.OBHOD).get(2).d();
+        if (hvhMode) rs.ready = hTiming.i() == 1 ? cpsAcc + pre * hCps.d() / 20.0 >= 1 : p.getAttackStrengthScale(pre) >= 0.94;
+        else rs.ready = reaction <= 0 && cd <= pre && ticks - lastHit + pre >= gap && (lTiming.i() == 1 ? cpsAcc + pre * lCps.d() / 20.0 >= 1 : p.getAttackStrengthScale(pre) >= thr);
+    }
+    private float[] feedStep(LocalPlayer p, int id, float dy, float dp) {
+        feed(p, true);
+        return Rotations.step(id, rs, dy, dp, (float) hSpeed.d(), ticks, hvhRotP.get(id));
     }
 
     private void aimLegit(Minecraft mc, LocalPlayer p, boolean silent) {
@@ -168,7 +180,8 @@ final class KillAura extends Module {
         if (away > 0) { to[0] += awayDir * (9f + Util.RND.nextFloat() * 6f); to[1] += (Util.RND.nextFloat() - 0.3f) * 5f; away--; }
         float dy = Mth.wrapDegrees(to[0] - sY), dp = to[1] - sP;
         float dist = (float) Math.hypot(dy, dp);
-        if (dist < 0.001f) return;
+        if (dist < 0.001f && id != Rotations.OBHOD) return;
+        feed(p, false);
         float[] r = Rotations.step(id, rs, dy, dp, (float) lSpeed.d(), ticks, legitRotP.get(id));
         if (r == null) return;
         float ky = r[0], kp = r[1], rk = (float) k;
@@ -198,10 +211,10 @@ final class KillAura extends Module {
         if (hPredict.b()) { Vec3 v = target.getDeltaMovement(); aim = aim.add(v.x * 1.2, 0, v.z * 1.2); }
         float[] to = Util.anglesTo(p, aim);
         float dy = Mth.wrapDegrees(to[0] - sY), dp = to[1] - sP, dist = (float) Math.hypot(dy, dp);
-        if (dist > 0.001f) {
+        if (dist > 0.001f || hRotation.i() == Rotations.OBHOD) {
             int id = hRotation.i();
             float[] r = (id == Rotations.OWEPOR && rayHits(p, target, hRange.d() + 0.3, sY, sP, hHbox.d() + hvhRotP.get(Rotations.OWEPOR).get(1).d())) ? new float[]{0f, 0f}
-                    : Rotations.step(id, rs, dy, dp, (float) hSpeed.d(), ticks, hvhRotP.get(id));
+                    : feedStep(p, id, dy, dp);
             if (r != null) applyStep(mc, r[0], r[1], hAccel.d(), hDrift.b());
         }
         SilentRot.active = silent;
