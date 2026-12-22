@@ -38,6 +38,16 @@ jobs:
               out=$(javap -p -cp $j $c 2>/dev/null) && { echo "=== $c ($j)"; echo "$out" | grep -E "fadeOut|fadeIn| user;|User user|blit|setPixel|NativeImage\(|DynamicTexture\(|upload|setFilter|register|getOnlinePlayers|getProfile|getPixel|close\(" | head -30; }
             done
           done
+      - name: Зонд ресурспаков
+        continue-on-error: true
+        run: |
+          for j in $(find ~/.gradle -name '*.jar' 2>/dev/null | grep -i 'fabric-resource-loader' | grep -vi sources | head -3); do
+            echo "### $j"; unzip -l $j | grep -iE "ResourceLoader|PackActivationType|ResourceManagerHelper" | head -10
+            for c in net.fabricmc.fabric.api.resource.v1.ResourceLoader net.fabricmc.fabric.api.resource.v1.pack.PackActivationType net.fabricmc.fabric.api.resource.ResourceManagerHelper net.fabricmc.fabric.api.resource.ResourcePackActivationType; do javap -p -cp $j $c 2>/dev/null | head -20; done
+          done
+          for j in $(find ~/.gradle -name '*.jar' 2>/dev/null | grep -i 'minecraft-merged' | head -2); do
+            for c in net.minecraft.server.packs.repository.PackRepository net.minecraft.server.packs.repository.Pack net.minecraft.client.Minecraft net.minecraft.client.Options; do echo "=== $c"; javap -p -cp $j $c 2>/dev/null | grep -E "reloadResourcePacks|setSelected|addPack|getSelectedIds|getAvailableIds|getPack|updateResourcePacks|getId\(|isRequired|resourcePacks|incompatibleResourcePacks|reload" | head -20; done
+          done
       - name: Файл мода
         run: cp dulik-client/build/libs/DulikClient-1.0.0.jar DulikClient-1.21.11.jar
       - uses: softprops/action-gh-release@v2
