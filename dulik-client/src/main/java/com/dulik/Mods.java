@@ -152,6 +152,7 @@ final class Mods {
 
         @Override public void pre(Minecraft mc) {
             LocalPlayer p = mc.player;
+            if (mode.idx == 5) { blocksPre(mc, p); return; }
             boolean spoof = false;
             boolean want = p.horizontalCollision && !p.onGround() && !p.isInWater() && !p.isInLava() && (!fwd.b() || mc.options.keyUp.isDown());
             boolean wallGround = p.horizontalCollision && p.onGround() && (!fwd.b() || mc.options.keyUp.isDown());
@@ -192,13 +193,14 @@ final class Mods {
             };
         }
 
-        /** Режим Blocks: у стены прыгаем и ставим выбранный блок под ноги, прислоняя его к стене, — получается колонна по стене. */
-        @Override public void tick(Minecraft mc) {
-            LocalPlayer p = mc.player;
-            if (oldSlot >= 0) { p.getInventory().setSelectedSlot(oldSlot); oldSlot = -1; }
-            if (mode.idx != 5 || mc.screen != null) return;
+        private BlockPos pNb; private Direction pFace; private int pSlot = -1; private boolean rotMine;
+
+        /** Режим Blocks, шаг 1 (начало тика): прыжок у стены, в верхней точке выбираем грань и поворачиваем серверный взгляд на неё. */
+        private void blocksPre(Minecraft mc, LocalPlayer p) {
+            if (spoofed) { SilentRot.spoofGround = false; spoofed = false; }
+            pNb = null; pSlot = -1;
             if (bwait > 0) { bwait--; return; }
-            if (!p.horizontalCollision || (fwd.b() && !mc.options.keyUp.isDown())) return;
+            if (mc.screen != null || !p.horizontalCollision || (fwd.b() && !mc.options.keyUp.isDown())) return;
             Vec3 m = p.getDeltaMovement();
             if (p.onGround()) { p.setDeltaMovement(m.x, 0.42, m.z); bwait = 1; return; }
             if (m.y > 0.12) return; // ставим у верхней точки прыжка
@@ -211,12 +213,26 @@ final class Mods {
             int slot = -1;
             for (int i = 0; i < 9; i++) if (matches(p.getInventory().getItem(i))) { slot = i; break; }
             if (slot < 0) return;
-            if (slot != p.getInventory().getSelectedSlot()) { oldSlot = p.getInventory().getSelectedSlot(); p.getInventory().setSelectedSlot(slot); }
             BlockPos nb = below.relative(wall); Direction face = wall.getOpposite();
             Vec3 loc = new Vec3(nb.getX() + 0.5 + face.getStepX() * 0.5, nb.getY() + 0.5, nb.getZ() + 0.5 + face.getStepZ() * 0.5);
-            mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, new BlockHitResult(loc, face, nb, false));
+            pNb = nb; pFace = face; pSlot = slot;
+            // как у живого игрока: перед установкой блока взгляд смотрит на грань (шаг подогнан под чувствительность мыши)
+            float[] to = Util.anglesTo(p, loc); float cy = p.getYRot(), cp = p.getXRot();
+            SilentRot.yaw = cy + Util.snapGcd(mc, Mth.wrapDegrees(to[0] - cy)); SilentRot.pitch = Mth.clamp(cp + Util.snapGcd(mc, to[1] - cp), -90f, 90f);
+            SilentRot.active = true; rotMine = true;
+        }
+
+        /** Шаг 2 (конец тика, после отправки поворота): ставим блок и отпускаем поворот. */
+        @Override public void tick(Minecraft mc) {
+            LocalPlayer p = mc.player;
+            if (oldSlot >= 0) { p.getInventory().setSelectedSlot(oldSlot); oldSlot = -1; }
+            if (mode.idx != 5 || pNb == null || mc.screen != null) { if (rotMine) { SilentRot.active = false; rotMine = false; } pNb = null; return; }
+            if (pSlot != p.getInventory().getSelectedSlot()) { oldSlot = p.getInventory().getSelectedSlot(); p.getInventory().setSelectedSlot(pSlot); }
+            Vec3 loc = new Vec3(pNb.getX() + 0.5 + pFace.getStepX() * 0.5, pNb.getY() + 0.5, pNb.getZ() + 0.5 + pFace.getStepZ() * 0.5);
+            mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, new BlockHitResult(loc, pFace, pNb, false));
             if (bswing.b()) p.swing(InteractionHand.MAIN_HAND);
             bwait = (int) Math.max(0, Math.round(bdelay.d() * j()));
+            pNb = null; if (rotMine) { SilentRot.active = false; rotMine = false; }
         }
     }
 

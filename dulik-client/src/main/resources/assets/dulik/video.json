@@ -1,0 +1,85 @@
+{
+  "name": "video",
+  "author": "Dulik",
+  "version": 2,
+  "builtin": true,
+  "modules": {
+    "KillAura": {
+      "enabled": false,
+      "settings": {
+        "Mode": "Legit",
+        "L.Rotation": "Track",
+        "L.Visibility": "Visible",
+        "L.Range": 2.9,
+        "L.Turn speed": 70,
+        "L.Accel limit": 0,
+        "L.Micro drift": true,
+        "L.Aim point": "Dynamic",
+        "L.Priority": "Distance",
+        "L.FOV": 110,
+        "L.Predict": true,
+        "L.Randomness": 40,
+        "L.Overshoot": false,
+        "L.Timing": "Cooldown",
+        "L.CPS": 8,
+        "L.Max CPS": 8,
+        "L.Hit chance": 95,
+        "L.Extra delay": 2,
+        "L.Switch delay": 6,
+        "L.Hitbox +": 0.0,
+        "L.Only crits": false,
+        "L.Sprint reset": false,
+        "C.Players": true,
+        "C.Mobs": false,
+        "C.Through walls": false,
+        "C.No swing": false,
+        "LR.Human.Min speed %": 55,
+        "LR.Human.Jitter": 0.4,
+        "LR.Obhod.Flick speed %": 85,
+        "LR.Obhod.Release %": 55,
+        "LR.Obhod.Pre ticks": 2,
+        "LR.Track.Stiffness": 0.4,
+        "LR.Track.Damping": 0.58,
+        "LR.Track.Aim noise": 0.35
+      }
+    },
+    "Spider": {
+      "enabled": false,
+      "settings": {
+        "Mode": "Blocks",
+        "Speed": 0.12,
+        "Jitter %": 18,
+        "Need forward key": true,
+        "Ground spoof on hop": false,
+        "Hop gap (ticks)": 5,
+        "Burst ticks": 3,
+        "Rest ticks": 5,
+        "Block (Blocks mode)": "Any in hotbar",
+        "Place delay": 2,
+        "Swing on place": true
+      }
+    },
+    "Sprint": {
+      "enabled": true,
+      "settings": {
+        "All directions": false
+      }
+    },
+    "Velocity": {
+      "enabled": false,
+      "settings": {}
+    },
+    "Reach": {
+      "enabled": false,
+      "settings": {}
+    },
+    "HUD": {
+      "enabled": true,
+      "settings": {}
+    },
+    "Patrick": {
+      "enabled": true,
+      "settings": {}
+    }
+  }
+}

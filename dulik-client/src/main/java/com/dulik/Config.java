@@ -24,9 +24,12 @@ final class Config {
     /** Кладёт встроенный конфиг bypass.cfg, если его ещё нет. */
     static void init() {
         try {
-            Path f = dir().resolve("bypass.json");
-            if (Files.exists(f)) return;
-            try (InputStream in = Config.class.getResourceAsStream("/assets/dulik/bypass.json")) { if (in != null) Files.write(f, in.readAllBytes()); }
+            for (String n : new String[]{"bypass", "video"}) {
+                Path f = dir().resolve(n + ".json");
+                // встроенные конфиги (с пометкой builtin) обновляются при запуске; твои собственные не трогаем
+                if (Files.exists(f) && !Files.readString(f).contains("\"builtin\": true")) continue;
+                try (InputStream in = Config.class.getResourceAsStream("/assets/dulik/" + n + ".json")) { if (in != null) Files.write(f, in.readAllBytes()); }
+            }
         } catch (Exception ignored) {}
     }
 

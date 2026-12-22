@@ -10,15 +10,15 @@ import java.util.List;
  * градусов повернуть в этот тик (null — не крутить). Подгонку под шаг мыши, лимит ускорения и дрейф делает KillAura.applyStep().
  */
 final class Rotations {
-    static final String[] NAMES = {"Smooth", "Inertia", "Burst", "Steps", "Spring", "Arc", "Fitts", "Owepor", "FOV", "Snap", "Ease", "Human", "Obhod"};
-    static final int SMOOTH = 0, INERTIA = 1, BURST = 2, STEPS = 3, SPRING = 4, ARC = 5, FITTS = 6, OWEPOR = 7, FOV = 8, SNAP = 9, EASE = 10, HUMAN = 11, OBHOD = 12;
+    static final String[] NAMES = {"Smooth", "Inertia", "Burst", "Steps", "Spring", "Arc", "Fitts", "Owepor", "FOV", "Snap", "Ease", "Human", "Obhod", "Track"};
+    static final int SMOOTH = 0, INERTIA = 1, BURST = 2, STEPS = 3, SPRING = 4, ARC = 5, FITTS = 6, OWEPOR = 7, FOV = 8, SNAP = 9, EASE = 10, HUMAN = 11, OBHOD = 12, TRACK = 13;
     private Rotations() {}
 
     /** Состояние ротации между тиками. */
     static final class State {
         float velY, velP, arcSign = 1f, lastKy, lastKp; double ph;
         /** Для Obhod: дельта до камеры игрока, готовность к удару, флаг «без лимита ускорения». */
-        float cdy, cdp; boolean ready, noAccel;
+        float cdy, cdp; boolean ready, noAccel; int ft;
         void reset() { velY = 0; velP = 0; lastKy = 0; lastKp = 0; arcSign = Util.RND.nextBoolean() ? 1f : -1f; ph = Util.RND.nextDouble() * 6.28; }
     }
 
@@ -36,6 +36,7 @@ final class Rotations {
             case EASE -> List.of(Setting.num("Factor", 0.2, 1.0, 0.55, 0.05));
             case HUMAN -> List.of(Setting.num("Min speed %", 30, 90, 60, 5), Setting.num("Jitter", 0, 1, 0.3, 0.05));
             case OBHOD -> List.of(Setting.num("Flick speed %", 40, 100, 85, 5), Setting.num("Release %", 20, 90, 55, 5), Setting.num("Pre ticks", 0, 4, 2, 1));
+            case TRACK -> List.of(Setting.num("Stiffness", 0.15, 0.7, 0.4, 0.01), Setting.num("Damping", 0.3, 0.8, 0.58, 0.01), Setting.num("Aim noise", 0, 1.5, 0.35, 0.05));
             default -> List.of();      // Burst, Snap — без настроек
         };
     }
@@ -84,14 +85,24 @@ final class Rotations {
             case OBHOD -> {              // рывок на цель только перед ударом, между ударами серверный поворот идёт за камерой
                 s.noAccel = true;
                 if (s.ready) {
+                    s.ft++;
                     if (dist < 1.2f) return new float[]{dy * 0.5f, dp * 0.5f};
-                    step = Math.min(dist, max * v(p, 0) / 100f * (0.8f + Util.RND.nextFloat() * 0.4f)); step = Math.max(step, dist * 0.55f);
+                    float fr = s.ft <= 1 ? 0.45f : s.ft == 2 ? 0.8f : 1f;     // колоколообразный рывок: разгон, основной ход, добор
+                    float cap = max * v(p, 0) / 100f * (0.85f + Util.RND.nextFloat() * 0.3f);
+                    step = Math.min(dist, Math.max(cap * fr, dist * 0.6f * fr));
                     return new float[]{dy * step / dist, dp * step / dist};
                 }
+                s.ft = 0;
                 float cd = (float) Math.hypot(s.cdy, s.cdp);
                 if (cd < 0.7f) return new float[]{0f, 0f};
                 float f = Math.min(1f, v(p, 1) / 100f * (0.8f + Util.RND.nextFloat() * 0.4f));
                 return new float[]{s.cdy * f, s.cdp * f};
+            }
+            case TRACK -> {              // видимое плавное «залипание»: цель держится у перекрестия, лёгкий шум в наведении
+                float k = v(p, 0), dmp = v(p, 1), nz = v(p, 2);
+                s.velY = Mth.clamp(s.velY * dmp + dy * k, -max, max); s.velP = Mth.clamp(s.velP * dmp + dp * k * 0.8f, -max * 0.7f, max * 0.7f);
+                float wob = (float) Math.sin(ticks * 0.21 + s.ph) * nz * 0.5f;
+                return new float[]{s.velY + wob + (Util.RND.nextFloat() - 0.5f) * nz * 0.3f, s.velP + wob * 0.5f + (Util.RND.nextFloat() - 0.5f) * nz * 0.2f};
             }
             case HUMAN -> {              // быстро, но шаг каждый раз разный, с лёгким шумом
                 float lo = v(p, 0) / 100f, j = v(p, 1);
