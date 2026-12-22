@@ -6,7 +6,7 @@ import net.minecraft.client.gui.GuiGraphics;
  * Экран загрузки: появляются планеты, кружат, затем стягиваются в одну, вспышка — и проявляется надпись «dulik client».
  * Всё рисуется кругами и скруглёнными прямоугольниками (без шрифта и текстур — на загрузке ресурсы ещё не готовы).
  */
-final class Loading {
+public final class Loading {
     private Loading() {}
     private static long start = -1, lastCall;
 
@@ -57,7 +57,7 @@ final class Loading {
         }
     }
 
-    static void draw(GuiGraphics g) {
+    public static void draw(GuiGraphics g) {
         long now = System.nanoTime();
         if (start < 0 || now - lastCall > 1_500_000_000L) start = now;
         lastCall = now;
