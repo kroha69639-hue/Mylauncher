@@ -24,16 +24,18 @@ final class Config {
     /** Кладёт встроенный конфиг bypass.cfg, если его ещё нет. */
     static void init() {
         try {
-            Path f = dir().resolve("bypass.cfg");
-            // старый текстовый bypass.cfg заменяем на JSON-версию
-            if (Files.exists(f) && !Files.readString(f).stripLeading().startsWith("[") && !Files.readString(f).stripLeading().startsWith("#")) return;
-            try (InputStream in = Config.class.getResourceAsStream("/assets/dulik/bypass.cfg")) { if (in != null) Files.write(f, in.readAllBytes()); }
+            Path f = dir().resolve("bypass.json");
+            if (Files.exists(f)) return;
+            try (InputStream in = Config.class.getResourceAsStream("/assets/dulik/bypass.json")) { if (in != null) Files.write(f, in.readAllBytes()); }
         } catch (Exception ignored) {}
     }
 
+    /** Файл конфига: сначала .json, потом старый .cfg. */
+    static Path file(String name) { Path j = dir().resolve(name + ".json"); return Files.exists(j) ? j : dir().resolve(name + ".cfg"); }
+
     static List<String> list() {
         List<String> out = new ArrayList<>();
-        try (var st = Files.list(dir())) { st.filter(p -> p.getFileName().toString().endsWith(".cfg")).forEach(p -> { String n = p.getFileName().toString(); out.add(n.substring(0, n.length() - 4)); }); } catch (Exception ignored) {}
+        try (var st = Files.list(dir())) { st.filter(p -> p.getFileName().toString().endsWith(".cfg") || p.getFileName().toString().endsWith(".json")).forEach(p -> { String n = p.getFileName().toString(); n = n.substring(0, n.lastIndexOf('.')); if (!out.contains(n)) out.add(n); }); } catch (Exception ignored) {}
         java.util.Collections.sort(out); return out;
     }
     static String clean(String n) { return n == null ? "" : n.trim().replaceAll("[^A-Za-z0-9_\\-]", ""); }
@@ -67,7 +69,7 @@ final class Config {
         } catch (Exception ignored) {}
     }
 
-    /** Формат как у большинства клиентов: файл .cfg с JSON внутри. */
+    /** Конфиг — файл .json (читается и старый .cfg). */
     static boolean save(String name) {
         name = clean(name); if (name.isEmpty()) return false;
         com.google.gson.JsonObject root = new com.google.gson.JsonObject(), mods = new com.google.gson.JsonObject();
@@ -82,11 +84,11 @@ final class Config {
             mo.add("settings", st); mods.add(m.name, mo);
         }
         root.add("modules", mods);
-        try { Files.writeString(dir().resolve(name + ".cfg"), new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root), StandardCharsets.UTF_8); last = name; return true; } catch (Exception e) { return false; }
+        try { Files.writeString(dir().resolve(name + ".json"), new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root), StandardCharsets.UTF_8); last = name; return true; } catch (Exception e) { return false; }
     }
 
     static boolean load(String name) {
-        name = clean(name); Path f = dir().resolve(name + ".cfg"); if (name.isEmpty() || !Files.exists(f)) return false;
+        name = clean(name); Path f = file(name); if (name.isEmpty() || !Files.exists(f)) return false;
         try {
             String txt = Files.readString(f, StandardCharsets.UTF_8);
             if (!txt.stripLeading().startsWith("{")) return loadIni(name, txt);
@@ -116,7 +118,7 @@ final class Config {
         }
         last = name; return true;
     }
-    static boolean delete(String name) { try { return Files.deleteIfExists(dir().resolve(clean(name) + ".cfg")); } catch (Exception e) { return false; } }
+    static boolean delete(String name) { try { String n = clean(name); boolean a = Files.deleteIfExists(dir().resolve(n + ".json")), b = Files.deleteIfExists(dir().resolve(n + ".cfg")); return a || b; } catch (Exception e) { return false; } }
 
     private static void say(String s) { Minecraft mc = Minecraft.getInstance(); if (mc.player != null) mc.player.displayClientMessage(Component.literal("§d[Dulik]§r " + s), false); }
 
