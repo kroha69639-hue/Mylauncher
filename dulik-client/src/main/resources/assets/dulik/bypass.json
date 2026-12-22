@@ -1,7 +1,7 @@
 {
   "name": "bypass",
   "author": "Dulik",
-  "version": 2,
+  "version": 3,
   "builtin": true,
   "modules": {
     "KillAura": {
@@ -43,7 +43,7 @@
     "Spider": {
       "enabled": false,
       "settings": {
-        "Mode": "Blocks",
+        "Mode": "Phantom",
         "Speed": 0.12,
         "Jitter %": 18,
         "Need forward key": true,
@@ -51,9 +51,9 @@
         "Hop gap (ticks)": 5,
         "Burst ticks": 3,
         "Rest ticks": 5,
-        "Block (Blocks mode)": "Any in hotbar",
-        "Place delay": 2,
-        "Swing on place": true
+        "Phantom lift/tick": 0.035,
+        "Phantom budget": 0.5,
+        "Phantom rest": 12
       }
     },
     "Sprint": {

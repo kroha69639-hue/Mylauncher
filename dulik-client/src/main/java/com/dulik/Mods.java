@@ -128,111 +128,64 @@ final class Mods {
     }
 
     /**
-     * Spider с несколькими «обходами»: каждый режим повторяет движение, которое сервер уже видит от обычных игроков
-     * (лестница, прыжок у стены), а не равномерный подъём. Для проверки своего античита.
+     * Spider с несколькими режимами для проверки античита. Ladder / WallHop / Pulse / Crawl / Stairs двигают игрока «нечестно»,
+     * Phantom — самый тихий: микроскопический подъём в пределах допусков, с бюджетом и паузами (подбирай параметры под свой античит).
      */
     static final class Spider extends Module {
-        final Setting mode = add(Setting.mode("Mode", 0, "Ladder", "WallHop", "Pulse", "Crawl", "Stairs", "Blocks"));
-        final Setting block = add(Setting.mode("Block (Blocks mode)", 0, "Any in hotbar", "Cobblestone", "Stone", "Dirt", "Planks", "Wool", "Glass", "Netherrack", "Scaffolding"));
-        final Setting bdelay = add(Setting.num("Place delay", 0, 10, 2, 1));
-        final Setting bswing = add(Setting.bool("Swing on place", true));
-        private int bwait, oldSlot = -1;
+        final Setting mode = add(Setting.mode("Mode", 5, "Ladder", "WallHop", "Pulse", "Crawl", "Stairs", "Phantom"));
         final Setting speed = add(Setting.num("Speed", 0.05, 0.30, 0.15, 0.01));
         final Setting jitter = add(Setting.num("Jitter %", 0, 40, 12, 1));
         final Setting fwd = add(Setting.bool("Need forward key", true));
-        final Setting ground = add(Setting.bool("Ground spoof on hop", true));
+        final Setting ground = add(Setting.bool("Ground spoof on hop", false));
         final Setting gap = add(Setting.num("Hop gap (ticks)", 1, 12, 4, 1));
         final Setting burst = add(Setting.num("Burst ticks", 1, 10, 3, 1));
         final Setting rest = add(Setting.num("Rest ticks", 1, 12, 4, 1));
-        private int tick, phase, wait; private boolean spoofed;
+        final Setting lift = add(Setting.num("Phantom lift/tick", 0.01, 0.15, 0.035, 0.005));
+        final Setting budget = add(Setting.num("Phantom budget", 0.1, 1.5, 0.5, 0.05));
+        final Setting prest = add(Setting.num("Phantom rest", 4, 40, 12, 1));
+        private int tick, phase, wait, prestLeft; private double used; private boolean spoofed;
         Spider() { super("Spider", "Movement", "Climb walls (several modes)"); }
 
         private double j() { double k = jitter.d() / 100.0; return 1 + (Util.RND.nextDouble() * 2 - 1) * k; }
-        @Override protected void onDisable(Minecraft mc) { if (spoofed) { SilentRot.spoofGround = false; spoofed = false; } }
+        @Override protected void onDisable(Minecraft mc) { if (spoofed) { SilentRot.spoofGround = false; spoofed = false; } used = 0; prestLeft = 0; }
 
         @Override public void pre(Minecraft mc) {
             LocalPlayer p = mc.player;
-            if (mode.idx == 5) { blocksPre(mc, p); return; }
             boolean spoof = false;
             boolean want = p.horizontalCollision && !p.onGround() && !p.isInWater() && !p.isInLava() && (!fwd.b() || mc.options.keyUp.isDown());
             boolean wallGround = p.horizontalCollision && p.onGround() && (!fwd.b() || mc.options.keyUp.isDown());
             Vec3 m = p.getDeltaMovement();
-            if (!p.horizontalCollision) { tick = 0; phase = 0; wait = 0; }
+            if (!p.horizontalCollision) { tick = 0; phase = 0; wait = 0; if (prestLeft > 0) prestLeft--; else used = Math.max(0, used - 0.02); }
             else {
                 tick++;
                 switch (mode.idx) {
                     case 0 -> { // как на лестнице: потолок скорости по x/z и фиксированный подъём
                         if (want || wallGround) p.setDeltaMovement(Math.max(-0.15, Math.min(0.15, m.x)), Math.min(0.2, speed.d() + 0.05) * j(), Math.max(-0.15, Math.min(0.15, m.z)));
                     }
-                    case 1 -> { // «прыжки» по стене с интервалом: выглядят как серия обычных прыжков
+                    case 1 -> { // «прыжки» по стене с интервалом
                         if (--wait <= 0 && (want || wallGround)) { p.setDeltaMovement(m.x, 0.42 * j(), m.z); wait = Math.max(1, (int) Math.round(gap.d() * j())); spoof = ground.b(); }
                     }
                     case 2 -> { // рывками: подъём burst тиков, пауза rest тиков
                         if (phase == 0) { if (want || wallGround) { p.setDeltaMovement(m.x, speed.d() * 1.4 * j(), m.z); } if (--wait <= 0) { phase = 1; wait = (int) Math.max(1, Math.round(rest.d() * j())); } }
                         else if (--wait <= 0) { phase = 0; wait = (int) Math.max(1, Math.round(burst.d() * j())); }
                     }
-                    case 3 -> { // ползком: низкая скорость с гравитационным «провисанием»
+                    case 3 -> { // ползком
                         if (want || wallGround) p.setDeltaMovement(m.x, Math.max(m.y, speed.d() * 0.55 * j()), m.z);
                     }
-                    case 5 -> { }
-                    default -> { // «ступеньки»: микро-подпрыгивания высотой почти в блок-ступень, с каждым тиком по шагу
+                    case 4 -> { // «ступеньки»
                         if ((want || wallGround) && tick % 2 == 0) p.setDeltaMovement(m.x, 0.3 * j(), m.z);
+                    }
+                    default -> { // Phantom: крошечный подъём в пределах допусков; бюджет подъёма, затем пауза, пока всё «остынет»
+                        if (prestLeft > 0) { prestLeft--; }
+                        else if (want) {
+                            double l = lift.d() * j();
+                            if (m.y < l) { p.setDeltaMovement(m.x, l, m.z); used += l; }
+                            if (used >= budget.d()) { prestLeft = (int) Math.max(1, Math.round(prest.d() * j())); used = 0; }
+                        }
                     }
                 }
             }
             if (spoof != spoofed) { SilentRot.spoofGround = spoof; spoofed = spoof; }
-        }
-
-        private boolean matches(ItemStack st) {
-            if (!(st.getItem() instanceof BlockItem)) return false;
-            String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).getPath();
-            return switch (block.idx) {
-                case 0 -> true; case 1 -> id.equals("cobblestone"); case 2 -> id.equals("stone"); case 3 -> id.equals("dirt");
-                case 4 -> id.endsWith("_planks"); case 5 -> id.endsWith("_wool"); case 6 -> id.endsWith("glass"); case 7 -> id.equals("netherrack");
-                default -> id.equals("scaffolding");
-            };
-        }
-
-        private BlockPos pNb; private Direction pFace; private int pSlot = -1; private boolean rotMine;
-
-        /** Режим Blocks, шаг 1 (начало тика): прыжок у стены, в верхней точке выбираем грань и поворачиваем серверный взгляд на неё. */
-        private void blocksPre(Minecraft mc, LocalPlayer p) {
-            if (spoofed) { SilentRot.spoofGround = false; spoofed = false; }
-            pNb = null; pSlot = -1;
-            if (bwait > 0) { bwait--; return; }
-            if (mc.screen != null || !p.horizontalCollision || (fwd.b() && !mc.options.keyUp.isDown())) return;
-            Vec3 m = p.getDeltaMovement();
-            if (p.onGround()) { p.setDeltaMovement(m.x, 0.42, m.z); bwait = 1; return; }
-            if (m.y > 0.12) return; // ставим у верхней точки прыжка
-            BlockPos below = BlockPos.containing(p.getX(), p.getY() - 0.6, p.getZ());
-            if (!mc.level.getBlockState(below).canBeReplaced()) return;
-            Direction wall = null; Direction fc = p.getDirection();
-            if (!mc.level.getBlockState(below.relative(fc)).canBeReplaced()) wall = fc;
-            else for (Direction d : Direction.Plane.HORIZONTAL) if (!mc.level.getBlockState(below.relative(d)).canBeReplaced()) { wall = d; break; }
-            if (wall == null) return;
-            int slot = -1;
-            for (int i = 0; i < 9; i++) if (matches(p.getInventory().getItem(i))) { slot = i; break; }
-            if (slot < 0) return;
-            BlockPos nb = below.relative(wall); Direction face = wall.getOpposite();
-            Vec3 loc = new Vec3(nb.getX() + 0.5 + face.getStepX() * 0.5, nb.getY() + 0.5, nb.getZ() + 0.5 + face.getStepZ() * 0.5);
-            pNb = nb; pFace = face; pSlot = slot;
-            // как у живого игрока: перед установкой блока взгляд смотрит на грань (шаг подогнан под чувствительность мыши)
-            float[] to = Util.anglesTo(p, loc); float cy = p.getYRot(), cp = p.getXRot();
-            SilentRot.yaw = cy + Util.snapGcd(mc, Mth.wrapDegrees(to[0] - cy)); SilentRot.pitch = Mth.clamp(cp + Util.snapGcd(mc, to[1] - cp), -90f, 90f);
-            SilentRot.active = true; rotMine = true;
-        }
-
-        /** Шаг 2 (конец тика, после отправки поворота): ставим блок и отпускаем поворот. */
-        @Override public void tick(Minecraft mc) {
-            LocalPlayer p = mc.player;
-            if (oldSlot >= 0) { p.getInventory().setSelectedSlot(oldSlot); oldSlot = -1; }
-            if (mode.idx != 5 || pNb == null || mc.screen != null) { if (rotMine) { SilentRot.active = false; rotMine = false; } pNb = null; return; }
-            if (pSlot != p.getInventory().getSelectedSlot()) { oldSlot = p.getInventory().getSelectedSlot(); p.getInventory().setSelectedSlot(pSlot); }
-            Vec3 loc = new Vec3(pNb.getX() + 0.5 + pFace.getStepX() * 0.5, pNb.getY() + 0.5, pNb.getZ() + 0.5 + pFace.getStepZ() * 0.5);
-            mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, new BlockHitResult(loc, pFace, pNb, false));
-            if (bswing.b()) p.swing(InteractionHand.MAIN_HAND);
-            bwait = (int) Math.max(0, Math.round(bdelay.d() * j()));
-            pNb = null; if (rotMine) { SilentRot.active = false; rotMine = false; }
         }
     }
 
