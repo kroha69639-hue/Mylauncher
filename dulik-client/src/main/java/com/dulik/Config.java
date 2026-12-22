@@ -25,7 +25,8 @@ final class Config {
     static void init() {
         try {
             Path f = dir().resolve("bypass.cfg");
-            if (Files.exists(f)) return;
+            // старый текстовый bypass.cfg заменяем на JSON-версию
+            if (Files.exists(f) && !Files.readString(f).stripLeading().startsWith("[") && !Files.readString(f).stripLeading().startsWith("#")) return;
             try (InputStream in = Config.class.getResourceAsStream("/assets/dulik/bypass.cfg")) { if (in != null) Files.write(f, in.readAllBytes()); }
         } catch (Exception ignored) {}
     }
@@ -66,33 +67,54 @@ final class Config {
         } catch (Exception ignored) {}
     }
 
+    /** Формат как у большинства клиентов: файл .cfg с JSON внутри. */
     static boolean save(String name) {
         name = clean(name); if (name.isEmpty()) return false;
-        StringBuilder sb = new StringBuilder("# Dulik Client config\n# name: " + name + "\n\n");
+        com.google.gson.JsonObject root = new com.google.gson.JsonObject(), mods = new com.google.gson.JsonObject();
+        root.addProperty("name", name); root.addProperty("author", "Dulik"); root.addProperty("version", 1);
         for (Module m : ModuleManager.ALL) {
-            sb.append('[').append(m.name).append("]\nenabled=").append(m.on).append('\n');
-            if (m.key >= 0) sb.append("key=").append(m.key).append('\n');
-            for (Map.Entry<String, Setting> en : entries(m).entrySet()) sb.append(en.getKey()).append('=').append(value(en.getValue())).append('\n');
-            sb.append('\n');
+            com.google.gson.JsonObject mo = new com.google.gson.JsonObject(), st = new com.google.gson.JsonObject();
+            mo.addProperty("enabled", m.on); mo.addProperty("key", m.key);
+            for (Map.Entry<String, Setting> en : entries(m).entrySet()) {
+                Setting s = en.getValue();
+                switch (s.type) { case NUM -> st.addProperty(en.getKey(), Math.round(s.val * 1000.0) / 1000.0); case BOOL -> st.addProperty(en.getKey(), s.on); case MODE -> st.addProperty(en.getKey(), s.opts[s.idx]); }
+            }
+            mo.add("settings", st); mods.add(m.name, mo);
         }
-        try { Files.writeString(dir().resolve(name + ".cfg"), sb.toString(), StandardCharsets.UTF_8); last = name; return true; } catch (Exception e) { return false; }
+        root.add("modules", mods);
+        try { Files.writeString(dir().resolve(name + ".cfg"), new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root), StandardCharsets.UTF_8); last = name; return true; } catch (Exception e) { return false; }
     }
 
     static boolean load(String name) {
         name = clean(name); Path f = dir().resolve(name + ".cfg"); if (name.isEmpty() || !Files.exists(f)) return false;
         try {
-            Module cur = null; Map<String, Setting> en = null;
-            for (String raw : Files.readAllLines(f, StandardCharsets.UTF_8)) {
-                String l = raw.strip(); if (l.isEmpty() || l.startsWith("#")) continue;
-                if (l.startsWith("[") && l.endsWith("]")) { String mn = l.substring(1, l.length() - 1); cur = null; en = null; for (Module m : ModuleManager.ALL) if (m.name.equalsIgnoreCase(mn)) { cur = m; en = entries(m); } continue; }
-                int eq = l.indexOf('='); if (eq < 0 || cur == null) continue;
-                String k = l.substring(0, eq).strip(), v = l.substring(eq + 1);
-                if (k.equals("enabled")) cur.setOn(v.trim().equalsIgnoreCase("true"));
-                else if (k.equals("key")) { try { cur.key = Integer.parseInt(v.trim()); } catch (Exception ignored) {} }
-                else { Setting s = en.get(k); if (s != null) apply(s, v); }
+            String txt = Files.readString(f, StandardCharsets.UTF_8);
+            if (!txt.stripLeading().startsWith("{")) return loadIni(name, txt);
+            com.google.gson.JsonObject mods = com.google.gson.JsonParser.parseString(txt).getAsJsonObject().getAsJsonObject("modules");
+            for (Module m : ModuleManager.ALL) {
+                if (mods == null || !mods.has(m.name)) continue;
+                com.google.gson.JsonObject mo = mods.getAsJsonObject(m.name);
+                if (mo.has("key")) m.key = mo.get("key").getAsInt();
+                if (mo.has("settings")) { Map<String, Setting> en = entries(m); for (Map.Entry<String, com.google.gson.JsonElement> e : mo.getAsJsonObject("settings").entrySet()) { Setting s = en.get(e.getKey()); if (s != null) apply(s, e.getValue().getAsString()); } }
+                if (mo.has("enabled")) m.setOn(mo.get("enabled").getAsBoolean());
             }
             last = name; return true;
         } catch (Exception e) { return false; }
+    }
+
+    /** Старый текстовый формат [Модуль] / ключ=значение. */
+    private static boolean loadIni(String name, String txt) {
+        Module cur = null; Map<String, Setting> en = null;
+        for (String raw : txt.split("\r?\n")) {
+            String l = raw.strip(); if (l.isEmpty() || l.startsWith("#")) continue;
+            if (l.startsWith("[") && l.endsWith("]")) { String mn = l.substring(1, l.length() - 1); cur = null; en = null; for (Module m : ModuleManager.ALL) if (m.name.equalsIgnoreCase(mn)) { cur = m; en = entries(m); } continue; }
+            int eq = l.indexOf('='); if (eq < 0 || cur == null) continue;
+            String k = l.substring(0, eq).strip(), v = l.substring(eq + 1);
+            if (k.equals("enabled")) cur.setOn(v.trim().equalsIgnoreCase("true"));
+            else if (k.equals("key")) { try { cur.key = Integer.parseInt(v.trim()); } catch (Exception ignored) {} }
+            else { Setting s = en.get(k); if (s != null) apply(s, v); }
+        }
+        last = name; return true;
     }
     static boolean delete(String name) { try { return Files.deleteIfExists(dir().resolve(clean(name) + ".cfg")); } catch (Exception e) { return false; } }
 
