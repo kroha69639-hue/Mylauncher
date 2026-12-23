@@ -48,7 +48,7 @@ final class BotHost {
         if (!Account.valid(nick)) return "ник бота: 3-16 символов, A-Z a-z 0-9 _";
         if (nick.equalsIgnoreCase(Account.name())) return "ник бота совпадает с твоим";
         Bot old = get(nick); if (old != null && !old.dead) return "бот " + nick + " уже запущен";
-        if (alive() >= MAX) return "максимум " + MAX + " бота: каждый — отдельная копия игры (по ~2 ГБ памяти)";
+        if (alive() >= MAX) return "максимум " + MAX + " бота: каждый — отдельная копия игры (по ~1 ГБ памяти)";
         if (address == null || address.isBlank()) return "укажи адрес сервера";
         ProcessHandle.Info info = ProcessHandle.current().info();
         if (info.command().isEmpty() || info.arguments().isEmpty()) return "не удалось узнать, как запущена игра (ProcessHandle не отдаёт аргументы)";
@@ -64,7 +64,8 @@ final class BotHost {
             ServerSocket ss = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); ss.setSoTimeout(180_000);
             String token = Long.toHexString(new SecureRandom().nextLong()) + Long.toHexString(new SecureRandom().nextLong());
             List<String> cmd = new ArrayList<>(); cmd.add(info.command().get());
-            for (int i = 0; i < mi; i++) { String t = all.get(i); if (t.startsWith("-Dfabric.addMods=") || t.startsWith("-Ddulik.")) continue; cmd.add(t); }
+            for (int i = 0; i < mi; i++) { String t = all.get(i); if (t.startsWith("-Dfabric.addMods=") || t.startsWith("-Ddulik.") || t.startsWith("-Xmx") || t.startsWith("-Xms") || t.startsWith("-Xmn") || (t.startsWith("-XX:") && (t.contains("GC") || t.contains("G1") || t.contains("Heap") || t.contains("Metaspace")))) continue; cmd.add(t); }
+            cmd.addAll(List.of("-Xmx1G", "-Xms96M", "-XX:+UseSerialGC", "-XX:MaxMetaspaceSize=256m", "-Xss1M"));
             cmd.add("-Dfabric.addMods=" + gameDir.resolve("mods")); cmd.add("-Ddulik.master=" + ss.getLocalPort()); cmd.add("-Ddulik.token=" + token);
             cmd.add(all.get(mi));
             for (int i = mi + 1; i < all.size(); i++) { String t = all.get(i); if (VALUE_FLAGS.contains(t)) { i++; continue; } cmd.add(t); }
@@ -82,8 +83,8 @@ final class BotHost {
     private static void prepareDir(Path gameDir, Path dir) throws IOException {
         // options.txt: копия твоих настроек + режим для бота (без паузы при потере фокуса, лёгкая графика, без звука)
         Map<String, String> over = new LinkedHashMap<>();
-        over.put("pauseOnLostFocus", "false"); over.put("enableVsync", "false"); over.put("maxFps", "30"); over.put("fullscreen", "false");
-        over.put("renderDistance", "6"); over.put("simulationDistance", "6"); over.put("onboardAccessibility", "false"); over.put("tutorialStep", "none");
+        over.put("pauseOnLostFocus", "false"); over.put("enableVsync", "false"); over.put("maxFps", "20"); over.put("fullscreen", "false");
+        over.put("renderDistance", "4"); over.put("simulationDistance", "5"); over.put("mipmapLevels", "0"); over.put("biomeBlendRadius", "0"); over.put("entityDistanceScaling", "0.5"); over.put("particles", "2"); over.put("graphicsMode", "0"); over.put("entityShadows", "false"); over.put("ao", "false"); over.put("cloudRenderMode", "off"); over.put("onboardAccessibility", "false"); over.put("tutorialStep", "none");
         over.put("soundCategory_master", "0.0"); over.put("joinedFirstServer", "true");
         List<String> lines = new ArrayList<>(); Path src = gameDir.resolve("options.txt");
         if (Files.exists(src)) for (String l : Files.readAllLines(src, StandardCharsets.UTF_8)) { int c = l.indexOf(':'); if (c > 0 && over.containsKey(l.substring(0, c))) continue; lines.add(l); }

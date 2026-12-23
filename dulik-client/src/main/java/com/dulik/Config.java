@@ -164,6 +164,17 @@ final class Config {
         return delete(n) ? "удалён «" + n + "»" : "не удалось удалить «" + n + "»";
     }
 
+    /** Открывает папку конфигов в проводнике системы. */
+    static String openDir() {
+        Path d = dir();
+        try {
+            String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+            String[] cmd = os.contains("win") ? new String[]{"explorer", d.toString()} : os.contains("mac") ? new String[]{"open", d.toString()} : new String[]{"xdg-open", d.toString()};
+            new ProcessBuilder(cmd).start();
+            return "открываю папку конфигов";
+        } catch (Exception e) { return "не удалось открыть папку, она тут: " + d; }
+    }
+
     /** Команды чата: .cfg save|load|delete|list|folder <имя>, .cfg — окно конфигов. true — сообщение не отправлять на сервер. */
     static boolean command(String msg) {
         String t = msg.trim();
@@ -177,7 +188,7 @@ final class Config {
             case "load", "l" -> say(loadMsg(arg));
             case "delete", "del", "remove" -> say(deleteMsg(arg));
             case "list" -> say("конфиги: " + have());
-            case "folder", "dir", "path" -> say("папка конфигов: " + dir());
+            case "folder", "dir", "path", "open" -> say(openDir());
             default -> { String guess = find(a[1] + (arg.isEmpty() ? "" : " " + arg)); say(guess != null ? "загрузить? .cfg load " + guess : "команды: .cfg save|load|delete|list|folder <имя>, .cfg — окно"); }
         }
         return true;

@@ -20,8 +20,8 @@ public final class ModuleManager {
         // Misc
         ALL.add(new Mods.Nuker()); ALL.add(new Mods.AutoTool()); ALL.add(new Mods.Spinbot()); ALL.add(new Mods.Spammer()); ALL.add(new Mods2.Panic());
         // Visuals
-        ALL.add(new Patrick()); ALL.add(new Mods.Esp()); ALL.add(new Mods.Fullbright()); ALL.add(new Mods.HudMod()); ALL.add(new Mods.TargetHud()); ALL.add(new Mods.ArmorHud());
-        ALL.add(new Mods2.Zoom()); ALL.add(new Mods2.NoBob()); ALL.add(new Mods2.Keystrokes()); ALL.add(new Mods2.Radar()); ALL.add(new Mods2.PotionHud()); ALL.add(new Winter()); ALL.add(new Mods2.Crosshair()); ALL.add(new Mods2.RotDebug()); ALL.add(new ChessMod()); ALL.add(new BotMod());
+        ALL.add(new Patrick()); ALL.add(new Esp()); ALL.add(new Mods.Fullbright()); ALL.add(new Mods.HudMod()); ALL.add(new Mods.TargetHud()); ALL.add(new Mods.ArmorHud());
+        ALL.add(new Mods2.Zoom()); ALL.add(new Mods2.NoBob()); ALL.add(new Mods2.Keystrokes()); ALL.add(new Mods2.Radar()); ALL.add(new Mods2.PotionHud()); ALL.add(new Winter()); ALL.add(new Target()); ALL.add(new Mods2.Crosshair()); ALL.add(new Mods2.RotDebug()); ALL.add(new ChessMod()); ALL.add(new BotMod());
     }
     private ModuleManager() {}
 

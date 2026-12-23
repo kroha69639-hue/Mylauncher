@@ -320,26 +320,6 @@ final class Mods {
     }
 
     // =================================================================== VISUALS
-    static final class Esp extends Module {
-        final Setting pl = add(Setting.bool("Players", true));
-        final Setting mobs = add(Setting.bool("Mobs", false));
-        final Setting items = add(Setting.bool("Items", false));
-        final Setting range = add(Setting.num("Range", 16, 128, 64, 8));
-        private final List<Entity> glowed = new ArrayList<>();
-        Esp() { super("ESP", "Visuals", "Outlines entities through walls"); }
-        @Override protected void onDisable(Minecraft mc) { for (Entity e : glowed) e.setGlowingTag(false); glowed.clear(); }
-        @Override public void tick(Minecraft mc) {
-            LocalPlayer p = mc.player; double r2 = range.d() * range.d();
-            for (Entity e : mc.level.entitiesForRendering()) {
-                if (e == p || e.getId() < 0 || e.isRemoved()) continue;
-                boolean want = e.distanceToSqr(p) <= r2 && (e instanceof Player ? pl.b() : e instanceof ItemEntity ? items.b() : e instanceof LivingEntity && mobs.b());
-                if (want) { e.setGlowingTag(true); if (!glowed.contains(e)) glowed.add(e); }
-                else if (glowed.remove(e)) e.setGlowingTag(false);
-            }
-            glowed.removeIf(Entity::isRemoved);
-        }
-    }
-
     static final class Fullbright extends Module {
         Fullbright() { super("Fullbright", "Visuals", "Everything is bright (client-side night vision)"); }
         @Override public void tick(Minecraft mc) {
