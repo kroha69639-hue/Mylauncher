@@ -7,7 +7,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /** Общая проекция мира на экран (физические пиксели) и цвета для ESP и Target. Рисуется в HUD, поэтому работает всегда, без шейдеров. */
-final class Overlay {
+public final class Overlay {
     private Overlay() {}
     static void draw(GuiGraphics g) {
         Minecraft mc = Minecraft.getInstance(); if (mc.player == null || mc.level == null) return;
@@ -16,7 +16,7 @@ final class Overlay {
         Target t = ModuleManager.get(Target.class); if (t != null && t.on) t.draw(g, mc, acc);
     }
 
-    static volatile float worldFov = 0;
+    public static volatile float worldFov = 0;
     static final String[] COLORS = {"Theme", "Red", "Green", "Blue", "Purple", "Pink", "Yellow", "Cyan", "Orange", "White", "Rainbow"};
     private static final int[] RGB = {0, 0xFF4D5E, 0x3DDC84, 0x4F8CFF, 0xA96BFF, 0xFF6BC8, 0xFFD84D, 0x4DE1F0, 0xFF9A3D, 0xFFFFFF};
 
