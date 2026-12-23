@@ -2,6 +2,6 @@
   "required": true,
   "package": "com.dulik.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["LocalPlayerMixin", "MinecraftAccessor", "LoadingOverlayMixin"],
+  "client": ["LocalPlayerMixin", "MinecraftAccessor", "LoadingOverlayMixin", "ItemInHandMixin", "GameRendererMixin"],
   "injectors": { "defaultRequire": 1 }
 }

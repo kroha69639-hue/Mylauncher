@@ -16,6 +16,7 @@ final class Overlay {
         Target t = ModuleManager.get(Target.class); if (t != null && t.on) t.draw(g, mc, acc);
     }
 
+    static volatile float worldFov = 0;
     static final String[] COLORS = {"Theme", "Red", "Green", "Blue", "Purple", "Pink", "Yellow", "Cyan", "Orange", "White", "Rainbow"};
     private static final int[] RGB = {0, 0xFF4D5E, 0x3DDC84, 0x4F8CFF, 0xA96BFF, 0xFF6BC8, 0xFFD84D, 0x4DE1F0, 0xFF9A3D, 0xFFFFFF};
 
@@ -46,7 +47,7 @@ final class Overlay {
         c.ex = eye.x; c.ey = eye.y; c.ez = eye.z;
         c.f = new double[]{-Math.sin(yr) * Math.cos(pr), -Math.sin(pr), Math.cos(yr) * Math.cos(pr)}; c.r = new double[]{-Math.cos(yr), 0, -Math.sin(yr)};
         c.u = new double[]{c.r[1] * c.f[2] - c.r[2] * c.f[1], c.r[2] * c.f[0] - c.r[0] * c.f[2], c.r[0] * c.f[1] - c.r[1] * c.f[0]};
-        c.F0 = (c.H / 2) / Math.tan(Math.toRadians(mc.options.fov().get()) / 2);
+        c.F0 = (c.H / 2) / Math.tan(Math.toRadians(worldFov > 1 ? worldFov : mc.options.fov().get()) / 2);
         return c;
     }
 
