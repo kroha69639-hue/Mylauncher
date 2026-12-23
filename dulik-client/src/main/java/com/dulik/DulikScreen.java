@@ -15,7 +15,7 @@ import java.util.List;
  * (у KillAura открывается отдельное окно с режимами Legit / HVH). СКМ: назначить клавишу.
  */
 public class DulikScreen extends Screen {
-    static final String[] CATS = {"Combat", "Movement", "Player", "Misc", "Visuals"};
+    static final String[] CATS = {"Combat", "Movement", "Player", "Misc", "Visuals", "Bot"};
     private static final int GAP = 6, HDR = 20, ROW = 16, SROW = 14;
     static final int PANEL = 0xEC0D0D11, HEAD = 0xF2111116, LINE = 0xFF24242E, TXT = 0xFFE9E9F2, DIM = 0xFF7C7C8E, SUB = 0xFF16161C, HOV = 0xFF1C1C25;
     private int CW = 112; private float k = 1f;
@@ -85,7 +85,7 @@ public class DulikScreen extends Screen {
                 Draw.rr(g, x + 5, y, CW - 10, ROW - 2, 4, hov ? HOV : SUB);
                 if (m.on) g.fill(x + 5, y + 3, x + 7, y + ROW - 5, acc);
                 Draw.text(g, m == binding ? "press key..." : m.name, x + 12, y + 4, m.on ? TXT : DIM);
-                boolean ka = m instanceof KillAura || m instanceof ChessMod;
+                boolean ka = m instanceof KillAura || m instanceof ChessMod || m instanceof BotMod;
                 Draw.text(g, ka ? ">" : (m == open ? "v" : ">"), x + CW - 15, y + 4, m.on ? acc : DIM);
                 hitsMod.add(new int[]{x + 5, y, CW - 10, ROW - 2, ModuleManager.ALL.indexOf(m)});
                 y += ROW;
@@ -144,7 +144,7 @@ public class DulikScreen extends Screen {
         for (int[] h : hitsMod) if (Draw.in(mx, my, h[0], h[1], h[2], h[3])) {
             Module m = ModuleManager.ALL.get(h[4]);
             if (b == 0) m.toggle();
-            else if (b == 1) { if (m instanceof KillAura kam) ka = new KillAuraWindow(kam); else if (m instanceof ChessMod) minecraft.setScreen(new ChessScreen()); else open = open == m ? null : m; }
+            else if (b == 1) { if (m instanceof KillAura kam) ka = new KillAuraWindow(kam); else if (m instanceof ChessMod) minecraft.setScreen(new ChessScreen()); else if (m instanceof BotMod) minecraft.setScreen(new BotScreen(this)); else open = open == m ? null : m; }
             else if (b == 2) binding = m;
             return true;
         }

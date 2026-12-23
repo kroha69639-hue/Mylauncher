@@ -14,6 +14,7 @@ public class DulikClient implements ClientModInitializer {
     private boolean wintChecked; private boolean wasShift; private final boolean[] wasKey = new boolean[ModuleManager.ALL.size()];
     @Override public void onInitializeClient() {
         try { net.fabricmc.fabric.api.resource.v1.ResourceLoader.registerBuiltinPack(Identifier.fromNamespaceAndPath("dulik", "winter"), net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("dulik").orElseThrow(), net.minecraft.network.chat.Component.literal("Dulik Winter"), net.fabricmc.fabric.api.resource.v1.pack.PackActivationType.NORMAL); } catch (Throwable ignored) {}
+        if (BotClient.active()) BotClient.init();
         ClientTickEvents.START_CLIENT_TICK.register(ModuleManager::pre);
         ClientTickEvents.START_CLIENT_TICK.register(mc -> { Account.load(); Config.init(); if (!wintChecked && mc.getOverlay() == null) { wintChecked = true; Winter.startupCleanup(mc); } });
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
