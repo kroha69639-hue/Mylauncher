@@ -48,6 +48,14 @@ jobs:
           for j in $(find ~/.gradle -name '*.jar' 2>/dev/null | grep -i 'minecraft-merged' | head -2); do
             for c in net.minecraft.server.packs.repository.PackRepository net.minecraft.server.packs.repository.Pack net.minecraft.client.Minecraft net.minecraft.client.Options; do echo "=== $c"; javap -p -cp $j $c 2>/dev/null | grep -E "reloadResourcePacks|setSelected|addPack|getSelectedIds|getAvailableIds|getPack|updateResourcePacks|getId\(|isRequired|resourcePacks|incompatibleResourcePacks|reload" | head -20; done
           done
+      - name: Зонд бота
+        continue-on-error: true
+        run: |
+          for j in $(find ~/.gradle -name '*.jar' 2>/dev/null | grep -i 'minecraft-merged' | head -3); do
+            for c in net.minecraft.client.Screenshot net.minecraft.client.KeyMapping net.minecraft.client.multiplayer.ClientPacketListener net.minecraft.client.Minecraft net.minecraft.client.multiplayer.MultiPlayerGameMode net.minecraft.client.main.GameConfig\$QuickPlayData; do
+              out=$(javap -p -cp $j $c 2>/dev/null) && { echo "=== $c"; echo "$out" | grep -E "takeScreenshot|setDown|sendChat|sendCommand|crosshairPickEntity|hitResult|getMainRenderTarget|startAttack|startUseItem|attack\(|useItem|startDestroyBlock|QuickPlayData\(|getCurrentServer|setScreen\(|stop\(" | head -20; }
+            done
+          done
       - name: Файл мода
         run: cp dulik-client/build/libs/DulikClient-1.0.0.jar DulikClient-1.21.11.jar
       - uses: softprops/action-gh-release@v2
