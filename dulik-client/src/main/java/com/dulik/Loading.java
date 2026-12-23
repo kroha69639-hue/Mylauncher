@@ -10,7 +10,7 @@ import net.minecraft.resources.Identifier;
 /** Экран загрузки поверх стандартного: сцена из LoadScene, спрайты превращаются в текстуры один раз. */
 public final class Loading {
     private Loading() {}
-    private static long start = -1, lastCall; private static final LoadScene SCENE = new LoadScene(); private static int counter;
+    private static long start = -1, lastCall; private static final XmasScene SCENE = new XmasScene(); private static final LoadScene OLD = new LoadScene(); private static int counter;
     private static final int[] FULL = {0xFF14111C};
 
     private static final class Tex { Identifier id; DynamicTexture t; }
@@ -24,9 +24,9 @@ public final class Loading {
         double t = (now - start) / 1e9;
         final int s = Draw.gs(), W = g.guiWidth() * s, H = g.guiHeight() * s;
         g.fill(0, 0, g.guiWidth(), g.guiHeight(), Draw.mulA(0xFF050509, fade));
-        SCENE.init(W, H, Theme.acc() | 0xFF000000);
+        SCENE.init(W, H, Theme.acc() | 0xFF000000); final boolean xm = SCENE.ok(); if (!xm) OLD.init(W, H, Theme.acc() | 0xFF000000);
         g.pose().pushMatrix(); g.pose().scale(1f / s, 1f / s);
-        SCENE.frame(new LoadScene.Sink() {
+        LoadScene.Sink sink = new LoadScene.Sink() {
             @Override public void img(LoadArt.Sprite sp, int x, int y, double a) {
                 a *= fade; if (a <= 0.004) return;
                 Tex tx = (Tex) sp.tex;
@@ -41,7 +41,8 @@ public final class Loading {
                 g.blit(RenderPipelines.GUI_TEXTURED, tx.id, x, y, 0f, 0f, sp.w, sp.h, sp.w, sp.h, (al << 24) | 0xFFFFFF);
             }
             @Override public void fill(int x0, int y0, int x1, int y1, int argb) { g.fill(x0, y0, x1, y1, Draw.mulA(argb, fade)); }
-        }, t, s, exit);
+        };
+        if (xm) SCENE.frame(sink, t, s, exit); else OLD.frame(sink, t, s, exit);
         g.pose().popMatrix();
     }
 }
