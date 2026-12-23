@@ -11,10 +11,11 @@ import org.lwjgl.glfw.GLFW;
 
 /** Dulik Client: тестовый клиент для проверки собственного античита. Меню: правый Shift. */
 public class DulikClient implements ClientModInitializer {
-    private boolean wasShift; private final boolean[] wasKey = new boolean[ModuleManager.ALL.size()];
+    private boolean wintChecked; private boolean wasShift; private final boolean[] wasKey = new boolean[ModuleManager.ALL.size()];
     @Override public void onInitializeClient() {
+        try { net.fabricmc.fabric.api.resource.v1.ResourceLoader.registerBuiltinPack(Identifier.fromNamespaceAndPath("dulik", "winter"), net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("dulik").orElseThrow(), net.minecraft.network.chat.Component.literal("Dulik Winter"), net.fabricmc.fabric.api.resource.v1.pack.PackActivationType.NORMAL); } catch (Throwable ignored) {}
         ClientTickEvents.START_CLIENT_TICK.register(ModuleManager::pre);
-        ClientTickEvents.START_CLIENT_TICK.register(mc -> { Account.load(); Config.init(); });
+        ClientTickEvents.START_CLIENT_TICK.register(mc -> { Account.load(); Config.init(); if (!wintChecked && mc.getOverlay() == null) { wintChecked = true; Winter.startupCleanup(mc); } });
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (mc.getWindow() == null) return;
             if (mc.screen != null && mc.screen.getClass() == net.minecraft.client.gui.screens.TitleScreen.class) mc.setScreen(new TitleMenu());

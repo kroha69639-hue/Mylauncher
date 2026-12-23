@@ -44,11 +44,8 @@ public class ConfigScreen extends Screen {
 
     private void act(int i) {
         String n = box.getValue();
-        switch (i) {
-            case 0 -> msg = Config.save(n) ? "сохранено: " + Config.clean(n) : "имя: буквы, цифры, _ и -";
-            case 1 -> msg = Config.load(n) ? "загружено: " + Config.clean(n) : "нет такого конфига";
-            default -> msg = Config.delete(n) ? "удалено: " + Config.clean(n) : "нет такого конфига";
-        }
+        msg = switch (i) { case 0 -> Config.saveMsg(n); case 1 -> Config.loadMsg(n); default -> Config.deleteMsg(n); };
+        if (msg.length() > 60) msg = msg.substring(0, 58) + "…";
         files = Config.list();
     }
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {

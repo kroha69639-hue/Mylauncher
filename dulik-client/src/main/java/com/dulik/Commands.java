@@ -61,7 +61,8 @@ final class Commands {
             }
             case "nick" -> { if (a.length < 2) { Config.say("ник сейчас: " + Account.name()); return true; } Config.say(Account.set(a[1], true) ? "ник: " + a[1] + " (вступит в силу при следующем входе на сервер)" : "ник: 3-16 символов, A-Z a-z 0-9 _"); return true; }
             case "panic" -> { for (Module m : ModuleManager.ALL) if (m.on && !(m instanceof Mods.HudMod)) m.setOn(false); Config.say("все модули выключены"); return true; }
-            default -> { return false; }
+            case "cfg", "config", "mah" -> { return false; }
+            default -> { if (!a[0].matches("[A-Za-z]+")) return false; Config.say("неизвестная команда ." + a[0] + " — список: .help"); return true; }
         }
     }
 }

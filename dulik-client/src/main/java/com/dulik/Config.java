@@ -41,7 +41,22 @@ final class Config {
         try (var st = Files.list(dir())) { st.filter(p -> p.getFileName().toString().endsWith(".cfg") || p.getFileName().toString().endsWith(".json")).forEach(p -> { String n = p.getFileName().toString(); n = n.substring(0, n.lastIndexOf('.')); if (!out.contains(n)) out.add(n); }); } catch (Exception ignored) {}
         java.util.Collections.sort(out); return out;
     }
-    static String clean(String n) { return n == null ? "" : n.trim().replaceAll("[^A-Za-z0-9_\\-]", ""); }
+    static String stripExt(String n) { String l = n.toLowerCase(Locale.ROOT); return l.endsWith(".json") || l.endsWith(".cfg") ? n.substring(0, n.lastIndexOf('.')) : n; }
+    /** Имя для сохранения: любые буквы и цифры, пробел -> _, запрещённые для файла символы -> _. */
+    static String clean(String n) {
+        if (n == null) return "";
+        n = stripExt(n.trim().replaceAll("^[\"'`]+|[\"'`]+$", "")).replaceAll("[\\\\/:*?\"<>|\\s]+", "_").replaceAll("^[._]+", "");
+        return n.length() > 40 ? n.substring(0, 40) : n;
+    }
+    /** Найти существующий конфиг по тому, что ввёл игрок (регистр и расширение не важны). null — не найден. */
+    static String find(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String c = clean(raw), t = stripExt(raw.trim().replaceAll("^[\"'`]+|[\"'`]+$", ""));
+        List<String> all = list();
+        for (String x : all) if (x.equals(t) || x.equals(c)) return x;
+        for (String x : all) if (x.equalsIgnoreCase(t) || x.equalsIgnoreCase(c) || x.equalsIgnoreCase(t.replace(' ', '_'))) return x;
+        return null;
+    }
 
     /** Все настройки модуля с ключами для файла. */
     static Map<String, Setting> entries(Module m) {
@@ -90,54 +105,80 @@ final class Config {
         try { Files.writeString(dir().resolve(name + ".json"), new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root), StandardCharsets.UTF_8); last = name; return true; } catch (Exception e) { return false; }
     }
 
-    static boolean load(String name) {
-        name = clean(name); Path f = file(name); if (name.isEmpty() || !Files.exists(f)) return false;
+    static String lastError = "";
+    /** Загружает конфиг; возвращает число применённых значений или -1 (причина в lastError). */
+    static int load(String name) {
+        name = find(name); if (name == null) { lastError = "нет такого файла"; return -1; }
+        Path f = file(name); int n = 0;
         try {
             String txt = Files.readString(f, StandardCharsets.UTF_8);
+            if (txt.startsWith("\uFEFF")) txt = txt.substring(1);
             if (!txt.stripLeading().startsWith("{")) return loadIni(name, txt);
             com.google.gson.JsonObject mods = com.google.gson.JsonParser.parseString(txt).getAsJsonObject().getAsJsonObject("modules");
+            if (mods == null) { lastError = "в файле нет раздела modules"; return -1; }
             for (Module m : ModuleManager.ALL) {
-                if (mods == null || !mods.has(m.name)) continue;
-                com.google.gson.JsonObject mo = mods.getAsJsonObject(m.name);
-                if (mo.has("key")) m.key = mo.get("key").getAsInt();
-                if (mo.has("settings")) { Map<String, Setting> en = entries(m); for (Map.Entry<String, com.google.gson.JsonElement> e : mo.getAsJsonObject("settings").entrySet()) { Setting s = en.get(e.getKey()); if (s != null) apply(s, e.getValue().getAsString()); } }
-                if (mo.has("enabled")) m.setOn(mo.get("enabled").getAsBoolean());
+                com.google.gson.JsonElement me = null; for (String k : mods.keySet()) if (k.equalsIgnoreCase(m.name)) me = mods.get(k);
+                if (me == null || !me.isJsonObject()) continue;
+                com.google.gson.JsonObject mo = me.getAsJsonObject();
+                if (mo.has("key")) { m.key = mo.get("key").getAsInt(); n++; }
+                if (mo.has("settings")) { Map<String, Setting> en = entries(m); for (Map.Entry<String, com.google.gson.JsonElement> e : mo.getAsJsonObject("settings").entrySet()) { Setting s = en.get(e.getKey()); if (s != null) { apply(s, e.getValue().getAsString()); n++; } } }
+                if (mo.has("enabled")) { m.setOn(mo.get("enabled").getAsBoolean()); n++; }
             }
-            last = name; return true;
-        } catch (Exception e) { return false; }
+            last = name; return n;
+        } catch (Exception e) { lastError = "файл повреждён: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()); return -1; }
     }
 
     /** Старый текстовый формат [Модуль] / ключ=значение. */
-    private static boolean loadIni(String name, String txt) {
+    private static int loadIni(String name, String txt) {
+        int n = 0;
         Module cur = null; Map<String, Setting> en = null;
         for (String raw : txt.split("\r?\n")) {
             String l = raw.strip(); if (l.isEmpty() || l.startsWith("#")) continue;
             if (l.startsWith("[") && l.endsWith("]")) { String mn = l.substring(1, l.length() - 1); cur = null; en = null; for (Module m : ModuleManager.ALL) if (m.name.equalsIgnoreCase(mn)) { cur = m; en = entries(m); } continue; }
             int eq = l.indexOf('='); if (eq < 0 || cur == null) continue;
             String k = l.substring(0, eq).strip(), v = l.substring(eq + 1);
-            if (k.equals("enabled")) cur.setOn(v.trim().equalsIgnoreCase("true"));
-            else if (k.equals("key")) { try { cur.key = Integer.parseInt(v.trim()); } catch (Exception ignored) {} }
-            else { Setting s = en.get(k); if (s != null) apply(s, v); }
+            if (k.equals("enabled")) { cur.setOn(v.trim().equalsIgnoreCase("true")); n++; }
+            else if (k.equals("key")) { try { cur.key = Integer.parseInt(v.trim()); n++; } catch (Exception ignored) {} }
+            else { Setting s = en.get(k); if (s != null) { apply(s, v); n++; } }
         }
-        last = name; return true;
+        last = name; return n;
     }
-    static boolean delete(String name) { try { String n = clean(name); boolean a = Files.deleteIfExists(dir().resolve(n + ".json")), b = Files.deleteIfExists(dir().resolve(n + ".cfg")); return a || b; } catch (Exception e) { return false; } }
+    static boolean delete(String name) { try { String n = find(name); if (n == null) return false; boolean a = Files.deleteIfExists(dir().resolve(n + ".json")), b = Files.deleteIfExists(dir().resolve(n + ".cfg")); return a || b; } catch (Exception e) { return false; } }
 
     static void say(String s) { Minecraft mc = Minecraft.getInstance(); if (mc.player != null) mc.player.displayClientMessage(Component.literal("§d[Dulik]§r " + s), false); }
 
-    /** Команды чата: .cfg save|load|list|delete <имя>, .cfg — окно конфигов. true — сообщение не отправлять на сервер. */
+    private static String have() { List<String> l = list(); return l.isEmpty() ? "папка пуста" : String.join(", ", l); }
+    static String loadMsg(String raw) {
+        if (raw == null || raw.isBlank()) return "укажи имя: .cfg load <имя>. Есть: " + have();
+        int n = load(raw);
+        if (n >= 0) return "загружен «" + last + "»: применено значений — " + n;
+        return lastError.equals("нет такого файла") ? "нет конфига «" + raw.trim() + "». Есть: " + have() + ". Папка: " + dir() : lastError;
+    }
+    static String saveMsg(String raw) {
+        String n = clean(raw); if (n.isEmpty()) return "укажи имя: .cfg save <имя>";
+        return save(n) ? "сохранён «" + n + "» (" + dir().resolve(n + ".json") + ")" : "не удалось записать файл в " + dir();
+    }
+    static String deleteMsg(String raw) {
+        if (raw == null || raw.isBlank()) return "укажи имя: .cfg delete <имя>. Есть: " + have();
+        String n = find(raw); if (n == null) return "нет конфига «" + raw.trim() + "». Есть: " + have();
+        return delete(n) ? "удалён «" + n + "»" : "не удалось удалить «" + n + "»";
+    }
+
+    /** Команды чата: .cfg save|load|delete|list|folder <имя>, .cfg — окно конфигов. true — сообщение не отправлять на сервер. */
     static boolean command(String msg) {
-        if (!(msg.equals(".cfg") || msg.startsWith(".cfg "))) return false;
-        String[] a = msg.trim().split("\\s+");
+        String t = msg.trim();
+        if (!(t.equalsIgnoreCase(".cfg") || t.toLowerCase(Locale.ROOT).startsWith(".cfg ") || t.equalsIgnoreCase(".config") || t.toLowerCase(Locale.ROOT).startsWith(".config "))) return false;
+        String[] a = t.split("\\s+", 3);
         Minecraft mc = Minecraft.getInstance();
         if (a.length == 1) { mc.execute(() -> mc.setScreen(new ConfigScreen(null))); return true; }
-        String arg = a.length > 2 ? a[2] : "";
+        String arg = a.length > 2 ? a[2].trim() : "";
         switch (a[1].toLowerCase(Locale.ROOT)) {
-            case "save" -> say(save(arg) ? "сохранён конфиг " + clean(arg) : "имя: буквы, цифры, _ и -");
-            case "load" -> say(load(arg) ? "загружен конфиг " + clean(arg) : "нет такого конфига");
-            case "delete" -> say(delete(arg) ? "удалён " + clean(arg) : "нет такого конфига");
-            case "list" -> say("конфиги: " + String.join(", ", list()));
-            default -> say(".cfg save|load|delete <имя>, .cfg list, .cfg — окно");
+            case "save", "s" -> say(saveMsg(arg));
+            case "load", "l" -> say(loadMsg(arg));
+            case "delete", "del", "remove" -> say(deleteMsg(arg));
+            case "list" -> say("конфиги: " + have());
+            case "folder", "dir", "path" -> say("папка конфигов: " + dir());
+            default -> { String guess = find(a[1] + (arg.isEmpty() ? "" : " " + arg)); say(guess != null ? "загрузить? .cfg load " + guess : "команды: .cfg save|load|delete|list|folder <имя>, .cfg — окно"); }
         }
         return true;
     }
