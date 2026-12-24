@@ -20,7 +20,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * Работает на серверах с offline-режимом (online-mode=false) — например, на твоём тестовом.
  */
 final class BotHost {
-    static final int MAX = 3;
+    static int maxBots() {
+        long free = 4L << 30;
+        try { var os = (com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean(); free = os.getFreeMemorySize(); } catch (Throwable ignored) {}
+        return (int) Math.max(1, Math.min(8, free / (1100L << 20)));
+    }
     private BotHost() {}
 
     static final class Bot {
@@ -48,14 +52,19 @@ final class BotHost {
         if (!Account.valid(nick)) return "ник бота: 3-16 символов, A-Z a-z 0-9 _";
         if (nick.equalsIgnoreCase(Account.name())) return "ник бота совпадает с твоим";
         Bot old = get(nick); if (old != null && !old.dead) return "бот " + nick + " уже запущен";
-        if (alive() >= MAX) return "максимум " + MAX + " бота: каждый — отдельная копия игры (по ~1 ГБ памяти)";
+        if (alive() >= maxBots()) return "хватит памяти максимум на " + maxBots() + " ботов одновременно: каждый — отдельная копия игры (~1 ГБ)";
         if (address == null || address.isBlank()) return "укажи адрес сервера";
-        ProcessHandle.Info info = ProcessHandle.current().info();
-        if (info.command().isEmpty() || info.arguments().isEmpty()) return "не удалось узнать, как запущена игра (ProcessHandle не отдаёт аргументы)";
-        List<String> all = new ArrayList<>(Arrays.asList(info.arguments().get()));
-        int mi = -1;
-        for (int i = 0; i < all.size(); i++) { String t = all.get(i); if (t.contains("KnotClient") || t.endsWith("client.main.Main")) { mi = i; break; } }
-        if (mi < 0) return "не нашёл главный класс игры в аргументах запуска";
+        List<String> jvm; String javaBin, cp, mainClass = "net.fabricmc.loader.impl.launch.knot.KnotClient"; List<String> all;
+        try {
+            boolean win = System.getProperty("os.name", "").toLowerCase().contains("win");
+            javaBin = Path.of(System.getProperty("java.home"), "bin", win ? "java.exe" : "java").toString();
+            jvm = new ArrayList<>(java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments());
+            cp = System.getProperty("java.class.path", "");
+            String[] la = FabricLoader.getInstance().getLaunchArguments(false);
+            all = new ArrayList<>(Arrays.asList(la));
+            String sc = System.getProperty("sun.java.command", ""); if (sc.contains("KnotClient")) mainClass = "net.fabricmc.loader.impl.launch.knot.KnotClient";
+        } catch (Throwable e) { return "не удалось узнать, как запущена игра: " + e.getClass().getSimpleName(); }
+        if (cp.isEmpty()) return "не удалось узнать classpath игры";
         try {
             Path gameDir = FabricLoader.getInstance().getGameDir();
             Path dir = gameDir.resolve("dulik").resolve("bots").resolve(nick); Files.createDirectories(dir);
@@ -63,12 +72,12 @@ final class BotHost {
 
             ServerSocket ss = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); ss.setSoTimeout(180_000);
             String token = Long.toHexString(new SecureRandom().nextLong()) + Long.toHexString(new SecureRandom().nextLong());
-            List<String> cmd = new ArrayList<>(); cmd.add(info.command().get());
-            for (int i = 0; i < mi; i++) { String t = all.get(i); if (t.startsWith("-Dfabric.addMods=") || t.startsWith("-Ddulik.") || t.startsWith("-Xmx") || t.startsWith("-Xms") || t.startsWith("-Xmn") || (t.startsWith("-XX:") && (t.contains("GC") || t.contains("G1") || t.contains("Heap") || t.contains("Metaspace")))) continue; cmd.add(t); }
+            List<String> cmd = new ArrayList<>(); cmd.add(javaBin);
+            for (String t : jvm) { if (t.startsWith("-Dfabric.addMods=") || t.startsWith("-Ddulik.") || t.startsWith("-Xmx") || t.startsWith("-Xms") || t.startsWith("-Xmn") || t.startsWith("-javaagent") || (t.startsWith("-XX:") && (t.contains("GC") || t.contains("G1") || t.contains("Heap") || t.contains("Metaspace")))) continue; cmd.add(t); }
             cmd.addAll(List.of("-Xmx1G", "-Xms96M", "-XX:+UseSerialGC", "-XX:MaxMetaspaceSize=256m", "-Xss1M"));
             cmd.add("-Dfabric.addMods=" + gameDir.resolve("mods")); cmd.add("-Ddulik.master=" + ss.getLocalPort()); cmd.add("-Ddulik.token=" + token);
-            cmd.add(all.get(mi));
-            for (int i = mi + 1; i < all.size(); i++) { String t = all.get(i); if (VALUE_FLAGS.contains(t)) { i++; continue; } cmd.add(t); }
+            cmd.add("-cp"); cmd.add(cp); cmd.add(mainClass);
+            for (int i = 0; i < all.size(); i++) { String t = all.get(i); if (VALUE_FLAGS.contains(t)) { i++; continue; } cmd.add(t); }
             cmd.addAll(List.of("--username", nick, "--uuid", UUIDUtil.createOfflinePlayerUUID(nick).toString().replace("-", ""), "--accessToken", "0", "--userType", "legacy",
                     "--gameDir", dir.toString(), "--quickPlayPath", dir.resolve("quickplay.json").toString(), "--quickPlayMultiplayer", address.trim()));
             ProcessBuilder pb = new ProcessBuilder(cmd).directory(new File(System.getProperty("user.dir"))).redirectErrorStream(true).redirectOutput(dir.resolve("bot.log").toFile());

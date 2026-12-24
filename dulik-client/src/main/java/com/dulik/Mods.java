@@ -97,8 +97,14 @@ final class Mods {
     }
 
     static final class Fly extends Module {
-        final Setting md = add(Setting.mode("Mode", 0, "Motion", "Creative"));
+        final Setting md = add(Setting.mode("Mode", 0, "Motion", "Creative", "Phantom", "Drift"));
         final Setting spd = add(Setting.num("Speed", 0.05, 1.5, 0.4, 0.05));
+        final Setting lift = add(Setting.num("Phantom lift/tick", 0.01, 0.12, 0.035, 0.005));
+        final Setting budget = add(Setting.num("Phantom budget", 0.1, 1.5, 0.45, 0.05));
+        final Setting rest = add(Setting.num("Phantom rest", 2, 30, 10, 1));
+        final Setting hspd = add(Setting.num("Phantom h-speed", 0.5, 1.5, 1.0, 0.05));
+        final Setting sink = add(Setting.num("Drift sink", 0.0, 0.1, 0.03, 0.005));
+        private double spent; private int resting;
         Fly() { super("Fly", "Movement", "Flight"); }
         @Override protected void onDisable(Minecraft mc) {
             LocalPlayer p = mc.player;
@@ -107,6 +113,19 @@ final class Mods {
         @Override public void pre(Minecraft mc) {
             LocalPlayer p = mc.player;
             if (md.i() == 1) { p.getAbilities().mayfly = true; p.getAbilities().flying = true; return; }
+            if (md.i() == 2 || md.i() == 3) {
+                // Phantom: короткие подъёмы в пределах допуска, потом пауза с обычным падением. Drift: медленное планирование.
+                Vec3 m = p.getDeltaMovement(); double vy = m.y;
+                if (md.i() == 2) {
+                    if (resting > 0) { resting--; if (resting == 0) spent = 0; }
+                    else if (mc.options.keyJump.isDown() && !p.onGround()) {
+                        if (spent < budget.d()) { vy = Math.max(vy, lift.d()); spent += lift.d(); } else resting = (int) rest.d();
+                    } else if (p.onGround()) spent = 0;
+                    double hx = m.x, hz = m.z, cap = 0.2873 * hspd.d(), sp = Math.hypot(hx, hz); if (sp > cap) { hx *= cap / sp; hz *= cap / sp; }
+                    p.setDeltaMovement(hx, vy, hz);
+                } else if (!p.onGround() && vy < -sink.d()) p.setDeltaMovement(m.x, -sink.d(), m.z);
+                p.fallDistance = 0; return;
+            }
             double y = mc.options.keyJump.isDown() ? spd.d() : mc.options.keyShift.isDown() ? -spd.d() : 0;
             double yaw = Util.moveYaw(mc, p);
             Vec3 m = p.getDeltaMovement();

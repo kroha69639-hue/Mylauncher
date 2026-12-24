@@ -17,7 +17,7 @@ public final class Loading {
 
     public static void draw(GuiGraphics g, long fadeOutStart) {
         final double exit = fadeOutStart < 0 ? 0 : Math.max(0, Math.min(1, (net.minecraft.util.Util.getMillis() - fadeOutStart) / 1000.0));
-        final double fade = 1 - exit * exit;
+        final double fade = 1 - exit * exit * exit * exit;
         long now = System.nanoTime();
         if (start < 0 || now - lastCall > 1_500_000_000L) start = now;
         lastCall = now;

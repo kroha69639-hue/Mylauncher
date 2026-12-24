@@ -17,7 +17,7 @@ import java.util.List;
 /** Окно ботов: создать по нику, смотреть экран, играть за бота (WASD/мышь), чат, переключатели читов. */
 public class BotScreen extends Screen {
     private final Screen parent;
-    private EditBox nick, server, chat;
+    private EditBox nick, server, chat, count;
     private static String lastNick = "", lastServer = "";
     private static String sel; private String msg = "";
     private boolean control; private boolean dragging; private double lx, ly;
@@ -36,16 +36,33 @@ public class BotScreen extends Screen {
         server = new EditBox(font, x + 96, y, 120, 16, Component.literal("server")); server.setMaxLength(64);
         String def = minecraft.getCurrentServer() != null ? minecraft.getCurrentServer().ip : "";
         server.setValue(lastServer.isEmpty() ? def : lastServer);
+        count = new EditBox(font, x + 222, y, 34, 16, Component.literal("count")); count.setMaxLength(2); count.setValue("1"); count.setHint(Component.literal("шт"));
         chat = new EditBox(font, 10, height - 24, Math.max(100, width - 230), 16, Component.literal("chat")); chat.setMaxLength(256); chat.setHint(Component.literal("чат / команда боту (/cmd, .cheat)"));
-        addRenderableWidget(nick); addRenderableWidget(server); addRenderableWidget(chat);
+        addRenderableWidget(nick); addRenderableWidget(server); addRenderableWidget(count); addRenderableWidget(chat);
         vw = width - 20; vh = Math.max(60, height - 24 - 46 - 34); vy = 62; vx = 10;
         for (BotHost.Bot b : BotHost.BOTS) { b.wantW = Math.min(1600, vw * Draw.gs()); b.wantH = vh * Draw.gs(); BotHost.send(b, "size " + b.wantW + " " + b.wantH); }
     }
 
     private void create() {
         lastNick = nick.getValue().trim(); lastServer = server.getValue().trim();
-        String err = BotHost.spawn(lastNick, lastServer); msg = err == null ? "запускаю " + lastNick + "… (30-90 сек, окно игры бота свернётся само)" : err;
-        if (err == null) { sel = lastNick; nick.setValue(""); }
+        int n = 1; try { n = Integer.parseInt(count.getValue().trim()); } catch (Exception ignored) {}
+        int cap = BotHost.maxBots() - BotHost.alive();
+        if (n < 1) n = 1;
+        if (n > cap) { msg = "памяти хватит ещё на " + Math.max(0, cap) + " (каждый бот — копия игры, ~1 ГБ)"; if (cap <= 0) return; n = cap; }
+        final int cnt = n; final String base = lastNick, addr = lastServer;
+        if (cnt == 1) {
+            String err = BotHost.spawn(base, addr); msg = err == null ? "запускаю " + base + "… (30-90 сек, окно бота свернётся само)" : err;
+            if (err == null) { sel = base; nick.setValue(""); }
+            return;
+        }
+        msg = "запускаю " + cnt + " ботов по очереди (по одному раз в 8 сек)…"; sel = base + "1";
+        Thread t = new Thread(() -> {
+            for (int i = 1; i <= cnt; i++) {
+                String nm = (base.length() > 14 ? base.substring(0, 14) : base) + i;
+                String err = BotHost.spawn(nm, addr); if (err != null) { msg = nm + ": " + err; break; }
+                try { Thread.sleep(8000); } catch (InterruptedException e) { break; }
+            }
+        }, "dulik-bot-spawn"); t.setDaemon(true); t.start();
     }
 
     private BotHost.Bot cur() { BotHost.Bot b = sel == null ? null : BotHost.get(sel); if (b == null && !BotHost.BOTS.isEmpty()) { b = BotHost.BOTS.get(0); sel = b.nick; } return b; }
@@ -73,7 +90,7 @@ public class BotScreen extends Screen {
         final int s = Draw.gs(), acc = Theme.acc();
         g.fillGradient(0, 0, width, height, 0xCC2B2B30, 0xEE0A0A0C);
         Draw.text(g, "Боты", 10, 8, 0xFFE9E9F2);
-        int bx = 10 + 96 + 126; boolean hov = Draw.in(mx, my, bx, 24, 54, 16);
+        int bx = 272; boolean hov = Draw.in(mx, my, bx, 24, 54, 16);
         g.pose().pushMatrix(); g.pose().scale(1f / s, 1f / s);
         Draw.rrPx(g, bx * s, 24 * s, 54 * s, 16 * s, 4 * s, hov ? 0xFF3A3150 : 0xFF241F33);
         Draw.rrPx(g, vx * s - s, vy * s - s, (vw + 2) * s, (vh + 2) * s, 4 * s, control ? acc | 0xFF000000 : 0xFF2A2638);
@@ -122,7 +139,7 @@ public class BotScreen extends Screen {
 
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
         double mx = e.x(), my = e.y(); int b = e.button();
-        if (Draw.in(mx, my, 10 + 96 + 126, 24, 54, 16)) { create(); return true; }
+        if (Draw.in(mx, my, 272, 24, 54, 16)) { create(); return true; }
         int tx = 10;
         for (BotHost.Bot bt : BotHost.BOTS) {
             int w = Draw.tw(bt.nick) + 34;

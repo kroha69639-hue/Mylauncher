@@ -12,7 +12,7 @@ final class Target extends Module {
     final Setting color = add(Setting.mode("Color", 0, Overlay.COLORS));
     final Setting size = add(Setting.num("Size", 4, 48, 14, 1));
     final Setting who = add(Setting.mode("Who", 0, "KillAura target", "All players"));
-    final Setting place = add(Setting.mode("Place", 0, "Above head", "Chest"));
+    final Setting place = add(Setting.mode("Place", 0, "Chest", "Above head", "Feet"));
     final Setting scale = add(Setting.bool("Scale with distance", true));
     final Setting fill = add(Setting.bool("Fill", true));
     final Setting outline = add(Setting.bool("Outline", true));
@@ -35,12 +35,12 @@ final class Target extends Module {
 
     private void mark(GuiGraphics g, Overlay.Cam c, Entity e, float pt, int acc, int n) {
         double ix = e.xo + (e.getX() - e.xo) * pt, iy = e.yo + (e.getY() - e.yo) * pt, iz = e.zo + (e.getZ() - e.zo) * pt;
-        double h = e.getBbHeight(), y = place.i() == 0 ? iy + h + 0.35 : iy + h * 0.6;
+        double h = e.getBbHeight(), y = place.i() == 1 ? iy + h + 0.35 : place.i() == 2 ? iy + 0.15 : iy + h * 0.62;
         double[] q = c.p(ix, y, iz); if (q == null) return;
         double tm = System.currentTimeMillis() / 1000.0, dist = q[2];
         double r = size.d() * c.s * 0.5 * (scale.b() ? Math.max(0.35, Math.min(2.2, 6.0 / Math.max(2.0, dist))) : 1) * (pulse.b() ? 1 + 0.08 * Math.sin(tm * 4) : 1);
         double rot = spin.b() ? tm * 2.2 : 0; int col = Overlay.color(color.i(), acc, n * 0.13);
-        double bob = place.i() == 0 ? Math.sin(tm * 3) * r * 0.12 : 0; double cx = q[0], cy = q[1] + bob;
+        double bob = place.i() == 1 ? Math.sin(tm * 3) * r * 0.12 : 0; double cx = q[0], cy = q[1] + bob;
         switch (shape.i()) {
             case 0 -> poly(g, cx, cy, r * 0.8, r, 4, rot, col);
             case 1 -> poly(g, cx, cy, r * 0.85, r * 0.85, 4, Math.PI / 4 + rot, col);
