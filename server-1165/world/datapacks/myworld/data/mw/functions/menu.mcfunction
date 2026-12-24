@@ -1,0 +1,2 @@
+tellraw @s ["", {"text": "[Спавн] ", "color": "green", "clickEvent": {"action": "run_command", "value": "/trigger spawn"}}, {"text": "[Случайный телепорт] ", "color": "green", "clickEvent": {"action": "run_command", "value": "/trigger rtp"}}, {"text": "[Кит] ", "color": "green", "clickEvent": {"action": "run_command", "value": "/trigger kit"}}, {"text": "[Магазин] ", "color": "yellow", "clickEvent": {"action": "run_command", "value": "/trigger shop"}}]
+scoreboard players set @s menu 0
