@@ -74,7 +74,7 @@ public class TitleMenu extends Screen {
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
         long now = System.nanoTime(); double d = Math.min(0.1, (now - last) / 1e9); last = now; time += d;
         final int acc = Theme.acc(), s = Draw.gs();
-        g.fillGradient(0, 0, width, height, 0xFF2B2B30, 0xFF0A0A0C);
+        if (!MenuBg.draw(g, width, height, 1.0)) g.fillGradient(0, 0, width, height, 0xFF2B2B30, 0xFF0A0A0C);
 
         // ---- раскладка в GUI-координатах
         int cx = width / 2, cy = Math.max(44, height / 5 + 8);

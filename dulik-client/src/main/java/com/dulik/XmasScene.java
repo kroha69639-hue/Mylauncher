@@ -15,6 +15,8 @@ final class XmasScene {
     private final Map<Integer, LoadArt.Sprite> gifts = new HashMap<>(), giftsF = new HashMap<>();
     private final LoadArt.Sprite[] conf = new LoadArt.Sprite[4 * 12]; private LoadArt.Sprite glowBig, glowSmall;
     private final Map<Integer, LoadArt.Sprite> logos = new HashMap<>(); private int[] tx0 = new int[12], tx1 = new int[12];
+    String nick = "Player"; private String lastNick; private LoadArt.Sprite hello, year; private final LoadArt.Sprite[] hi = new LoadArt.Sprite[12];
+    private static final double INTRO = 3.6;
     private int budget, warm; private double lag; private boolean first = true; private LoadArt.Sprite[] dots = new LoadArt.Sprite[4];
 
     private static final double T_RUN = 0.7, T_SLIP = 2.3, V = 0.30, G = 2.7;
@@ -50,6 +52,9 @@ final class XmasScene {
             flake0 = LoadArt.dot(1.2 + H / 900.0, 0xFFFFFFFF); flake1 = LoadArt.dot(2.0 + H / 700.0, 0xFFFFFFFF); flake2 = LoadArt.dot(3.0 + H / 500.0, 0xFFFFFFFF);
             for (int i = 0; i < 4; i++) dots[i] = LoadArt.dot(2 + i * 2.2, i == 3 ? accent : 0xFFFFFFFF);
             double u = Math.max(4, Math.min(W, H) * 0.0125); txt = LoadArt.text(u, accent, tx0, tx1);
+            for (int i = 0; i < 12; i++) hi[i] = XmasArt.santaSit(H * 0.55, i, 12);
+            year = XmasArt.label("2027!", H * 0.20, 0xFFE9A8, accent);
+            lastNick = null;
             ready = true; plan();
         } catch (Throwable t) { ready = false; failed = true; }
         if (first) { first = false; lag = (System.nanoTime() - t0) / 1e9; }
@@ -118,24 +123,25 @@ final class XmasScene {
 
     void frame(LoadScene.Sink k, double t0, int s, double exit) {
         if (!ready) return;
-        budget = 1; double t = Math.max(0, t0 - lag);
+        budget = 1; double tl0 = Math.max(0, t0 - lag), t = tl0 - INTRO;
+        if (!nick.equals(lastNick)) { try { hello = XmasArt.label("Привет, " + nick + "!", H * 0.075, 0xFFFFFF, 0x6FA8FF); } catch (Throwable e) { hello = null; } lastNick = nick; }
         // фон: из чёрного
-        k.img(bg, 0, 0, ease((t - 0.15) / 1.1));
+        k.img(bg, 0, 0, ease((tl0 - 0.15) / 1.1));
         double bgFade = 1 - 0.78 * ease((t - (tBurst + 2.2)) / 1.2);
         if (bgFade < 1) k.fill(0, 0, W, H, ((int) ((1 - bgFade) * 235) << 24));
         // звёзды
         for (int i = 0; i < 40; i++) {
             double fx = frac(Math.sin(i * 12.9898) * 43758.5453), fy = frac(Math.sin(i * 78.233) * 24634.6345) * 0.62, tw = 0.5 + 0.5 * Math.sin(t * (0.9 + fx * 2.4) + i * 1.7);
-            k.img(dots[i % 2 == 0 ? 0 : 1], (int) (fx * W) - dots[0].w / 2, (int) (fy * H) - dots[0].h / 2, 0.30 * tw * ease((t - 0.5) / 1.5));
+            k.img(dots[i % 2 == 0 ? 0 : 1], (int) (fx * W) - dots[0].w / 2, (int) (fy * H) - dots[0].h / 2, 0.30 * tw * ease((tl0 - 0.5) / 1.5));
         }
         // подготовка запекания значка заранее (по одному размеру за кадр)
-        if (t > 0.35 && budget > 0) { double need = S0 * 0.3 * Math.pow(1.07, warm); if (need <= SMAX) { logo(need); warm++; } }
+        if (tl0 > 0.35 && budget > 0) { double need = S0 * 0.3 * Math.pow(1.07, warm); if (need <= SMAX) { logo(need); warm++; } }
         double sceneA = 1 - ease((t - (tBurst + 1.9)) / 0.9);
-        if (sceneA > 0.003) scene(k, t, sceneA);
+        if (sceneA > 0.003 && t > 0.3) scene(k, t, sceneA);
         double zoom = ease((t - (tBurst + 1.9)) / 1.9), x, y, S;
         // значок
         double tl = t - tBurst;
-        if (tl > 0.05) {
+        if (tl > 0.05 && t > 0) {
             double rest = gy - S0 * 0.5 * 0.68 * 0.0; double hexH = 0.34 * 2;
             double rS0 = S0 * 0.82;                         // размер на льду
             double a, sc; double bx = goldX, by = gy - gs * 0.5;
@@ -165,7 +171,32 @@ final class XmasScene {
             double fx = frac(Math.sin(i * 91.7) * 1e4), sp = 0.04 + 0.09 * frac(Math.sin(i * 17.3) * 1e3), z = frac(Math.sin(i * 5.7) * 1e2);
             double px = (fx * W + Math.sin(t * (0.5 + z) + i) * W * 0.012) % W, py = ((t * sp * (0.6 + z) + frac(Math.sin(i * 3.1) * 1e3)) % 1.0) * H;
             LoadArt.Sprite d = z < 0.5 ? flake0 : z < 0.85 ? flake1 : flake2;
-            k.img(d, (int) px - d.w / 2, (int) py - d.h / 2, (0.35 + 0.5 * z) * ease((t - 0.8) / 1.0));
+            k.img(d, (int) px - d.w / 2, (int) py - d.h / 2, (0.35 + 0.5 * z) * ease((tl0 - 0.8) / 1.0));
+        }
+        if (tl0 < INTRO + 0.1) intro(k, tl0);
+    }
+
+    /** Начало: «Привет, ник!», улыбающийся дед мороз машет рукой, «2027!» и салют. */
+    private void intro(LoadScene.Sink k, double t) {
+        double A = 1 - ease((t - (INTRO - 0.7)) / 0.7); if (A <= 0.004) return;
+        LoadArt.Sprite sp = hi[(int) (t * 9) % 12];
+        double sx = W * 0.5, top = H * 0.30;
+        both(k, sp, null, sx - sp.w / 2.0, top, ease((t - 0.2) / 0.5) * A);
+        double ha = ease((t - 0.5) / 0.5) * A;
+        if (hello != null && ha > 0.01) k.img(hello, (int) (W * 0.5 - hello.w / 2.0), (int) (H * 0.07 + (1 - ha) * H * 0.02), ha);
+        double ya = ease((t - 1.2) / 0.5) * A, pop = 1 + 0.06 * Math.exp(-(t - 1.2) * 4) * Math.sin((t - 1.2) * 16);
+        if (year != null && ya > 0.01) k.img(year, (int) (W * 0.5 - year.w / 2.0), (int) (H * 0.11 - (pop - 1) * H * 0.3), ya);
+        // салют: три залпа вокруг надписи
+        double[][] sh = {{1.3, 0.22, 0.2}, {1.7, 0.78, 0.22}, {2.1, 0.5, 0.12}};
+        for (int s = 0; s < sh.length; s++) {
+            double u = t - sh[s][0]; if (u < 0 || u > 1.3) continue;
+            double cx = sh[s][1] * W, cy = sh[s][2] * H;
+            for (int i = 0; i < 18; i++) {
+                double ang = i * Math.PI * 2 / 18 + s, sp2 = (0.12 + 0.05 * frac(Math.sin(i * 7.3 + s) * 1e3)) * H, ex = cx + Math.cos(ang) * sp2 * u, ey = cy + Math.sin(ang) * sp2 * u + 0.25 * H * u * u;
+                LoadArt.Sprite c = conf[((s + i) % 4) * 12 + (int) ((u * 12 + i) % 12)];
+                k.img(c, (int) ex - c.w / 2, (int) ey - c.h / 2, (1 - u / 1.3) * A);
+            }
+            if (u < 0.2) k.img(glowSmall, (int) (cx - glowSmall.w / 2.0), (int) (cy - glowSmall.h / 2.0), (1 - u / 0.2) * A);
         }
     }
 

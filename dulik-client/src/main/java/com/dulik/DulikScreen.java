@@ -30,10 +30,11 @@ public class DulikScreen extends Screen {
     private String query = ""; private int[] aiBtn = new int[4], cfgBtn = new int[4]; private String tip = "";
     private static boolean match(Module m, String q) { return q.isEmpty() || m.name.toLowerCase(java.util.Locale.ROOT).contains(q) || m.category.toLowerCase(java.util.Locale.ROOT).contains(q); }
 
+    private final long opened0 = System.nanoTime();
     public DulikScreen() { super(Component.literal("Dulik Client")); }
 
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
-        g.fill(0, 0, width, height, 0x88000000);
+        double fa = Math.min(1, (System.nanoTime() - opened0) / 2.5e8); if (MenuBg.draw(g, width, height, 0.6 * fa)) g.fill(0, 0, width, height, Draw.mulA(0x66000000, fa)); else g.fill(0, 0, width, height, Draw.mulA(0x88000000, fa));
         hitsMod.clear(); hitsSet.clear(); tip = "";
         final int acc = Theme.acc();
         long nowMs = System.currentTimeMillis();

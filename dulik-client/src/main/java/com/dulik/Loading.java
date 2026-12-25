@@ -24,6 +24,7 @@ public final class Loading {
         double t = (now - start) / 1e9;
         final int s = Draw.gs(), W = g.guiWidth() * s, H = g.guiHeight() * s;
         g.fill(0, 0, g.guiWidth(), g.guiHeight(), Draw.mulA(0xFF050509, fade));
+        try { SCENE.nick = Minecraft.getInstance().getUser().getName(); } catch (Throwable ignored) {}
         SCENE.init(W, H, Theme.acc() | 0xFF000000); final boolean xm = SCENE.ok(); if (!xm) OLD.init(W, H, Theme.acc() | 0xFF000000);
         g.pose().pushMatrix(); g.pose().scale(1f / s, 1f / s);
         LoadScene.Sink sink = new LoadScene.Sink() {

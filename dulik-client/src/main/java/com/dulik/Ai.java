@@ -113,7 +113,7 @@ final class Ai {
 
     // ----------------------------------------------------------------- офлайн-помощник
     private static final String[][] ALIAS = {
-        {"KillAura", "killaura", "киллаур", "килаур", "килк", "кила", "аур"}, {"Spider", "spider", "спайдер", "паук", "по стен", "лаз"}, {"Fly", "fly", "флай", "полёт", "полет", "летат"},
+        {"FPS", "fps", "фпс", "оптимиз", "лаг", "тормоз", "подними ф", "производит"}, {"KillAura", "killaura", "киллаур", "килаур", "килк", "кила", "аур"}, {"Spider", "spider", "спайдер", "паук", "по стен", "лаз"}, {"Fly", "fly", "флай", "полёт", "полет", "летат"},
         {"Speed", "speed", "спид", "скорост"}, {"ESP", "esp", "есп", "эсп"}, {"Target", "target", "таргет", "метк"}, {"Swing", "swing", "свинг", "замах"},
         {"Winter", "winter", "зим", "снег"}, {"Velocity", "velocity", "велосити", "отбрас"}, {"Scaffold", "scaffold", "скаффолд"}, {"Patrick", "patrick", "патрик", "заяц"}};
     private static final String[][] COLOR = {{"Red", "красн", "red"}, {"Green", "зелен", "зелён", "green"}, {"Blue", "син", "blue"}, {"Purple", "фиолет", "purple"}, {"Pink", "роз", "pink"}, {"Yellow", "желт", "жёлт", "yellow"},
@@ -145,6 +145,12 @@ final class Ai {
         if (mod.name.equals("Spider") && has(s, "обход", "bypass", "стен", "незаметн", "античит", "настрой")) {
             p.say = "Spider в режиме WallHop: цепочки прыжков с усталостью и паузой."; p.cmds.add(".set Spider Mode WallHop"); p.cmds.add(".set Spider Hops_in_chain 3"); p.cmds.add(".set Spider Hop_power 0.40"); p.cmds.add(".set Spider Chain_rest_(ticks) 16"); return p; }
         if (mod.name.equals("Fly") && has(s, "обход", "bypass", "незаметн", "античит", "настрой")) { p.say = "Fly в режиме Phantom (короткие подъёмы с паузами)."; p.cmds.add(".set Fly Mode Phantom"); if (!mod.on) p.cmds.add(".toggle Fly"); return p; }
+        if (mod instanceof Fps) {
+            String pr = has(s, "карто", "potato", "очень слаб", "самый слаб") ? "Potato" : has(s, "макс", "max", "лаги", "лагает", "тормоз", "слаб", "подними", "больше") ? "Max_FPS" : has(s, "баланс", "balanced", "норм", "красив", "качеств") ? "Balanced" : "Balanced";
+            p.say = "Включаю оптимизацию: пресет " + pr.replace('_', ' ') + ". Выключишь модуль — настройки вернутся как были."; if (!mod.on) p.cmds.add(".toggle FPS"); p.cmds.add(".set FPS Preset " + pr);
+            java.util.regex.Matcher rm = java.util.regex.Pattern.compile("(?:дистанци\\p{L}*|render|прорисовк\\p{L}*)\\s*([0-9]+)").matcher(s);
+            if (rm.find()) p.cmds.add(".set FPS Render_distance " + rm.group(1));
+            return p; }
         boolean did = false;
         String col = pick(s, COLOR), shp = pick(s, SHAPE);
         if (col != null && (mod.name.equals("ESP") || mod.name.equals("Target"))) { p.cmds.add(".set " + n + " Color " + col); did = true; }

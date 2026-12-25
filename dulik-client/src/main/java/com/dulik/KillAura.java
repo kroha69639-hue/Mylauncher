@@ -34,7 +34,7 @@ final class KillAura extends Module {
     final List<Setting> common = List.of(players, mobs, walls, noSwing);
 
     // Legit
-    final Setting lRange = Setting.num("Range", 2.5, 3.0, 3.0, 0.1);
+    final Setting lRange = Setting.num("Range", 2.5, 3.0, 2.9, 0.1);
     final Setting lRot = Setting.mode("Visibility", 0, "Silent", "Visible");
     final Setting lRotation = Setting.mode("Rotation", Rotations.SPRING, Rotations.NAMES);
     final Setting lSpeed = Setting.num("Turn speed", 10, 180, 70, 1);
@@ -58,7 +58,7 @@ final class KillAura extends Module {
     final List<Setting> legit = List.of(lRange, lRot, lSpeed, lAccel, lDrift, lAim, lPrio, lFov, lPredict, lRand, lOver, lTiming, lCps, lMaxCps, lChance, lExtra, lSwitch, lHbox, lCritOnly, lSprint);
 
     // HVH
-    final Setting hRange = Setting.num("Range", 3.0, 6.0, 4.5, 0.1);
+    final Setting hRange = Setting.num("Range", 3.0, 6.0, 3.1, 0.1);
     final Setting hRotation = Setting.mode("Rotation", Rotations.SNAP, Rotations.NAMES);
     final Setting hSilent = Setting.bool("Silent", true);
     final Setting hSpeed = Setting.num("Turn speed", 30, 180, 120, 5);
@@ -273,7 +273,8 @@ final class KillAura extends Module {
         double r = Math.min(lRange.d(), 3.0);
         if (ticks - lastHit < gap) return;
         float yaw = lRot.i() == 0 ? sY : p.getYRot(), pitch = lRot.i() == 0 ? sP : p.getXRot();
-        if (!rayHits(p, target, r, yaw, pitch, lHbox.d())) return;
+        { Vec3 e0 = p.getEyePosition(); if (Modules2.closest(target.getBoundingBox(), e0).distanceToSqr(e0) > 2.95 * 2.95) return; }
+        if (!rayHits(p, target, r, yaw, pitch, Math.min(lHbox.d(), 0.05))) return;
         if (lTiming.i() == 1) {
             cpsAcc += lCps.d() * (1 + (Util.RND.nextDouble() - 0.5) * 0.4 * lRand.d() / 50.0) / 20.0;
             if (cpsAcc < 1) return; cpsAcc -= 1;
@@ -294,14 +295,14 @@ final class KillAura extends Module {
     private void tickHvh(Minecraft mc, LocalPlayer p) {
         double r = hRange.d(); Vec3 eye = p.getEyePosition();
         if (Modules2.closest(target.getBoundingBox(), eye).distanceToSqr(eye) > r * r) return;
-        if (hRay.b()) {
+        {
             float yaw = hSilent.b() ? sY : p.getYRot(), pitch = hSilent.b() ? sP : p.getXRot();
-            if (!rayHits(p, target, r, yaw, pitch, hHbox.d())) return;
+            if (!rayHits(p, target, r, yaw, pitch, Math.min(hHbox.d(), 0.05))) return;
         }
         if (hTiming.i() == 1) {
             cpsAcc += hCps.d() / 20.0;
             if (cpsAcc < 1) return; cpsAcc -= 1; if (cpsAcc > 2) cpsAcc = 1;
-        } else if (p.getAttackStrengthScale(0.5f) < 0.94) return;
+        } else if (p.getAttackStrengthScale(0.5f) < 0.95) return;
         if (hCrit.i() != 0 && (p.onGround() || p.fallDistance <= 0 || p.getDeltaMovement().y >= 0)) { if (hTiming.i() == 1) cpsAcc += 1; return; }
         if (hSprint.b()) p.setSprinting(false);
         hit(mc, p, target);

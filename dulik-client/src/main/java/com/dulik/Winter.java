@@ -87,7 +87,8 @@ final class Winter extends Module {
         if (!layer.b()) { if (!placed.isEmpty()) revert(mc); return; }
         // слой снега на поверхностях: берём случайные столбцы, ставим слой 1 толщиной 2/16 (без коллизии)
         double minD = clear.d(), maxD = R + 4;
-        for (int i = 0; i < 24; i++) {
+        int budget = 3; if (placed.size() > 500) budget = 0;
+        for (int i = 0; i < 10 && budget > 0; i++) {
             int x = (int) Math.floor(px + (Util.RND.nextDouble() * 2 - 1) * R), z = (int) Math.floor(pz + (Util.RND.nextDouble() * 2 - 1) * R);
             double dd = Math.hypot(x + 0.5 - px, z + 0.5 - pz); if (dd < minD) continue;
             BlockPos top = lv.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, new BlockPos(x, 0, z));
@@ -95,13 +96,13 @@ final class Winter extends Module {
             BlockPos below = top.below(); BlockState b = lv.getBlockState(below);
             if (b.is(BlockTags.LEAVES) || !b.isFaceSturdy(lv, below, Direction.UP) || !b.getFluidState().isEmpty() || b.is(Blocks.SNOW) || b.is(Blocks.ICE)) continue;
             if (!lv.canSeeSky(top)) continue;
-            lv.setBlock(top, Blocks.SNOW.defaultBlockState(), 2 | 16 | 32); placed.add(top.immutable());
+            lv.setBlock(top, Blocks.SNOW.defaultBlockState(), 2 | 16 | 32); placed.add(top.immutable()); budget--;
         }
         // убираем слой рядом с игроком (там можно ставить блоки) и вдали от него
-        if (clock % 10 == 0) {
+        if (clock % 6 == 0) {
             List<BlockPos> drop = new ArrayList<>();
             for (BlockPos p : placed) { double d = Math.hypot(p.getX() + 0.5 - px, p.getZ() + 0.5 - pz); if (d < minD - 0.5 || d > maxD + 6 || !lv.getBlockState(p).is(Blocks.SNOW)) drop.add(p); }
-            for (BlockPos p : drop) { if (lv.getBlockState(p).is(Blocks.SNOW)) lv.setBlock(p, Blocks.AIR.defaultBlockState(), 2 | 16 | 32); placed.remove(p); }
+            int lim = 5; for (BlockPos p : drop) { if (lim-- <= 0) break; if (lv.getBlockState(p).is(Blocks.SNOW)) lv.setBlock(p, Blocks.AIR.defaultBlockState(), 2 | 16 | 32); placed.remove(p); }
         }
     }
 }

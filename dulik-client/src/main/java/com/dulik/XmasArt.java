@@ -137,6 +137,11 @@ final class XmasArt {
         g.setColor(c(0x1D1A24));
         if (blink) { g.setStroke(new BasicStroke(0.007f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)); g.draw(new Line2D.Double(0.026, -0.071, 0.046, -0.071)); }
         else { g.fill(new Ellipse2D.Double(0.03, -0.08, 0.014, 0.018)); g.setColor(c(0xFFFFFF, 0.9)); g.fill(new Ellipse2D.Double(0.0335, -0.0785, 0.005, 0.005)); }
+        // улыбка: открытый рот под усами и румяная щека
+        { Path2D m = new Path2D.Double(); m.moveTo(0.038, 0.024); m.quadTo(0.066, 0.062, 0.1, 0.02); m.quadTo(0.066, 0.036, 0.038, 0.024); m.closePath();
+          g.setColor(c(0x5A1620)); g.fill(m); g.setColor(c(0xE0626E)); g.fill(new Ellipse2D.Double(0.055, 0.036, 0.026, 0.012));
+          g.setStroke(new BasicStroke(0.005f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)); g.setColor(c(0x1D1A24, 0.7)); g.draw(new java.awt.geom.Arc2D.Double(0.03, 0.002, 0.08, 0.05, 200, 140, java.awt.geom.Arc2D.OPEN));
+          g.setColor(c(0xFF7A86, 0.45)); g.fill(new Ellipse2D.Double(0.0, -0.045, 0.045, 0.03)); }
         g.setStroke(new BasicStroke(0.008f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)); g.setColor(c(0xDDE3F5)); g.draw(new Line2D.Double(0.022, -0.1, 0.055, -0.095));
         // шапка
         Path2D hat = new Path2D.Double();
@@ -281,6 +286,18 @@ final class XmasArt {
         for (int i = 0; i < 9; i++) { double x = rnd.nextDouble() * W, y = iceY + H * 0.04 + rnd.nextDouble() * (H - iceY - H * 0.06); Path2D p = new Path2D.Double(); p.moveTo(x, y); for (int k = 0; k < 4; k++) { x += (rnd.nextDouble() - 0.3) * W * 0.04; y += (rnd.nextDouble() - 0.5) * H * 0.02; p.lineTo(x, y); } g.draw(p); }
         // виньетка
         g.setPaint(new RadialGradientPaint(new Point2D.Double(W / 2.0, H * 0.55), (float) (Math.max(W, H) * 0.75), new float[]{0.45f, 1f}, new Color[]{c(0x000000, 0), c(0x000000, 0.72)})); g.fill(new Rectangle2D.Double(0, 0, W, H));
+        g.dispose(); return sprite(im);
+    }
+
+    /** Надпись с мягким свечением. Шрифт системный (Dialog), поддерживает кириллицу. */
+    static LoadArt.Sprite label(String s, double px, int rgb, int glow) {
+        java.awt.Font f = new java.awt.Font("Dialog", java.awt.Font.BOLD, Math.max(8, (int) px));
+        BufferedImage m = canvas(8, 8); Graphics2D mg = gfx(m); mg.setFont(f); java.awt.FontMetrics fm = mg.getFontMetrics(); int tw = fm.stringWidth(s), th = fm.getHeight(); mg.dispose();
+        int pad = (int) (px * 0.6), W = tw + pad * 2, H = th + pad * 2;
+        BufferedImage im = canvas(W, H); Graphics2D g = gfx(im); g.setFont(f);
+        for (int i = 6; i >= 1; i--) { g.setColor(c(glow, 0.05 + 0.02 * (7 - i))); g.setStroke(new BasicStroke((float) (i * px * 0.05), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            java.awt.font.GlyphVector gv = f.createGlyphVector(g.getFontRenderContext(), s); g.translate(pad, pad + fm.getAscent()); g.draw(gv.getOutline()); g.translate(-pad, -(pad + fm.getAscent())); }
+        g.setPaint(new GradientPaint(0, pad, c(0xFFFFFF), 0, pad + th, c(rgb))); g.drawString(s, pad, pad + fm.getAscent());
         g.dispose(); return sprite(im);
     }
 }

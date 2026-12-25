@@ -14,10 +14,10 @@ import java.util.List;
 public class AiScreen extends Screen {
     private final Screen parent; private EditBox box;
     private int px, py, pw, ph, ax, ay, aw, ah;
-    private double scrollT, scrollC;
+    private double scrollT, scrollC; private long opened = System.nanoTime();
     private final List<int[]> chipHit = new ArrayList<>(); private final List<String> chipTxt = new ArrayList<>();
     private int[] sendHit = new int[4], clearHit = new int[4], keyHit = new int[4];
-    private static final String[] SUGG = {"настрой киллауру под обход", "включи ESP красным", "Spider обход", "Target круг размер 20", "выключи всё"};
+    private static final String[] SUGG = {"настрой киллауру под обход", "включи ESP красным", "Spider обход", "Target круг размер 20", "оптимизируй fps", "настрой Fly обход", "выключи всё"};
 
     public AiScreen(Screen parent) { super(Component.literal("ai")); this.parent = parent; }
 
@@ -48,8 +48,11 @@ public class AiScreen extends Screen {
 
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
         final int s = Draw.gs(), acc = Theme.acc(); final double now = System.nanoTime() / 1e9;
-        g.fillGradient(0, 0, width, height, 0xCC2B2B30, 0xEE0A0A0C);
+        if (MenuBg.draw(g, width, height, 0.7)) g.fillGradient(0, 0, width, height, 0x88101020, 0xCC05050A); else g.fillGradient(0, 0, width, height, 0xCC2B2B30, 0xEE0A0A0C);
+        double oe = Math.min(1, (System.nanoTime() - opened) / 2.2e8); oe = 1 - (1 - oe) * (1 - oe) * (1 - oe);
+        g.pose().pushMatrix(); g.pose().translate(0f, (float) ((1 - oe) * 16));
         g.pose().pushMatrix(); g.pose().scale(1f / s, 1f / s);
+        Draw.rrPx(g, (px - 3) * s, (py - 3) * s, (pw + 6) * s, (ph + 6) * s, 11 * s, acc & 0x00FFFFFF | 0x22000000);
         Draw.rrPx(g, (px - 1) * s, (py - 1) * s, (pw + 2) * s, (ph + 2) * s, 9 * s, acc & 0x00FFFFFF | 0x88000000);
         Draw.rrPx(g, px * s, py * s, pw * s, ph * s, 8 * s, 0xF3141119);
         Draw.rrPx(g, px * s, py * s, pw * s, 28 * s, 8 * s, 0xFF1B1824); g.fill(px * s, (py + 18) * s, (px + pw) * s, (py + 28) * s, 0xFF1B1824);
@@ -104,6 +107,7 @@ public class AiScreen extends Screen {
         String ct = "очистить"; clearHit = new int[]{px + pw - 14 - Draw.tw(ct) - 8, py + 6 + 0, 0, 0}; clearHit[2] = 0;
         boolean kh = Draw.in(mx, my, keyHit[0], keyHit[1], keyHit[2], keyHit[3]); Draw.rrf(g, keyHit[0], keyHit[1], keyHit[2], keyHit[3], 5, kh ? 0xFF2B2538 : 0xFF241F33); Draw.text(g, kt, keyHit[0] + 5, keyHit[1] + 3, 0xFFC4C0D2);
         super.render(g, mx, my, dt);
+        g.pose().popMatrix();
     }
 
     private void send(String t) {
