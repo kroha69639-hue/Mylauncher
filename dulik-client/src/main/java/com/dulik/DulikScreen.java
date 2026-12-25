@@ -26,6 +26,7 @@ public class DulikScreen extends Screen {
     private Setting drag; private int dragX, dragW;
     private Module binding;
     private KillAuraWindow ka;
+    private long cwStamp; private int cwLast = 112;
     private String query = ""; private int[] aiBtn = new int[4], cfgBtn = new int[4]; private String tip = "";
     private static boolean match(Module m, String q) { return q.isEmpty() || m.name.toLowerCase(java.util.Locale.ROOT).contains(q) || m.category.toLowerCase(java.util.Locale.ROOT).contains(q); }
 
@@ -35,6 +36,8 @@ public class DulikScreen extends Screen {
         g.fill(0, 0, width, height, 0x88000000);
         hitsMod.clear(); hitsSet.clear(); tip = "";
         final int acc = Theme.acc();
+        long nowMs = System.currentTimeMillis();
+        if (nowMs - cwStamp > 400 || cwStamp == 0) {
         int need0 = 104;
         for (Module m : ModuleManager.ALL) {
             need0 = Math.max(need0, Draw.tw(m.name) + 44);
@@ -45,7 +48,8 @@ public class DulikScreen extends Screen {
                 need0 = Math.max(need0, Draw.tw(st.name) + sw + 34);
             }
         }
-        CW = need0;
+        CW = Math.max(CW, need0); cwStamp = nowMs; cwLast = CW; }
+        else CW = cwLast;
         k = Math.max(0.5f, Math.min(1.4f, width * 0.62f / (CATS.length * CW + (CATS.length - 1) * GAP)));
         final int vw = Math.round(width / k), vh = Math.round(height / k);
         mx = Math.round(mx / k); my = Math.round(my / k);
@@ -92,10 +96,10 @@ public class DulikScreen extends Screen {
             int y = top + HDR + 5;
             for (Module m : mods) {
                 boolean hov = Draw.in(mx, my, x + 5, y, CW - 10, ROW - 2);
-                Draw.rr(g, x + 5, y, CW - 10, ROW - 2, 4, hov ? HOV : SUB);
+                Draw.rrf(g, x + 5, y, CW - 10, ROW - 2, 4, hov ? HOV : SUB);
                 if (m.on) g.fill(x + 5, y + 3, x + 7, y + ROW - 5, acc);
                 Draw.text(g, m == binding ? "press key..." : m.name, x + 12, y + 4, m.on ? TXT : DIM);
-                Draw.rr(g, x + CW - 25, y + 3, 16, 8, 4, m.on ? acc : LINE); Draw.rr(g, m.on ? x + CW - 17 : x + CW - 24, y + 4, 6, 6, 3, m.on ? 0xFFFFFFFF : DIM);
+                Draw.rrf(g, x + CW - 25, y + 3, 16, 8, 4, m.on ? acc : LINE); Draw.rrf(g, m.on ? x + CW - 17 : x + CW - 24, y + 4, 6, 6, 3, m.on ? 0xFFFFFFFF : DIM);
                 if (hov) tip = m.desc;
                 hitsMod.add(new int[]{x + 5, y, CW - 10, ROW - 2, ModuleManager.ALL.indexOf(m)});
                 y += ROW;

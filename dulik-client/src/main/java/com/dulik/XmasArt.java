@@ -13,6 +13,7 @@ final class XmasArt {
     static final int[] GIFT = {0xE8444F, 0x2FBF71, 0x3E8BFF, 0xB76BFF, 0xF6C945};
     static final int[] GIFT_RIB = {0xFFE27A, 0xFFFFFF, 0xFFE27A, 0xFFE27A, 0xE8444F};
 
+    static boolean blink; static double hatSway;
     static Color c(int rgb) { return new Color(rgb); }
     static Color c(int rgb, double a) { return new Color((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, (int) Math.round(Math.max(0, Math.min(1, a)) * 255)); }
     static Color mix(int a, int b, double t) { return new Color((int) (((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t), (int) (((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t), (int) ((a & 255) * (1 - t) + (b & 255) * t)); }
@@ -76,12 +77,15 @@ final class XmasArt {
     /** Сидящий дед мороз машет рукой и качает ногами. Точка (W/2, H*0.6) — «сиденье». frame 0..n-1 — цикл. */
     static LoadArt.Sprite santaSit(double h, int frame, int n) {
         int W = (int) Math.ceil(h * 1.7), H = (int) Math.ceil(h * 1.5);
-        double t = frame * 2 * Math.PI / n;
-        Pose P = new Pose(-3, 0.085, 90 + 4 * Math.sin(t), 84 - 3 * Math.sin(t), 86 + 16 * Math.sin(t), 92 - 16 * Math.sin(t), 118 + 22 * Math.sin(2 * t), 22, 4 * Math.sin(t) - 2);
+        double t = frame * 2 * Math.PI / n, wave = Math.max(0, Math.sin(t)); wave = Math.sqrt(wave);
+        double armA = 30 + (116 - 30) * wave + 20 * wave * Math.sin(t * 9);
+        double look = 5 * Math.sin(t * 2) + (frame >= n / 2 ? 6 * Math.sin(t * 3) : 0);
+        Pose P = new Pose(-3 + 1.2 * Math.sin(t * 2), 0.085, 90 + 5 * Math.sin(t * 2), 84 - 4 * Math.sin(t * 2), 86 + 18 * Math.sin(t * 2), 92 - 18 * Math.sin(t * 2), armA, 22 + 6 * Math.sin(t * 2), look);
+        blink = frame % (n / 3) == n / 6 || frame % (n / 3) == n / 6 + 1; hatSway = 9 * Math.sin(t * 2 - 0.9);
         BufferedImage im = canvas(W, H); Graphics2D g = gfx(im);
         g.translate(W * 0.5, H * 0.6); g.scale(h, h); g.translate(0, -P.hipY); g.rotate(Math.toRadians(P.rot));
         arm(g, P.arm2, true); leg(g, P.legB, P.kneeB, true); torso(g); leg(g, P.legF, P.kneeF, false); head(g, P.head); arm(g, P.arm, false);
-        g.dispose(); return sprite(im);
+        g.dispose(); blink = false; hatSway = 0; return sprite(im);
     }
 
     private static void leg(Graphics2D g, double ang, double knee, boolean back) {
@@ -130,7 +134,9 @@ final class XmasArt {
         // усы, нос, глаз, бровь
         g.setColor(c(FUR)); g.fill(new Ellipse2D.Double(-0.01, -0.035, 0.12, 0.055));
         g.setColor(c(0xE98F86)); g.fill(new Ellipse2D.Double(0.075, -0.06, 0.04, 0.04));
-        g.setColor(c(0x1D1A24)); g.fill(new Ellipse2D.Double(0.03, -0.08, 0.014, 0.018));
+        g.setColor(c(0x1D1A24));
+        if (blink) { g.setStroke(new BasicStroke(0.007f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)); g.draw(new Line2D.Double(0.026, -0.071, 0.046, -0.071)); }
+        else { g.fill(new Ellipse2D.Double(0.03, -0.08, 0.014, 0.018)); g.setColor(c(0xFFFFFF, 0.9)); g.fill(new Ellipse2D.Double(0.0335, -0.0785, 0.005, 0.005)); }
         g.setStroke(new BasicStroke(0.008f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)); g.setColor(c(0xDDE3F5)); g.draw(new Line2D.Double(0.022, -0.1, 0.055, -0.095));
         // шапка
         Path2D hat = new Path2D.Double();
@@ -139,8 +145,9 @@ final class XmasArt {
         g.setPaint(new GradientPaint(-0.1f, -0.2f, c(RED), 0.1f, -0.1f, c(DRED))); g.fill(hat);
         // хвост шапки с помпоном назад
         Path2D tail = new Path2D.Double(); tail.moveTo(-0.05, -0.25); tail.curveTo(-0.14, -0.3, -0.2, -0.24, -0.22, -0.14); tail.lineTo(-0.185, -0.14); tail.curveTo(-0.17, -0.21, -0.12, -0.25, -0.03, -0.215); tail.closePath();
+        AffineTransform ht = g.getTransform(); g.rotate(Math.toRadians(hatSway), -0.05, -0.25);
         g.setColor(c(RED)); g.fill(tail);
-        g.setColor(c(FUR)); g.fill(new Ellipse2D.Double(-0.255, -0.17, 0.065, 0.065));
+        g.setColor(c(FUR)); g.fill(new Ellipse2D.Double(-0.255, -0.17, 0.065, 0.065)); g.setTransform(ht);
         g.setColor(c(FUR)); g.fill(rr(-0.115, -0.1, 0.23, 0.05, 0.04));
         g.setTransform(t);
     }

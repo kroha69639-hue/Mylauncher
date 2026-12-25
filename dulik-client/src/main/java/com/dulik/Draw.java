@@ -20,6 +20,12 @@ final class Draw {
     static int gs() { return Math.max(1, (int) Math.round(Minecraft.getInstance().getWindow().getGuiScale())); }
     static int mulA(int c, double f) { int a = (int) Math.round(((c >>> 24) & 255) * Math.max(0, Math.min(1, f))); return (a << 24) | (c & 0xFFFFFF); }
 
+    /** Быстрый скруглённый прямоугольник без сглаживания (3 заливки) — для строк и мелких деталей. */
+    static void rrf(GuiGraphics g, int x, int y, int w, int h, int r, int c) {
+        if (w < 5 || h < 5 || r < 2) { g.fill(x, y, x + w, y + h, c); return; }
+        g.fill(x + 2, y, x + w - 2, y + h, c); g.fill(x + 1, y + 1, x + w - 1, y + h - 1, c); g.fill(x, y + 2, x + w, y + h - 2, c);
+    }
+
     /** Скруглённый прямоугольник в GUI-координатах, но рисуется в физических пикселях экрана со сглаженными углами. */
     static void rr(GuiGraphics g, int x, int y, int w, int h, int r, int c) {
         int s = gs();
