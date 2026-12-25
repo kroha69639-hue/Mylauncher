@@ -77,7 +77,7 @@ final class XmasArt {
     static LoadArt.Sprite santaSit(double h, int frame, int n) {
         int W = (int) Math.ceil(h * 1.7), H = (int) Math.ceil(h * 1.5);
         double t = frame * 2 * Math.PI / n;
-        Pose P = new Pose(-3, 0.085, 90 + 4 * Math.sin(t), 84 - 3 * Math.sin(t), 86 + 16 * Math.sin(t), 92 - 16 * Math.sin(t), 152 + 26 * Math.sin(2 * t), 22, 4 * Math.sin(t) - 2);
+        Pose P = new Pose(-3, 0.085, 90 + 4 * Math.sin(t), 84 - 3 * Math.sin(t), 86 + 16 * Math.sin(t), 92 - 16 * Math.sin(t), 118 + 22 * Math.sin(2 * t), 22, 4 * Math.sin(t) - 2);
         BufferedImage im = canvas(W, H); Graphics2D g = gfx(im);
         g.translate(W * 0.5, H * 0.6); g.scale(h, h); g.translate(0, -P.hipY); g.rotate(Math.toRadians(P.rot));
         arm(g, P.arm2, true); leg(g, P.legB, P.kneeB, true); torso(g); leg(g, P.legF, P.kneeF, false); head(g, P.head); arm(g, P.arm, false);
