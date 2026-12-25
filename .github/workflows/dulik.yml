@@ -64,11 +64,12 @@ jobs:
               out=$(javap -p -cp $j $c 2>/dev/null) && { echo "=== $c"; echo "$out" | grep -E "Transform|renderArmWithItem|renderPlayerArm|swing|getFov|fov|Fov" | head -20; }
             done
           done
-      - name: Зонд загрузки
+      - name: Зонд настроек
         continue-on-error: true
         run: |
-          for j in $(find ~/.gradle -name '*.jar' 2>/dev/null | grep -i 'minecraft-merged' | head -1); do
-            javap -p -cp $j net.minecraft.client.gui.screens.LoadingOverlay | head -30
+          for j in $(find ~/.gradle -name '*.jar' 2>/dev/null | grep -i 'minecraft-merged' | head -3); do
+            out=$(javap -p -cp $j net.minecraft.client.Options 2>/dev/null) && { echo "$out" | grep -E "renderDistance|simulationDistance|maxFps|enableVsync|particles|cloudStatus|entityShadows|biomeBlendRadius|entityDistanceScaling|mipmapLevels|ambientOcclusion|graphicsMode|save\(|getEffectiveRenderDistance" | head -30; }
+            javap -p -cp $j net.minecraft.client.ParticleStatus net.minecraft.client.CloudStatus net.minecraft.client.GraphicsStatus 2>/dev/null | head -30
           done
       - name: Файл мода
         run: cp dulik-client/build/libs/DulikClient-1.0.0.jar DulikClient-1.21.11.jar
