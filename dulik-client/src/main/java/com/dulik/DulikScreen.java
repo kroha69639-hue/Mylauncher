@@ -117,10 +117,10 @@ public class DulikScreen extends Screen {
             }
         }
         Draw.text(g, "Dulik Client", vw / 2 - Draw.tw("Dulik Client") / 2, top - 36, acc);
-        String qs = query.isEmpty() ? "поиск: начни печатать…" : query + (System.currentTimeMillis() / 500 % 2 == 0 ? "_" : ""); int qw = Math.max(120, Draw.tw(qs) + 16);
+        String qs = query.isEmpty() ? "поиск: начни печатать..." : query + (System.currentTimeMillis() / 500 % 2 == 0 ? "_" : ""); int qw = Math.max(120, Draw.tw(qs) + 16);
         Draw.rr(g, vw / 2 - qw / 2, top - 22, qw, 15, 7, HEAD); Draw.text(g, qs, vw / 2 - Draw.tw(qs) / 2, top - 19, query.isEmpty() ? DIM : TXT);
         aiBtn = new int[]{vw - 58, 6, 52, 16}; cfgBtn = new int[]{vw - 58 - 66, 6, 62, 16};
-        Draw.rr(g, aiBtn[0], aiBtn[1], aiBtn[2], aiBtn[3], 5, Draw.in(mx, my, aiBtn[0], aiBtn[1], aiBtn[2], aiBtn[3]) ? HOV : HEAD); Draw.text(g, "AI ✦", aiBtn[0] + 26 - Draw.tw("AI ✦") / 2, 9, acc);
+        Draw.rr(g, aiBtn[0], aiBtn[1], aiBtn[2], aiBtn[3], 5, Draw.in(mx, my, aiBtn[0], aiBtn[1], aiBtn[2], aiBtn[3]) ? HOV : HEAD); Draw.text(g, "AI", aiBtn[0] + 26 - Draw.tw("AI") / 2, 9, acc);
         Draw.rr(g, cfgBtn[0], cfgBtn[1], cfgBtn[2], cfgBtn[3], 5, Draw.in(mx, my, cfgBtn[0], cfgBtn[1], cfgBtn[2], cfgBtn[3]) ? HOV : HEAD); Draw.text(g, "Configs", cfgBtn[0] + 31 - Draw.tw("Configs") / 2, 9, TXT);
         int onN = 0; for (Module m : ModuleManager.ALL) if (m.on) onN++;
         Draw.text(g, "включено: " + onN + " / " + ModuleManager.ALL.size(), vw - 8 - Draw.tw("включено: " + onN + " / " + ModuleManager.ALL.size()), vh - 12, DIM);
@@ -131,7 +131,7 @@ public class DulikScreen extends Screen {
         g.pose().popMatrix();
         String hint = "LMB toggle    RMB settings    MMB bind key";
         Draw.text(g, hint, vw / 2 - Draw.tw(hint) / 2, top + ph + 12, DIM);
-        if (!tip.isEmpty() && ka == null) { int tw2 = Draw.tw(tip) + 12, tx = Math.min(vw - tw2 - 4, mx + 10), ty = Math.min(vh - 20, my + 14); Draw.rr(g, tx, ty, tw2, 15, 5, 0xF0000000 | (acc & 0xFFFFFF) >> 3 & 0x1F1F1F | 0x101018); Draw.text(g, tip, tx + 6, ty + 4, TXT); }
+        if (!tip.isEmpty() && ka == null) { int tw2 = Draw.tw(tip) + 12, tx = Math.min(vw - tw2 - 4, mx + 10), ty = Math.min(vh - 20, my + 14); Draw.rr(g, tx, ty, tw2, 15, 5, 0xF0101018); Draw.text(g, tip, tx + 6, ty + 4, TXT); }
         if (ka != null) ka.render(g, vw, vh, mx, my);
         g.pose().popMatrix();
     }

@@ -58,7 +58,7 @@ final class Ai {
                 if (fp == null) out.add("Ошибка: " + fe);
                 else {
                     if (!fp.say.isEmpty()) out.add(fp.say);
-                    for (String c : fp.cmds) { if (allowed(c)) { boolean ok = Commands.handle(c) || Config.command(c); out.add((ok ? "▶ " : "✗ ") + c); } else out.add("✗ запрещено: " + c); }
+                    for (String c : fp.cmds) { if (allowed(c)) { boolean ok = Commands.handle(c) || Config.command(c); out.add((ok ? "> " : "x ") + c); } else out.add("x запрещено: " + c); }
                 }
                 for (String l : out) HIST.add(new String[]{"ai", l});
                 busy = false; if (reply != null) reply.accept(out);
