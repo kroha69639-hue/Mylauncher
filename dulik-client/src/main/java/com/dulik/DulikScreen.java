@@ -26,12 +26,14 @@ public class DulikScreen extends Screen {
     private Setting drag; private int dragX, dragW;
     private Module binding;
     private KillAuraWindow ka;
+    private String query = ""; private int[] aiBtn = new int[4], cfgBtn = new int[4]; private String tip = "";
+    private static boolean match(Module m, String q) { return q.isEmpty() || m.name.toLowerCase(java.util.Locale.ROOT).contains(q) || m.category.toLowerCase(java.util.Locale.ROOT).contains(q); }
 
     public DulikScreen() { super(Component.literal("Dulik Client")); }
 
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
         g.fill(0, 0, width, height, 0x88000000);
-        hitsMod.clear(); hitsSet.clear();
+        hitsMod.clear(); hitsSet.clear(); tip = "";
         final int acc = Theme.acc();
         int need0 = 104;
         for (Module m : ModuleManager.ALL) {
@@ -49,6 +51,14 @@ public class DulikScreen extends Screen {
         mx = Math.round(mx / k); my = Math.round(my / k);
         g.pose().pushMatrix(); g.pose().scale(k, k);
 
+        final int gsz = Draw.gs(); final double tnow = System.nanoTime() / 1e9;
+        g.pose().pushMatrix(); g.pose().scale(1f / (gsz * k), 1f / (gsz * k));
+        for (int i = 0; i < 46; i++) {
+            double z = fr(Math.sin(i * 5.7) * 1e2), fx = fr(Math.sin(i * 12.9898) * 43758.5453), sp = 0.05 + 0.08 * z;
+            double xx = (fx * width + Math.sin(tnow * (0.4 + z) + i) * 14) * gsz, yy = ((tnow * sp + fr(Math.sin(i * 78.233) * 24634.6345)) % 1.0) * height * gsz;
+            Draw.discPx(g, xx, yy, (0.6 + z * 1.2) * gsz, ((int) (60 + 90 * z) << 24) | 0xFFFFFF);
+        }
+        g.pose().popMatrix();
         int total = CATS.length * CW + (CATS.length - 1) * GAP, x0 = (vw - total) / 2;
         int need = 0;
         for (int c = 0; c < CATS.length; c++) {
@@ -56,7 +66,7 @@ public class DulikScreen extends Screen {
             for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c])) bh += ROW + (m == open ? m.settings.size() * SROW + 8 : 0);
             need = Math.max(need, HDR + bh);
         }
-        int ph = Math.max(need, (int) (vh * 0.48)), top = Math.max(24, (int) (vh * 0.2));
+        int ph = Math.max(need, (int) (vh * 0.48)), top = Math.max(44, (int) (vh * 0.2));
 
         // Themes
         themeBtn = new int[]{6, 6, 84, 16};
@@ -74,7 +84,7 @@ public class DulikScreen extends Screen {
         for (int c = 0; c < CATS.length; c++) {
             int x = x0 + c * (CW + GAP);
             List<Module> mods = new ArrayList<>();
-            for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c])) mods.add(m);
+            for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c]) && match(m, query)) mods.add(m);
             Draw.rr(g, x, top, CW, ph, 6, PANEL);
             Draw.rr(g, x, top, CW, HDR, 6, HEAD); g.fill(x, top + HDR - 4, x + CW, top + HDR, HEAD);
             g.fill(x + 10, top + HDR, x + CW - 10, top + HDR + 1, LINE);
@@ -85,8 +95,8 @@ public class DulikScreen extends Screen {
                 Draw.rr(g, x + 5, y, CW - 10, ROW - 2, 4, hov ? HOV : SUB);
                 if (m.on) g.fill(x + 5, y + 3, x + 7, y + ROW - 5, acc);
                 Draw.text(g, m == binding ? "press key..." : m.name, x + 12, y + 4, m.on ? TXT : DIM);
-                boolean ka = m instanceof KillAura || m instanceof ChessMod || m instanceof BotMod;
-                Draw.text(g, ka ? ">" : (m == open ? "v" : ">"), x + CW - 15, y + 4, m.on ? acc : DIM);
+                Draw.rr(g, x + CW - 25, y + 3, 16, 8, 4, m.on ? acc : LINE); Draw.rr(g, m.on ? x + CW - 17 : x + CW - 24, y + 4, 6, 6, 3, m.on ? 0xFFFFFFFF : DIM);
+                if (hov) tip = m.desc;
                 hitsMod.add(new int[]{x + 5, y, CW - 10, ROW - 2, ModuleManager.ALL.indexOf(m)});
                 y += ROW;
                 if (m == open) {
@@ -106,9 +116,22 @@ public class DulikScreen extends Screen {
                 }
             }
         }
-        Draw.text(g, "Dulik Client", vw / 2 - Draw.tw("Dulik Client") / 2, Math.max(6, top - 18), acc);
+        Draw.text(g, "Dulik Client", vw / 2 - Draw.tw("Dulik Client") / 2, top - 36, acc);
+        String qs = query.isEmpty() ? "поиск: начни печатать…" : query + (System.currentTimeMillis() / 500 % 2 == 0 ? "_" : ""); int qw = Math.max(120, Draw.tw(qs) + 16);
+        Draw.rr(g, vw / 2 - qw / 2, top - 22, qw, 15, 7, HEAD); Draw.text(g, qs, vw / 2 - Draw.tw(qs) / 2, top - 19, query.isEmpty() ? DIM : TXT);
+        aiBtn = new int[]{vw - 58, 6, 52, 16}; cfgBtn = new int[]{vw - 58 - 66, 6, 62, 16};
+        Draw.rr(g, aiBtn[0], aiBtn[1], aiBtn[2], aiBtn[3], 5, Draw.in(mx, my, aiBtn[0], aiBtn[1], aiBtn[2], aiBtn[3]) ? HOV : HEAD); Draw.text(g, "AI ✦", aiBtn[0] + 26 - Draw.tw("AI ✦") / 2, 9, acc);
+        Draw.rr(g, cfgBtn[0], cfgBtn[1], cfgBtn[2], cfgBtn[3], 5, Draw.in(mx, my, cfgBtn[0], cfgBtn[1], cfgBtn[2], cfgBtn[3]) ? HOV : HEAD); Draw.text(g, "Configs", cfgBtn[0] + 31 - Draw.tw("Configs") / 2, 9, TXT);
+        int onN = 0; for (Module m : ModuleManager.ALL) if (m.on) onN++;
+        Draw.text(g, "включено: " + onN + " / " + ModuleManager.ALL.size(), vw - 8 - Draw.tw("включено: " + onN + " / " + ModuleManager.ALL.size()), vh - 12, DIM);
+        // значок и дед мороз (физические пиксели)
+        g.pose().pushMatrix(); g.pose().scale(1f / (gsz * k), 1f / (gsz * k)); final double kk = gsz * k;
+        SantaSit.logo(g, (int) ((vw / 2.0 - Draw.tw("Dulik Client") / 2.0 - 12) * kk), (int) ((top - 31) * kk), (int) (30 * kk));
+        SantaSit.draw(g, (int) ((x0 + total - 34) * kk), (int) (top * kk), (int) (42 * kk), tnow);
+        g.pose().popMatrix();
         String hint = "LMB toggle    RMB settings    MMB bind key";
         Draw.text(g, hint, vw / 2 - Draw.tw(hint) / 2, top + ph + 12, DIM);
+        if (!tip.isEmpty() && ka == null) { int tw2 = Draw.tw(tip) + 12, tx = Math.min(vw - tw2 - 4, mx + 10), ty = Math.min(vh - 20, my + 14); Draw.rr(g, tx, ty, tw2, 15, 5, 0xF0000000 | (acc & 0xFFFFFF) >> 3 & 0x1F1F1F | 0x101018); Draw.text(g, tip, tx + 6, ty + 4, TXT); }
         if (ka != null) ka.render(g, vw, vh, mx, my);
         g.pose().popMatrix();
     }
@@ -131,6 +154,8 @@ public class DulikScreen extends Screen {
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
         double mx = e.x() / k, my = e.y() / k; int b = e.button();
         if (ka != null) { if (ka.click(mx, my, b)) return true; if (!ka.inside(mx, my)) ka = null; return true; }
+        if (Draw.in(mx, my, aiBtn[0], aiBtn[1], aiBtn[2], aiBtn[3])) { minecraft.setScreen(new AiScreen(this)); return true; }
+        if (Draw.in(mx, my, cfgBtn[0], cfgBtn[1], cfgBtn[2], cfgBtn[3])) { minecraft.setScreen(new ConfigScreen(this)); return true; }
         if (Draw.in(mx, my, themeBtn[0], themeBtn[1], themeBtn[2], themeBtn[3])) { Theme.i = (Theme.i + (b == 1 ? Theme.C.length - 1 : 1)) % Theme.C.length; return true; }
         for (int[] h : hitsSet) if (Draw.in(mx, my, h[0], h[1], h[2], h[3])) {
             Setting s = ModuleManager.ALL.get(h[4]).settings.get(h[5]);
@@ -167,8 +192,17 @@ public class DulikScreen extends Screen {
             binding = null; return true;
         }
         if (e.key() == GLFW.GLFW_KEY_ESCAPE && ka != null) { ka = null; return true; }
+        if (ka == null && !query.isEmpty()) {
+            if (e.key() == GLFW.GLFW_KEY_ESCAPE) { query = ""; return true; }
+            if (e.key() == GLFW.GLFW_KEY_BACKSPACE) { query = query.substring(0, query.length() - 1); return true; }
+        }
         return super.keyPressed(e);
     }
+    @Override public boolean charTyped(net.minecraft.client.input.CharacterEvent e) {
+        if (binding == null && ka == null && query.length() < 20) { int cp = e.codepoint(); if (cp >= 32 && cp != 127) { query += new String(Character.toChars(cp)).toLowerCase(java.util.Locale.ROOT); return true; } }
+        return super.charTyped(e);
+    }
+    private static double fr(double v) { return v - Math.floor(v); }
     @Override public boolean isPauseScreen() { return false; }
 
     /** Окно KillAura: вкладки Legit / HVH; плашки ротаций (у каждой свои настройки); общие настройки режима. */

@@ -31,7 +31,7 @@ final class Commands {
         String[] a = msg.substring(1).trim().split("\\s+");
         String c = a[0].toLowerCase(Locale.ROOT);
         switch (c) {
-            case "help", "h" -> { Config.say(".toggle <модуль> | .bind <модуль> <клавиша> | .unbind <модуль> | .set <модуль> <настройка> <значение>"); Config.say(".modules | .settings <модуль> | .nick <ник> | .panic | .cfg save/load/delete/list <имя> | .mah <ник>"); return true; }
+            case "help", "h" -> { Config.say(".toggle <модуль> | .bind <модуль> <клавиша> | .unbind <модуль> | .set <модуль> <настройка> <значение>"); Config.say(".modules | .settings <модуль> | .nick <ник> | .panic | .cfg save/load/delete/list <имя> | .mah <ник> | .ai <что сделать> | .ai key <ключ>"); return true; }
             case "toggle", "t" -> {
                 Module m = a.length > 1 ? find(a[1]) : null; if (m == null) { Config.say("нет такого модуля (.modules)"); return true; }
                 m.toggle(); Config.say(m.name + ": " + (m.on ? "§aвкл" : "§cвыкл")); return true;
@@ -61,6 +61,11 @@ final class Commands {
             }
             case "nick" -> { if (a.length < 2) { Config.say("ник сейчас: " + Account.name()); return true; } Config.say(Account.set(a[1], true) ? "ник: " + a[1] + " (вступит в силу при следующем входе на сервер)" : "ник: 3-16 символов, A-Z a-z 0-9 _"); return true; }
             case "panic" -> { for (Module m : ModuleManager.ALL) if (m.on && !(m instanceof Mods.HudMod)) m.setOn(false); Config.say("все модули выключены"); return true; }
+            case "ai" -> {
+                if (a.length < 2) { net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance(); mc.execute(() -> mc.setScreen(new AiScreen(null))); return true; }
+                if (a[1].equalsIgnoreCase("key") && a.length > 2) { Ai.setKey(a[2]); Config.say("ключ ИИ сохранён в dulik/ai.txt (хранится открытым текстом, запросы идут только на api.anthropic.com)"); return true; }
+                String q = msg.substring(msg.indexOf(' ') + 1); Ai.ask(q, out -> { for (String l : out) Config.say("§b[AI]§r " + l); }); return true;
+            }
             case "cfg", "config", "mah" -> { return false; }
             default -> { if (!a[0].matches("[A-Za-z]+")) return false; Config.say("неизвестная команда ." + a[0] + " — список: .help"); return true; }
         }
