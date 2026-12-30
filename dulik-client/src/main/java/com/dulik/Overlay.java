@@ -14,6 +14,12 @@ public final class Overlay {
         int acc = Theme.acc();
         Esp e = ModuleManager.get(Esp.class); if (e != null && e.on) e.draw(g, mc, acc);
         Target t = ModuleManager.get(Target.class); if (t != null && t.on) t.draw(g, mc, acc);
+        Cam c = null; float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+        for (Module m : ModuleManager.ALL) if (m.on && m instanceof Vis v) {
+            if (c == null) { c = cam(g); if (c == null) break; g.pose().pushMatrix(); g.pose().scale(1f / c.s, 1f / c.s); }
+            try { v.draw(g, mc, c, acc, pt); } catch (Throwable ignored) {}
+        }
+        if (c != null) g.pose().popMatrix();
     }
 
     public static volatile float worldFov = 0;
