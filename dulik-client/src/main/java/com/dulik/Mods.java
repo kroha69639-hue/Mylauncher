@@ -97,7 +97,11 @@ final class Mods {
     }
 
     static final class Fly extends Module {
-        final Setting md = add(Setting.mode("Mode", 0, "Motion", "Creative", "Phantom", "Drift", "Chain"));
+        final Setting md = add(Setting.mode("Mode", 0, "Motion", "Creative", "Phantom", "Drift", "Chain", "Spoof"));
+        final Setting spGap = add(Setting.num("Spoof gap", 3, 12, 5, 1));
+        final Setting spMax = add(Setting.num("Spoof max hops", 1, 20, 6, 1));
+        final Setting spRest = add(Setting.num("Spoof rest", 6, 60, 24, 1));
+        private int spN, spSince, spPause; private boolean spOn;
         final Setting airHops = add(Setting.num("Chain air hops", 1, 8, 3, 1));
         final Setting airPow = add(Setting.num("Chain hop power", 0.25, 0.42, 0.40, 0.01));
         final Setting airFat = add(Setting.num("Chain fatigue %", 0, 20, 8, 1));
@@ -113,12 +117,27 @@ final class Mods {
         private double spent; private int resting;
         Fly() { super("Fly", "Movement", "Flight"); }
         @Override protected void onDisable(Minecraft mc) {
-            LocalPlayer p = mc.player;
+            LocalPlayer p = mc.player; if (spOn) { SilentRot.spoofGround = false; spOn = false; }
             if (p != null && !p.isCreative() && !p.isSpectator()) { p.getAbilities().mayfly = false; p.getAbilities().flying = false; }
         }
         @Override public void pre(Minecraft mc) {
             LocalPlayer p = mc.player;
             if (md.i() == 1) { p.getAbilities().mayfly = true; p.getAbilities().flying = true; return; }
+            if (md.i() == 5) {
+                // Spoof: серверу на один тик уходит onGround=true, и «прыжок» с земли с vy 0.42 для него выглядит законным. Серии с паузой, горизонталь ≤ спринт-прыжка.
+                Vec3 m = p.getDeltaMovement(); double vy = m.y; spSince++;
+                boolean fire = false;
+                if (spOn) { SilentRot.spoofGround = false; spOn = false; }
+                if (p.onGround()) { spN = 0; spSince = 0; spPause = 0; }
+                else if (spPause > 0) spPause--;
+                else if (mc.options.keyJump.isDown() && vy < 0.0 && spSince >= (int) spGap.d() + Util.RND.nextInt(3)) {
+                    if (spN >= (int) spMax.d()) { spPause = (int) spRest.d(); spN = 0; }
+                    else { fire = true; spN++; spSince = 0; }
+                }
+                if (fire) { vy = 0.42 * (0.97 + Util.RND.nextDouble() * 0.03); SilentRot.spoofGround = true; spOn = true; }
+                double hx = m.x, hz = m.z, cap = 0.2873, sp = Math.hypot(hx, hz); if (sp > cap) { hx *= cap / sp; hz *= cap / sp; }
+                p.setDeltaMovement(hx, vy, hz); p.fallDistance = 0; return;
+            }
             if (md.i() == 4) {
                 // Chain: воздушные прыжки той же дуги, что у обычного прыжка (≤0.42), с усталостью, случайными паузами и потолком горизонтальной скорости.
                 Vec3 m = p.getDeltaMovement(); double vy = m.y; sinceHop++;
