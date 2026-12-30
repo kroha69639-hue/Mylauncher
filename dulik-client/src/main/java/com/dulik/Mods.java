@@ -97,7 +97,13 @@ final class Mods {
     }
 
     static final class Fly extends Module {
-        final Setting md = add(Setting.mode("Mode", 0, "Motion", "Creative", "Phantom", "Drift"));
+        final Setting md = add(Setting.mode("Mode", 0, "Motion", "Creative", "Phantom", "Drift", "Chain"));
+        final Setting airHops = add(Setting.num("Chain air hops", 1, 8, 3, 1));
+        final Setting airPow = add(Setting.num("Chain hop power", 0.25, 0.42, 0.40, 0.01));
+        final Setting airFat = add(Setting.num("Chain fatigue %", 0, 20, 8, 1));
+        final Setting airGap = add(Setting.num("Chain min gap", 4, 14, 7, 1));
+        final Setting airHs = add(Setting.num("Chain h-speed", 0.5, 1.2, 0.95, 0.05));
+        private int hopN, sinceHop;
         final Setting spd = add(Setting.num("Speed", 0.05, 1.5, 0.4, 0.05));
         final Setting lift = add(Setting.num("Phantom lift/tick", 0.01, 0.12, 0.035, 0.005));
         final Setting budget = add(Setting.num("Phantom budget", 0.1, 1.5, 0.45, 0.05));
@@ -113,6 +119,17 @@ final class Mods {
         @Override public void pre(Minecraft mc) {
             LocalPlayer p = mc.player;
             if (md.i() == 1) { p.getAbilities().mayfly = true; p.getAbilities().flying = true; return; }
+            if (md.i() == 4) {
+                // Chain: воздушные прыжки той же дуги, что у обычного прыжка (≤0.42), с усталостью, случайными паузами и потолком горизонтальной скорости.
+                Vec3 m = p.getDeltaMovement(); double vy = m.y; sinceHop++;
+                if (p.onGround()) { hopN = 0; sinceHop = 0; }
+                else if (mc.options.keyJump.isDown() && hopN < (int) airHops.d() && vy < 0.0 && vy > -0.38 && sinceHop >= (int) airGap.d() + Util.RND.nextInt(3)) {
+                    double pw = airPow.d() * (1 - airFat.d() / 100.0 * hopN) * (0.96 + Util.RND.nextDouble() * 0.04);
+                    vy = pw; hopN++; sinceHop = 0;
+                }
+                double hx = m.x, hz = m.z, cap = 0.2873 * airHs.d(), sp = Math.hypot(hx, hz); if (sp > cap) { hx *= cap / sp; hz *= cap / sp; }
+                p.setDeltaMovement(hx, vy, hz); p.fallDistance = 0; return;
+            }
             if (md.i() == 2 || md.i() == 3) {
                 // Phantom: короткие подъёмы в пределах допуска, потом пауза с обычным падением. Drift: медленное планирование.
                 Vec3 m = p.getDeltaMovement(); double vy = m.y;
