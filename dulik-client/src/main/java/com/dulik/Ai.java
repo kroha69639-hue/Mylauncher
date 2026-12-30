@@ -143,7 +143,7 @@ final class Ai {
             if (cfgWord) { p.say = "Под что настроить KillAura: «обход» (тихий Legit), «hvh» (сильный) или «видео» (видимая плавная наводка)?"; return p; }
         }
         if (mod.name.equals("Spider") && has(s, "обход", "bypass", "стен", "незаметн", "античит", "настрой")) {
-            p.say = "Spider в режиме WallHop: цепочки прыжков с усталостью и паузой."; p.cmds.add(".set Spider Mode WallHop"); p.cmds.add(".set Spider Hops_in_chain 3"); p.cmds.add(".set Spider Hop_power 0.40"); p.cmds.add(".set Spider Chain_rest_(ticks) 16"); return p; }
+            p.say = "Spider в режиме Mixed: цепочки прыжков со ground-spoof и тихий подъём в паузах."; p.cmds.add(".set Spider Mode Mixed"); p.cmds.add(".set Spider Hops_in_chain 3"); p.cmds.add(".set Spider Hop_power 0.40"); p.cmds.add(".set Spider Chain_rest_(ticks) 16"); return p; }
         if (mod.name.equals("Fly") && has(s, "обход", "bypass", "незаметн", "античит", "настрой")) { p.say = "Fly в режиме Chain: воздушные прыжки обычной дуги с усталостью и паузами (держи пробел)."; p.cmds.add(".set Fly Mode Chain"); if (!mod.on) p.cmds.add(".toggle Fly"); return p; }
         if (mod instanceof Fps) {
             String pr = has(s, "карто", "potato", "очень слаб", "самый слаб") ? "Potato" : has(s, "макс", "max", "лаги", "лагает", "тормоз", "слаб", "подними", "больше") ? "Max_FPS" : has(s, "баланс", "balanced", "норм", "красив", "качеств") ? "Balanced" : "Balanced";

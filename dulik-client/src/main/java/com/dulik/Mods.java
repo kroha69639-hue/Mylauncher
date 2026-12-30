@@ -187,7 +187,7 @@ final class Mods {
      * Phantom — самый тихий: микроскопический подъём в пределах допусков, с бюджетом и паузами (подбирай параметры под свой античит).
      */
     static final class Spider extends Module {
-        final Setting mode = add(Setting.mode("Mode", 5, "Ladder", "WallHop", "Pulse", "Crawl", "Stairs", "Phantom"));
+        final Setting mode = add(Setting.mode("Mode", 5, "Ladder", "WallHop", "Pulse", "Crawl", "Stairs", "Phantom", "Spoof", "Mixed"));
         final Setting speed = add(Setting.num("Speed", 0.05, 0.30, 0.15, 0.01));
         final Setting jitter = add(Setting.num("Jitter %", 0, 40, 12, 1));
         final Setting fwd = add(Setting.bool("Need forward key", true));
@@ -240,6 +240,16 @@ final class Mods {
                     }
                     case 4 -> { // «ступеньки»
                         if ((want || wallGround) && tick % 2 == 0) p.setDeltaMovement(m.x, 0.3 * j(), m.z);
+                    }
+                    case 6, 7 -> { // Spoof: серверу на тик уходит onGround=true, поэтому «прыжок от стены» выглядит как обычный прыжок с земли (0.42). Mixed: в паузе между цепочками — крошечный подъём как Phantom
+                        if (wait > 0) wait--;
+                        if (chainRest > 0) { chainRest--; if (mode.idx == 7 && want) { double l = lift.d() * 0.6 * j(); if (m.y < l) p.setDeltaMovement(m.x, l, m.z); } }
+                        else if ((want || wallGround) && wait <= 0 && m.y <= 0.0) {
+                            double pw = 0.42 * (1 - hopFade.d() / 100.0 * chain) * (0.985 + 0.015 * Util.RND.nextDouble());
+                            p.setDeltaMovement(m.x * 0.9, pw, m.z * 0.9); chain++; spoof = true;
+                            wait = Math.max(3, (int) Math.round((gap.d() + 1) * j()));
+                            if (chain >= (int) hopMax.d()) { chain = 0; chainRest = (int) Math.max(4, Math.round(hopRest.d() * j())); }
+                        }
                     }
                     default -> { // Phantom: крошечный подъём в пределах допусков; бюджет подъёма, затем пауза, пока всё «остынет»
                         if (prestLeft > 0) { prestLeft--; }
