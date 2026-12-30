@@ -21,7 +21,7 @@ public class DulikScreen extends Screen {
     private int CW = 112; private float k = 1f;
 
     private static Module open;
-    private final List<int[]> hitsMod = new ArrayList<>(), hitsSet = new ArrayList<>();
+    private final List<int[]> hitsMod = new ArrayList<>(), hitsSet = new ArrayList<>(); private final List<Setting> hitsSetS = new ArrayList<>();
     private int[] themeBtn = new int[4];
     private Setting drag; private int dragX, dragW;
     private Module binding;
@@ -37,7 +37,7 @@ public class DulikScreen extends Screen {
         double fa = Math.min(1, (System.nanoTime() - opened0) / 2.5e8);
         if (minecraft != null && minecraft.level != null) g.fillGradient(0, 0, width, height, Draw.mulA(0x30000000, fa), Draw.mulA(0x70000000, fa));   // в мире видно игру, как в примере
         else if (MenuBg.draw(g, width, height, 0.6 * fa)) g.fill(0, 0, width, height, Draw.mulA(0x66000000, fa)); else g.fill(0, 0, width, height, Draw.mulA(0x88000000, fa));
-        hitsMod.clear(); hitsSet.clear(); tip = "";
+        hitsMod.clear(); hitsSet.clear(); hitsSetS.clear(); tip = "";
         final int acc = Theme.acc();
         long nowMs = System.currentTimeMillis();
         if (nowMs - cwStamp > 400 || cwStamp == 0) {
@@ -53,7 +53,9 @@ public class DulikScreen extends Screen {
         }
         CW = Math.max(CW, need0); cwStamp = nowMs; cwLast = CW; }
         else CW = cwLast;
-        k = Math.max(0.5f, Math.min(1.4f, width * 0.62f / (CATS.length * CW + (CATS.length - 1) * GAP)));
+        int needPre = 0;
+        for (int c = 0; c < CATS.length; c++) { int bh = 10; for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c])) bh += ROW + (m == open ? openH(m) : 0); needPre = Math.max(needPre, HDR + bh); }
+        k = Math.max(0.35f, Math.min(1.4f, Math.min(width * 0.62f / (CATS.length * CW + (CATS.length - 1) * GAP), height / (Math.max(needPre, 150) + 120f))));
         final int vw = Math.round(width / k), vh = Math.round(height / k);
         mx = Math.round(mx / k); my = Math.round(my / k);
         g.pose().pushMatrix(); g.pose().scale(k, k);
@@ -70,7 +72,7 @@ public class DulikScreen extends Screen {
         int need = 0;
         for (int c = 0; c < CATS.length; c++) {
             int bh = 10;
-            for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c])) bh += ROW + (m == open ? m.settings.size() * SROW + 8 : 0);
+            for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c])) bh += ROW + (m == open ? openH(m) : 0);
             need = Math.max(need, HDR + bh);
         }
         int ph = Math.max(need, (int) (vh * 0.48)), top = Math.max(44, (int) (vh * 0.2));
@@ -111,16 +113,28 @@ public class DulikScreen extends Screen {
                 hitsMod.add(new int[]{x + 5, y, CW - 10, ROW - 2, ModuleManager.ALL.indexOf(m)});
                 y += ROW;
                 if (m == open) {
-                    for (int i = 0; i < m.settings.size(); i++) {
-                        Setting st = m.settings.get(i);
-                        Draw.text(g, st.name, x + 12, y + 3, DIM);
+                    for (Setting st : items(m)) {
+                        int mi = ModuleManager.ALL.indexOf(m);
+                        if (st.type == Setting.Type.MODE) {
+                            Draw.text(g, st.name, x + 10, y + 3, DIM); y += SROW;
+                            int cx = x + 8, maxX = x + CW - 8, cy = y;
+                            for (int o = 0; o < st.opts.length; o++) {
+                                int w = Draw.tw(st.opts[o]) + 8; if (cx > x + 8 && cx + w > maxX) { cx = x + 8; cy += 13; }
+                                boolean sel = st.idx == o, hv = Draw.in(mx, my, cx, cy, w, 12);
+                                Draw.rrf(g, cx, cy, w, 12, 5, sel ? (acc & 0x00FFFFFF) | 0xFF000000 : hv ? 0xFF2A2E42 : 0xFF181B28);
+                                Draw.text(g, st.opts[o], cx + 4, cy + 2, sel ? 0xFF0A0A10 : 0xFFA9ABC0);
+                                hitsSet.add(new int[]{cx, cy, w, 12, mi, 0, o}); hitsSetS.add(st); cx += w + 3;
+                            }
+                            y = cy + 13 + 2; continue;
+                        }
+                        Draw.text(g, st.name, x + 10, y + 3, DIM);
                         String v = st.text();
                         Draw.text(g, v, x + CW - 10 - Draw.tw(v), y + 3, st.type == Setting.Type.BOOL && !st.on ? DIM : TXT);
                         if (st.type == Setting.Type.NUM) {
                             int tx = x + 10, tww = CW - 20; double f = (st.val - st.min) / (st.max - st.min);
                             g.fill(tx, y + SROW - 3, tx + tww, y + SROW - 2, LINE); g.fill(tx, y + SROW - 3, tx + (int) (tww * f), y + SROW - 2, acc);
                         }
-                        hitsSet.add(new int[]{x + 5, y, CW - 10, SROW, ModuleManager.ALL.indexOf(m), i});
+                        hitsSet.add(new int[]{x + 5, y, CW - 10, SROW, mi, 0, -1}); hitsSetS.add(st);
                         y += SROW;
                     }
                     y += 8;
@@ -148,6 +162,19 @@ public class DulikScreen extends Screen {
         g.pose().popMatrix();
     }
 
+    /** Что показывать в раскрытом модуле (у KillAura: режим, ротация, её параметры, общие настройки выбранного режима). */
+    static List<Setting> items(Module m) {
+        if (m instanceof KillAura ka) { int md = ka.mode.i(); List<Setting> l = new ArrayList<>(); l.add(ka.mode); l.add(ka.rotSel(md)); l.addAll(ka.rotParams(md)); l.addAll(ka.general(md)); return l; }
+        return m.settings;
+    }
+    private int chipLines(Setting st) {
+        int lines = 1, cx = 0, maxW = CW - 18;
+        for (String o : st.opts) { int w = Draw.tw(o) + 8; if (cx > 0 && cx + w > maxW) { lines++; cx = 0; } cx += w + 3; }
+        return lines;
+    }
+    private int itemH(Setting st) { return st.type == Setting.Type.MODE ? SROW + chipLines(st) * 13 + 2 : SROW; }
+    private int openH(Module m) { int h = 8; for (Setting st : items(m)) h += itemH(st); return h; }
+
     static String keyName(int key) {
         String n = GLFW.glfwGetKeyName(key, 0);
         if (n != null) return n.toUpperCase();
@@ -169,19 +196,20 @@ public class DulikScreen extends Screen {
         if (Draw.in(mx, my, aiBtn[0], aiBtn[1], aiBtn[2], aiBtn[3])) { minecraft.setScreen(new AiScreen(this)); return true; }
         if (Draw.in(mx, my, cfgBtn[0], cfgBtn[1], cfgBtn[2], cfgBtn[3])) { minecraft.setScreen(new ConfigScreen(this)); return true; }
         if (Draw.in(mx, my, themeBtn[0], themeBtn[1], themeBtn[2], themeBtn[3])) { Theme.i = (Theme.i + (b == 1 ? Theme.C.length - 1 : 1)) % Theme.C.length; return true; }
-        for (int[] h : hitsSet) if (Draw.in(mx, my, h[0], h[1], h[2], h[3])) {
-            Setting s = ModuleManager.ALL.get(h[4]).settings.get(h[5]);
+        for (int hi = 0; hi < hitsSet.size(); hi++) { int[] h = hitsSet.get(hi); if (!Draw.in(mx, my, h[0], h[1], h[2], h[3])) continue;
+            Setting s = hitsSetS.get(hi);
             switch (s.type) {
                 case BOOL -> s.on = !s.on;
-                case MODE -> s.idx = (s.idx + (b == 1 ? s.opts.length - 1 : 1)) % s.opts.length;
+                case MODE -> { if (h[6] >= 0) s.idx = h[6]; else s.idx = (s.idx + (b == 1 ? s.opts.length - 1 : 1)) % s.opts.length; }
                 case NUM -> { drag = s; dragX = h[0] + 5; dragW = h[2] - 10; setNum(s, mx, dragX, dragW); }
             }
             return true;
         }
+        }
         for (int[] h : hitsMod) if (Draw.in(mx, my, h[0], h[1], h[2], h[3])) {
             Module m = ModuleManager.ALL.get(h[4]);
             if (b == 0) m.toggle();
-            else if (b == 1) { if (m instanceof KillAura kam) ka = new KillAuraWindow(kam); else if (m instanceof ChessMod) minecraft.setScreen(new ChessScreen()); else if (m instanceof BotMod) minecraft.setScreen(new BotScreen(this)); else open = open == m ? null : m; }
+            else if (b == 1) { if (m instanceof ChessMod) minecraft.setScreen(new ChessScreen()); else if (m instanceof BotMod) minecraft.setScreen(new BotScreen(this)); else open = open == m ? null : m; }
             else if (b == 2) binding = m;
             return true;
         }
