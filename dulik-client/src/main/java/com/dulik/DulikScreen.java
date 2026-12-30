@@ -205,7 +205,6 @@ public class DulikScreen extends Screen {
             }
             return true;
         }
-        }
         for (int[] h : hitsMod) if (Draw.in(mx, my, h[0], h[1], h[2], h[3])) {
             Module m = ModuleManager.ALL.get(h[4]);
             if (b == 0) m.toggle();
