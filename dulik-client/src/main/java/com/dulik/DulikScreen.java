@@ -17,7 +17,7 @@ import java.util.List;
 public class DulikScreen extends Screen {
     static final String[] CATS = {"Combat", "Movement", "Player", "Misc", "Visuals", "Bot"};
     private static final int GAP = 6, HDR = 20, ROW = 16, SROW = 14;
-    static final int PANEL = 0xEC0D0D11, HEAD = 0xF2111116, LINE = 0xFF24242E, TXT = 0xFFE9E9F2, DIM = 0xFF7C7C8E, SUB = 0xFF16161C, HOV = 0xFF1C1C25;
+    static final int PANEL = 0xE60A0C13, HEAD = 0xF00F121C, LINE = 0xFF222633, TXT = 0xFFE9E9F2, DIM = 0xFF7C7C8E, SUB = 0xFF16161C, HOV = 0xFF1C1C25;
     private int CW = 112; private float k = 1f;
 
     private static Module open;
@@ -34,7 +34,9 @@ public class DulikScreen extends Screen {
     public DulikScreen() { super(Component.literal("Dulik Client")); }
 
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
-        double fa = Math.min(1, (System.nanoTime() - opened0) / 2.5e8); if (MenuBg.draw(g, width, height, 0.6 * fa)) g.fill(0, 0, width, height, Draw.mulA(0x66000000, fa)); else g.fill(0, 0, width, height, Draw.mulA(0x88000000, fa));
+        double fa = Math.min(1, (System.nanoTime() - opened0) / 2.5e8);
+        if (minecraft != null && minecraft.level != null) g.fillGradient(0, 0, width, height, Draw.mulA(0x30000000, fa), Draw.mulA(0x70000000, fa));   // в мире видно игру, как в примере
+        else if (MenuBg.draw(g, width, height, 0.6 * fa)) g.fill(0, 0, width, height, Draw.mulA(0x66000000, fa)); else g.fill(0, 0, width, height, Draw.mulA(0x88000000, fa));
         hitsMod.clear(); hitsSet.clear(); tip = "";
         final int acc = Theme.acc();
         long nowMs = System.currentTimeMillis();
@@ -90,17 +92,21 @@ public class DulikScreen extends Screen {
             int x = x0 + c * (CW + GAP);
             List<Module> mods = new ArrayList<>();
             for (Module m : ModuleManager.ALL) if (m.category.equals(CATS[c]) && match(m, query)) mods.add(m);
+            double ce = Math.max(0, Math.min(1, ((System.nanoTime() - opened0) / 1e9 - c * 0.05) / 0.28)); ce = 1 - (1 - ce) * (1 - ce) * (1 - ce);
+            g.pose().pushMatrix(); g.pose().translate(0f, (float) ((1 - ce) * 14));
+            Draw.rr(g, x - 1, top - 1, CW + 2, ph + 2, 7, (acc & 0x00FFFFFF) | 0x26000000);
             Draw.rr(g, x, top, CW, ph, 6, PANEL);
             Draw.rr(g, x, top, CW, HDR, 6, HEAD); g.fill(x, top + HDR - 4, x + CW, top + HDR, HEAD);
             g.fill(x + 10, top + HDR, x + CW - 10, top + HDR + 1, LINE);
-            Draw.text(g, CATS[c], x + CW / 2 - Draw.tw(CATS[c]) / 2, top + 6, TXT);
+            Draw.text(g, CATS[c], x + CW / 2 - Draw.tw(CATS[c]) / 2 + 5, top + 6, TXT);
+            Draw.rrf(g, x + CW / 2 - Draw.tw(CATS[c]) / 2 - 8, top + 7, 7, 7, 2, acc);
             int y = top + HDR + 5;
             for (Module m : mods) {
                 boolean hov = Draw.in(mx, my, x + 5, y, CW - 10, ROW - 2);
-                Draw.rrf(g, x + 5, y, CW - 10, ROW - 2, 4, hov ? HOV : SUB);
-                if (m.on) g.fill(x + 5, y + 3, x + 7, y + ROW - 5, acc);
-                Draw.text(g, m == binding ? "press key..." : m.name, x + 12, y + 4, m.on ? TXT : DIM);
-                Draw.rrf(g, x + CW - 25, y + 3, 16, 8, 4, m.on ? acc : LINE); Draw.rrf(g, m.on ? x + CW - 17 : x + CW - 24, y + 4, 6, 6, 3, m.on ? 0xFFFFFFFF : DIM);
+                if (hov) Draw.rrf(g, x + 4, y, CW - 8, ROW - 2, 4, 0x1CFFFFFF);
+                Draw.text(g, m == binding ? "press key..." : m.name, x + 10, y + 4, m.on ? 0xFFFFFFFF : 0xFF9A9CB0);
+                if (m.on) { Draw.rrf(g, x + CW - 17, y + 3, 9, 9, 4, (acc & 0x00FFFFFF) | 0x55000000); Draw.rrf(g, x + CW - 15, y + 5, 5, 5, 2, acc); }
+                else { Draw.rrf(g, x + CW - 16, y + 4, 7, 7, 3, 0xFF3A3E52); Draw.rrf(g, x + CW - 15, y + 5, 5, 5, 2, 0xFF12141D); }
                 if (hov) tip = m.desc;
                 hitsMod.add(new int[]{x + 5, y, CW - 10, ROW - 2, ModuleManager.ALL.indexOf(m)});
                 y += ROW;
@@ -120,10 +126,11 @@ public class DulikScreen extends Screen {
                     y += 8;
                 }
             }
+            g.pose().popMatrix();
         }
         Draw.text(g, "Dulik Client", vw / 2 - Draw.tw("Dulik Client") / 2, top - 36, acc);
-        String qs = query.isEmpty() ? "поиск: начни печатать..." : query + (System.currentTimeMillis() / 500 % 2 == 0 ? "_" : ""); int qw = Math.max(120, Draw.tw(qs) + 16);
-        Draw.rr(g, vw / 2 - qw / 2, top - 22, qw, 15, 7, HEAD); Draw.text(g, qs, vw / 2 - Draw.tw(qs) / 2, top - 19, query.isEmpty() ? DIM : TXT);
+        String qs = query.isEmpty() ? "Search..." : query + (System.currentTimeMillis() / 500 % 2 == 0 ? "_" : ""); int qw = Math.max(120, Draw.tw(qs) + 16);
+        int sy = top + ph + 8; Draw.rr(g, vw / 2 - qw / 2 - 1, sy - 1, qw + 2, 17, 8, (acc & 0x00FFFFFF) | 0x30000000); Draw.rr(g, vw / 2 - qw / 2, sy, qw, 15, 7, HEAD); Draw.text(g, qs, vw / 2 - Draw.tw(qs) / 2, sy + 3, query.isEmpty() ? DIM : TXT);
         aiBtn = new int[]{vw - 58, 6, 52, 16}; cfgBtn = new int[]{vw - 58 - 66, 6, 62, 16};
         Draw.rr(g, aiBtn[0], aiBtn[1], aiBtn[2], aiBtn[3], 5, Draw.in(mx, my, aiBtn[0], aiBtn[1], aiBtn[2], aiBtn[3]) ? HOV : HEAD); Draw.text(g, "AI", aiBtn[0] + 26 - Draw.tw("AI") / 2, 9, acc);
         Draw.rr(g, cfgBtn[0], cfgBtn[1], cfgBtn[2], cfgBtn[3], 5, Draw.in(mx, my, cfgBtn[0], cfgBtn[1], cfgBtn[2], cfgBtn[3]) ? HOV : HEAD); Draw.text(g, "Configs", cfgBtn[0] + 31 - Draw.tw("Configs") / 2, 9, TXT);
@@ -135,7 +142,7 @@ public class DulikScreen extends Screen {
         SantaSit.draw(g, (int) ((x0 + total - 34) * kk), (int) (top * kk), (int) (42 * kk), tnow);
         g.pose().popMatrix();
         String hint = "LMB toggle    RMB settings    MMB bind key";
-        Draw.text(g, hint, vw / 2 - Draw.tw(hint) / 2, top + ph + 12, DIM);
+        Draw.text(g, hint, vw / 2 - Draw.tw(hint) / 2, top + ph + 28, DIM);
         if (!tip.isEmpty() && ka == null) { int tw2 = Draw.tw(tip) + 12, tx = Math.min(vw - tw2 - 4, mx + 10), ty = Math.min(vh - 20, my + 14); Draw.rr(g, tx, ty, tw2, 15, 5, 0xF0101018); Draw.text(g, tip, tx + 6, ty + 4, TXT); }
         if (ka != null) ka.render(g, vw, vh, mx, my);
         g.pose().popMatrix();
