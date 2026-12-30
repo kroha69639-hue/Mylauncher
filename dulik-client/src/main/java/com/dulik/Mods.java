@@ -288,16 +288,36 @@ final class Mods {
     }
 
     static final class NoClip extends Module {
+        final Setting mode = add(Setting.mode("Mode", 0, "Phase", "Dig"));
         final Setting spd = add(Setting.num("Speed", 0.05, 0.6, 0.2, 0.05));
         final Setting vspd = add(Setting.num("Vertical speed", 0.05, 0.5, 0.15, 0.05));
-        NoClip() { super("NoClip", "Movement", "Move through blocks (basic version for testing collision checks)"); }
+        final Setting tall = add(Setting.num("Dig height", 1, 3, 2, 1));
+        final Setting swing = add(Setting.bool("Swing", true));
+        private BlockPos digging;
+        NoClip() { super("NoClip", "Movement", "Phase: move through blocks. Dig: really mine the blocks in your way with the held tool and walk through the tunnel"); }
         @Override public void pre(Minecraft mc) {
-            LocalPlayer p = mc.player; p.noPhysics = true; p.fallDistance = 0;
+            LocalPlayer p = mc.player;
+            if (mode.i() == 1) { p.noPhysics = false; return; }
+            p.noPhysics = true; p.fallDistance = 0;
             double yaw = Util.moveYaw(mc, p), vy = (mc.options.keyJump.isDown() ? vspd.d() : 0) - (mc.options.keyShift.isDown() ? vspd.d() : 0);
             double hx = 0, hz = 0; if (!Double.isNaN(yaw)) { hx = -Math.sin(yaw) * spd.d(); hz = Math.cos(yaw) * spd.d(); }
             p.setDeltaMovement(hx, vy, hz);
         }
-        @Override protected void onDisable(Minecraft mc) { if (mc.player != null) mc.player.noPhysics = false; }
+        /** Dig: копаем блоки, в которые упёрлись, обычным добыванием (скорость зависит от инструмента, мгновенного слома нет). */
+        @Override public void tick(Minecraft mc) {
+            if (mode.i() != 1 || mc.gameMode == null || mc.level == null || mc.screen != null) return;
+            LocalPlayer p = mc.player; double yaw = Util.moveYaw(mc, p);
+            if (Double.isNaN(yaw)) { stop(mc); return; }
+            Direction d = Direction.getApproximateNearest(-Math.sin(yaw), 0, Math.cos(yaw));
+            BlockPos base = p.blockPosition().relative(d); BlockPos target = null;
+            for (int i = 0; i < (int) tall.d() && target == null; i++) { BlockPos q = base.above(i); var st = mc.level.getBlockState(q); if (!st.isAir() && st.getFluidState().isEmpty() && st.getDestroySpeed(mc.level, q) >= 0) target = q; }
+            if (target == null) { stop(mc); return; }
+            if (!target.equals(digging)) { digging = target; mc.gameMode.startDestroyBlock(target, d.getOpposite()); }
+            else mc.gameMode.continueDestroyBlock(target, d.getOpposite());
+            if (swing.b()) p.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+        }
+        private void stop(Minecraft mc) { if (digging != null) { mc.gameMode.stopDestroyBlock(); digging = null; } }
+        @Override protected void onDisable(Minecraft mc) { if (mc.player != null) mc.player.noPhysics = false; if (mc.gameMode != null) stop(mc); }
     }
 
     static final class Jesus extends Module {
