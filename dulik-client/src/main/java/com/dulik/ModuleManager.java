@@ -12,7 +12,7 @@ public final class ModuleManager {
         ALL.add(new KillAura()); ALL.add(new Mods.TriggerBot()); ALL.add(new Mods.Criticals()); ALL.add(new Mods.AutoWeapon());
         ALL.add(new Mods2.Velocity()); ALL.add(new Mods2.AutoClicker()); ALL.add(new Mods2.Reach()); ALL.add(new Mods2.AutoTotem());
         // Movement
-        ALL.add(new Mods.Sprint()); ALL.add(new Mods.Speed()); ALL.add(new Mods.Fly()); ALL.add(new Mods.Step()); ALL.add(new Mods.Spider()); ALL.add(new Mods.Jesus());
+        ALL.add(new Mods.Sprint()); ALL.add(new Mods.Speed()); ALL.add(new Mods.Fly()); ALL.add(new Mods.Step()); ALL.add(new Mods.Spider()); ALL.add(new Mods.Jesus()); ALL.add(new Mods.NoClip());
         ALL.add(new Mods2.HighJump()); ALL.add(new Mods2.Glide()); ALL.add(new Mods2.AutoWalk()); ALL.add(new Mods2.Sneak());
         // Player
         ALL.add(new Mods.NoFall()); ALL.add(new Mods.Scaffold()); ALL.add(new Mods.AutoRespawn()); ALL.add(new Mods.AntiAFK());

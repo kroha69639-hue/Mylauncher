@@ -287,6 +287,19 @@ final class Mods {
         }
     }
 
+    static final class NoClip extends Module {
+        final Setting spd = add(Setting.num("Speed", 0.05, 0.6, 0.2, 0.05));
+        final Setting vspd = add(Setting.num("Vertical speed", 0.05, 0.5, 0.15, 0.05));
+        NoClip() { super("NoClip", "Movement", "Move through blocks (basic version for testing collision checks)"); }
+        @Override public void pre(Minecraft mc) {
+            LocalPlayer p = mc.player; p.noPhysics = true; p.fallDistance = 0;
+            double yaw = Util.moveYaw(mc, p), vy = (mc.options.keyJump.isDown() ? vspd.d() : 0) - (mc.options.keyShift.isDown() ? vspd.d() : 0);
+            double hx = 0, hz = 0; if (!Double.isNaN(yaw)) { hx = -Math.sin(yaw) * spd.d(); hz = Math.cos(yaw) * spd.d(); }
+            p.setDeltaMovement(hx, vy, hz);
+        }
+        @Override protected void onDisable(Minecraft mc) { if (mc.player != null) mc.player.noPhysics = false; }
+    }
+
     static final class Jesus extends Module {
         Jesus() { super("Jesus", "Movement", "Walk on water"); }
         @Override public void pre(Minecraft mc) {
