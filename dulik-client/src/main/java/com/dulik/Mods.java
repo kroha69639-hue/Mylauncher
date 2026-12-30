@@ -84,15 +84,37 @@ final class Mods {
     }
 
     static final class Speed extends Module {
+        final Setting mode = add(Setting.mode("Mode", 1, "Basic", "Hop", "Burst"));
         final Setting spd = add(Setting.num("Speed", 0.15, 1.0, 0.35, 0.05));
         final Setting hop = add(Setting.bool("Bunny hop", true));
-        Speed() { super("Speed", "Movement", "Faster ground movement"); }
+        final Setting boost = add(Setting.num("Boost %", 0, 40, 6, 1));
+        final Setting strafe = add(Setting.bool("Air strafe", true));
+        final Setting jit = add(Setting.num("Jitter %", 0, 50, 20, 5));
+        final Setting burstOn = add(Setting.num("Burst ticks", 2, 20, 6, 1));
+        final Setting burstOff = add(Setting.num("Rest ticks", 2, 40, 14, 1));
+        final Setting burstMul = add(Setting.num("Burst boost %", 0, 60, 18, 1));
+        private int ph, left; private boolean bursting;
+        Speed() { super("Speed", "Movement", "Faster movement. Hop = vanilla jump + small boost, Burst = short boosts with rests"); }
         @Override public void pre(Minecraft mc) {
             LocalPlayer p = mc.player;
             double yaw = Util.moveYaw(mc, p);
             if (Double.isNaN(yaw) || p.isInWater() || p.onClimbable()) return;
-            if (hop.b() && p.onGround()) { Vec3 m = p.getDeltaMovement(); p.setDeltaMovement(m.x, 0.42, m.z); }
-            Util.setHSpeed(p, yaw, spd.d());
+            if (mode.i() == 0) {
+                if (hop.b() && p.onGround()) { Vec3 m = p.getDeltaMovement(); p.setDeltaMovement(m.x, 0.42, m.z); }
+                Util.setHSpeed(p, yaw, spd.d()); return;
+            }
+            Vec3 m = p.getDeltaMovement(); double hs = Math.hypot(m.x, m.z);
+            double j = 1 + (Util.RND.nextDouble() * 2 - 1) * jit.d() / 100.0;
+            double base = p.isSprinting() ? 0.2873 : 0.2246;
+            if (mode.i() == 2) {   // чередуем короткий «burst» и паузу без вмешательства
+                if (--left <= 0) { bursting = !bursting; left = (int) Math.max(1, Math.round((bursting ? burstOn.d() : burstOff.d()) * (0.8 + Util.RND.nextDouble() * 0.4))); }
+            } else bursting = true;
+            double pct = mode.i() == 2 ? burstMul.d() : boost.d();
+            if (p.onGround()) {
+                if (hop.b()) { double target = base * (1 + (bursting ? pct : 0) / 100.0 * j); p.setDeltaMovement(m.x, 0.42, m.z); Util.setHSpeed(p, yaw, Math.max(hs, target)); }
+            } else if (strafe.b() && hs > 0.05) {
+                Util.setHSpeed(p, yaw, hs * (bursting && mode.i() == 2 ? 1.004 : 1.0));   // меняем только направление, скорость берём из ванильной физики
+            }
         }
     }
 
