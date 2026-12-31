@@ -96,12 +96,18 @@ final class Mods2 {
         final Setting gap = add(Setting.num("Split gap", 3, 12, 6, 1));
         final Setting parts = add(Setting.num("Split pulses", 2, 5, 3, 1));
         final Setting jit = add(Setting.num("Jitter %", 0, 5, 1, 1));
-        private int pulses, since; private boolean armed;
+        final Setting nofall = add(Setting.bool("No fall damage", true));
+        final Setting safe = add(Setting.num("Safe height", 1, 3, 2, 0.5));
+        private int pulses, since; private boolean armed, spoofing;
+        @Override protected void onDisable(Minecraft mc) { if (spoofing) { SilentRot.spoofGround = false; spoofing = false; } }
         HighJump() { super("HighJump", "Movement", "Jump higher. Level = same velocity as the Jump Boost potion effect, Split = several vanilla-size pulses"); }
         @Override public void pre(Minecraft mc) {
             LocalPlayer p = mc.player; if (mc.screen != null || p.isInWater()) return;
             Vec3 m = p.getDeltaMovement(); double j = 1 + (Util.RND.nextDouble() * 2 - 1) * jit.d() / 100.0;
             boolean jump = mc.options.keyJump.isDown();
+            // без урона от падения после высокого прыжка: пока падение выше безопасной высоты, серверу уходит onGround=true; у земли флаг снимается сам
+            if (nofall.b() && !p.onGround() && p.fallDistance > safe.d() && !p.isFallFlying()) { SilentRot.spoofGround = true; spoofing = true; }
+            else if (spoofing) { SilentRot.spoofGround = false; spoofing = false; }
             if (p.onGround()) { pulses = 0; since = 0; armed = true; }
             switch (mode.i()) {
                 case 0 -> { if (jump && p.onGround()) p.setDeltaMovement(m.x, 0.42 * mul.d() * j, m.z); }
