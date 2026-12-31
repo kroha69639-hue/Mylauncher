@@ -31,7 +31,7 @@ final class Commands {
         String[] a = msg.substring(1).trim().split("\\s+");
         String c = a[0].toLowerCase(Locale.ROOT);
         switch (c) {
-            case "help", "h" -> { Config.say(".toggle <модуль> | .bind <модуль> <клавиша> | .unbind <модуль> | .set <модуль> <настройка> <значение>"); Config.say(".modules | .settings <модуль> | .nick <ник> | .panic | .cfg save/load/delete/list <имя> | .mah <ник> | .ai <что сделать> | .ai key <ключ>"); return true; }
+            case "help", "h" -> { Config.say(".toggle <модуль> | .bind <модуль> <клавиша> | .unbind <модуль> | .set <модуль> <настройка> <значение>"); Config.say(".modules | .settings <модуль> | .nick <ник> | .panic | .cfg save/load/delete/list <имя> | .mah <ник> | .god / .god clear | .ai <что сделать> | .ai key <ключ>"); return true; }
             case "toggle", "t" -> {
                 Module m = a.length > 1 ? find(a[1]) : null; if (m == null) { Config.say("нет такого модуля (.modules)"); return true; }
                 m.toggle(); Config.say(m.name + ": " + (m.on ? "§aвкл" : "§cвыкл")); return true;
@@ -60,6 +60,16 @@ final class Commands {
                 Config.say("нет такой настройки (.settings " + m.name + ")"); return true;
             }
             case "nick" -> { if (a.length < 2) { Config.say("ник сейчас: " + Account.name()); return true; } Config.say(Account.set(a[1], true) ? "ник: " + a[1] + " (вступит в силу при следующем входе на сервер)" : "ник: 3-16 символов, A-Z a-z 0-9 _"); return true; }
+            case "god" -> {
+                net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+                if (mc.player == null || mc.getConnection() == null) { Config.say("зайди на сервер"); return true; }
+                if (a.length > 1 && (a[1].equalsIgnoreCase("clear") || a[1].equalsIgnoreCase("off"))) {
+                    mc.player.connection.sendCommand("effect clear @s minecraft:resistance"); mc.player.connection.sendCommand("effect clear @s minecraft:regeneration"); mc.player.connection.sendCommand("effect clear @s minecraft:saturation");
+                    Config.say("§c.god выключен"); return true;
+                }
+                mc.player.connection.sendCommand("effect give @s minecraft:resistance infinite 4 true"); mc.player.connection.sendCommand("effect give @s minecraft:regeneration infinite 4 true"); mc.player.connection.sendCommand("effect give @s minecraft:saturation infinite 0 true");
+                Config.say("§a.god включён§r — сопротивление урону V + регенерация (нужны права оператора на сервере). Выключить: .god clear"); return true;
+            }
             case "panic" -> { for (Module m : ModuleManager.ALL) if (m.on && !(m instanceof Mods.HudMod)) m.setOn(false); Config.say("все модули выключены"); return true; }
             case "ai" -> {
                 if (a.length < 2) { net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance(); mc.execute(() -> mc.setScreen(new AiScreen(null))); return true; }
