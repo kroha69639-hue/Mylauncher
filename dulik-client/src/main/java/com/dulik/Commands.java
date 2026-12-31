@@ -26,6 +26,7 @@ final class Commands {
     }
 
     /** true — команда распознана и не уходит на сервер. */
+    static String godMode = "cmd", godCmd = "god";
     static boolean handle(String msg) {
         if (!msg.startsWith(".") || msg.length() < 2) return false;
         String[] a = msg.substring(1).trim().split("\\s+");
@@ -63,12 +64,19 @@ final class Commands {
             case "god" -> {
                 net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
                 if (mc.player == null || mc.getConnection() == null) { Config.say("зайди на сервер"); return true; }
-                if (a.length > 1 && (a[1].equalsIgnoreCase("clear") || a[1].equalsIgnoreCase("off"))) {
-                    mc.player.connection.sendCommand("effect clear @s minecraft:resistance"); mc.player.connection.sendCommand("effect clear @s minecraft:regeneration"); mc.player.connection.sendCommand("effect clear @s minecraft:saturation");
-                    Config.say("§c.god выключен"); return true;
+                var cn = mc.player.connection;
+                if (a.length > 1 && a[1].equalsIgnoreCase("mode") && a.length > 2) { godMode = a[2].toLowerCase(); Config.say(".god режим: " + godMode + " (effect — эффекты, creative — режим создателя, cmd — своя команда сервера)"); return true; }
+                if (a.length > 1 && a[1].equalsIgnoreCase("cmd") && a.length > 2) { godCmd = msg.substring(msg.toLowerCase().indexOf("cmd") + 4).trim().replaceFirst("^/", ""); godMode = "cmd"; Config.say(".god будет выполнять /" + godCmd + " (повторный .god / .god clear — тоже /" + godCmd + ", команды вроде /god переключаются)"); return true; }
+                boolean off = a.length > 1 && (a[1].equalsIgnoreCase("clear") || a[1].equalsIgnoreCase("off"));
+                switch (godMode) {
+                    case "creative" -> { cn.sendCommand(off ? "gamemode survival" : "gamemode creative"); }
+                    case "cmd" -> cn.sendCommand(godCmd);
+                    default -> {
+                        if (off) { cn.sendCommand("effect clear @s minecraft:resistance"); cn.sendCommand("effect clear @s minecraft:regeneration"); cn.sendCommand("effect clear @s minecraft:saturation"); }
+                        else { cn.sendCommand("effect give @s minecraft:resistance infinite 4 true"); cn.sendCommand("effect give @s minecraft:regeneration infinite 4 true"); cn.sendCommand("effect give @s minecraft:saturation infinite 0 true"); }
+                    }
                 }
-                mc.player.connection.sendCommand("effect give @s minecraft:resistance infinite 4 true"); mc.player.connection.sendCommand("effect give @s minecraft:regeneration infinite 4 true"); mc.player.connection.sendCommand("effect give @s minecraft:saturation infinite 0 true");
-                Config.say("§a.god включён§r — сопротивление урону V + регенерация (нужны права оператора на сервере). Выключить: .god clear"); return true;
+                Config.say(off ? "§c.god выключен" : "§a.god включён§r (режим: " + godMode + ")"); return true;
             }
             case "panic" -> { for (Module m : ModuleManager.ALL) if (m.on && !(m instanceof Mods.HudMod)) m.setOn(false); Config.say("все модули выключены"); return true; }
             case "ai" -> {
