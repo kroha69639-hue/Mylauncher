@@ -18,6 +18,7 @@ final class Draw {
     static boolean in(double mx, double my, int x, int y, int w, int h) { return mx >= x && mx < x + w && my >= y && my < y + h; }
 
     static int gs() { return Math.max(1, (int) Math.round(Minecraft.getInstance().getWindow().getGuiScale())); }
+    static int mix(int a, int b, double f) { int r = (int) (((a >> 16) & 255) * (1 - f) + ((b >> 16) & 255) * f), gg = (int) (((a >> 8) & 255) * (1 - f) + ((b >> 8) & 255) * f), bl = (int) ((a & 255) * (1 - f) + (b & 255) * f); return (r << 16) | (gg << 8) | bl; }
     static int mulA(int c, double f) { int a = (int) Math.round(((c >>> 24) & 255) * Math.max(0, Math.min(1, f))); return (a << 24) | (c & 0xFFFFFF); }
 
     /** Быстрый скруглённый прямоугольник без сглаживания (3 заливки) — для строк и мелких деталей. */

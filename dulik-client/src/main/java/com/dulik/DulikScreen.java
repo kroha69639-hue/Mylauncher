@@ -36,7 +36,7 @@ public class DulikScreen extends Screen {
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
         double fa = Math.min(1, (System.nanoTime() - opened0) / 2.5e8);
         if (minecraft != null && minecraft.level != null) g.fillGradient(0, 0, width, height, Draw.mulA(0x30000000, fa), Draw.mulA(0x70000000, fa));   // в мире видно игру, как в примере
-        else if (MenuBg.draw(g, width, height, 0.6 * fa)) g.fill(0, 0, width, height, Draw.mulA(0x66000000, fa)); else g.fill(0, 0, width, height, Draw.mulA(0x88000000, fa));
+        else if (BlackBg.draw(g, width, height, 0.9 * fa)) g.fill(0, 0, width, height, Draw.mulA(0x66000000, fa)); else g.fill(0, 0, width, height, Draw.mulA(0x88000000, fa));
         hitsMod.clear(); hitsSet.clear(); hitsSetS.clear(); tip = "";
         final int acc = Theme.acc();
         long nowMs = System.currentTimeMillis();

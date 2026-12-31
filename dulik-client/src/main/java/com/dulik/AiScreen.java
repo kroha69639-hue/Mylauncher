@@ -48,7 +48,7 @@ public class AiScreen extends Screen {
 
     @Override public void render(GuiGraphics g, int mx, int my, float dt) {
         final int s = Draw.gs(), acc = Theme.acc(); final double now = System.nanoTime() / 1e9;
-        if (MenuBg.draw(g, width, height, 0.7)) g.fillGradient(0, 0, width, height, 0x88101020, 0xCC05050A); else g.fillGradient(0, 0, width, height, 0xCC2B2B30, 0xEE0A0A0C);
+        if (BlackBg.draw(g, width, height, 0.95)) g.fillGradient(0, 0, width, height, 0x88101020, 0xCC05050A); else g.fillGradient(0, 0, width, height, 0xCC2B2B30, 0xEE0A0A0C);
         double oe = Math.min(1, (System.nanoTime() - opened) / 2.2e8); oe = 1 - (1 - oe) * (1 - oe) * (1 - oe);
         g.pose().pushMatrix(); g.pose().translate(0f, (float) ((1 - oe) * 16));
         g.pose().pushMatrix(); g.pose().scale(1f / s, 1f / s);

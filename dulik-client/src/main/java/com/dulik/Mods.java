@@ -84,7 +84,7 @@ final class Mods {
     }
 
     static final class Speed extends Module {
-        final Setting mode = add(Setting.mode("Mode", 1, "Basic", "Hop", "Burst"));
+        final Setting mode = add(Setting.mode("Mode", 1, "Basic", "Hop", "Burst", "LowHop"));
         final Setting spd = add(Setting.num("Speed", 0.15, 1.0, 0.35, 0.05));
         final Setting hop = add(Setting.bool("Bunny hop", true));
         final Setting boost = add(Setting.num("Boost %", 0, 40, 6, 1));
@@ -111,7 +111,7 @@ final class Mods {
             } else bursting = true;
             double pct = mode.i() == 2 ? burstMul.d() : boost.d();
             if (p.onGround()) {
-                if (hop.b()) { double target = base * (1 + (bursting ? pct : 0) / 100.0 * j); p.setDeltaMovement(m.x, 0.42, m.z); Util.setHSpeed(p, yaw, Math.max(hs, target)); }
+                if (hop.b()) { double target = base * (1 + (bursting ? pct : 0) / 100.0 * j); p.setDeltaMovement(m.x, mode.i() == 3 ? 0.31 * (0.99 + 0.02 * Util.RND.nextDouble()) : 0.42, m.z); Util.setHSpeed(p, yaw, Math.max(hs, target)); }
             } else if (strafe.b() && hs > 0.05) {
                 Util.setHSpeed(p, yaw, hs * (bursting && mode.i() == 2 ? 1.004 : 1.0));   // меняем только направление, скорость берём из ванильной физики
             }
@@ -119,7 +119,11 @@ final class Mods {
     }
 
     static final class Fly extends Module {
-        final Setting md = add(Setting.mode("Mode", 0, "Motion", "Creative", "Phantom", "Drift", "Chain", "Spoof"));
+        final Setting md = add(Setting.mode("Mode", 0, "Motion", "Creative", "Phantom", "Drift", "Chain", "Spoof", "Glide"));
+        final Setting glSink = add(Setting.num("Glide sink", 0.02, 0.15, 0.07, 0.01));
+        final Setting glTicks = add(Setting.num("Glide ticks", 10, 80, 30, 2));
+        final Setting glBreak = add(Setting.num("Glide break", 4, 20, 8, 1));
+        private int glT, glB;
         final Setting spGap = add(Setting.num("Spoof gap", 3, 12, 5, 1));
         final Setting spMax = add(Setting.num("Spoof max hops", 1, 20, 6, 1));
         final Setting spRest = add(Setting.num("Spoof rest", 6, 60, 24, 1));
@@ -145,6 +149,15 @@ final class Mods {
         @Override public void pre(Minecraft mc) {
             LocalPlayer p = mc.player;
             if (md.i() == 1) { p.getAbilities().mayfly = true; p.getAbilities().flying = true; return; }
+            if (md.i() == 6) {
+                // Glide: замедленное падение окнами; после окна — пара тиков обычного падения (как будто «подхватило»), горизонталь ≤ спринт-прыжка
+                Vec3 m = p.getDeltaMovement(); double vy = m.y;
+                if (p.onGround()) { glT = 0; glB = 0; }
+                else if (glB > 0) glB--;
+                else if (vy < 0 && mc.options.keyJump.isDown()) { vy = Math.max(vy, -glSink.d() * (0.9 + 0.2 * Util.RND.nextDouble())); if (++glT >= (int) glTicks.d()) { glT = 0; glB = (int) glBreak.d(); } }
+                double hx = m.x, hz = m.z, cap = 0.2873, sp = Math.hypot(hx, hz); if (sp > cap) { hx *= cap / sp; hz *= cap / sp; }
+                p.setDeltaMovement(hx, vy, hz); return;
+            }
             if (md.i() == 5) {
                 // Spoof: серверу на один тик уходит onGround=true, и «прыжок» с земли с vy 0.42 для него выглядит законным. Серии с паузой, горизонталь ≤ спринт-прыжка.
                 Vec3 m = p.getDeltaMovement(); double vy = m.y; spSince++;
@@ -209,7 +222,7 @@ final class Mods {
      * Phantom — самый тихий: микроскопический подъём в пределах допусков, с бюджетом и паузами (подбирай параметры под свой античит).
      */
     static final class Spider extends Module {
-        final Setting mode = add(Setting.mode("Mode", 5, "Ladder", "WallHop", "Pulse", "Crawl", "Stairs", "Phantom", "Spoof", "Mixed"));
+        final Setting mode = add(Setting.mode("Mode", 5, "Ladder", "WallHop", "Pulse", "Crawl", "Stairs", "Phantom", "Spoof", "Mixed", "Cling"));
         final Setting speed = add(Setting.num("Speed", 0.05, 0.30, 0.15, 0.01));
         final Setting jitter = add(Setting.num("Jitter %", 0, 40, 12, 1));
         final Setting fwd = add(Setting.bool("Need forward key", true));
@@ -272,6 +285,9 @@ final class Mods {
                             wait = Math.max(3, (int) Math.round((gap.d() + 1) * j()));
                             if (chain >= (int) hopMax.d()) { chain = 0; chainRest = (int) Math.max(4, Math.round(hopRest.d() * j())); }
                         }
+                    }
+                    case 8 -> { // Cling: повисли на стене (почти не падаем), вверх — короткими малыми шагами с паузами
+                        if (want) { boolean up = mc.options.keyJump.isDown() && tick % 6 < 3; double v = up ? 0.07 * j() : -0.018; if (m.y < v) p.setDeltaMovement(m.x, v, m.z); else if (!up && m.y < 0) p.setDeltaMovement(m.x, Math.max(m.y, -0.018), m.z); }
                     }
                     default -> { // Phantom: крошечный подъём в пределах допусков; бюджет подъёма, затем пауза, пока всё «остынет»
                         if (prestLeft > 0) { prestLeft--; }
