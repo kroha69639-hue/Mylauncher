@@ -90,12 +90,27 @@ final class Mods2 {
 
     // =================================================================== MOVEMENT
     static final class HighJump extends Module {
+        final Setting mode = add(Setting.mode("Mode", 1, "Multiplier", "Level", "Split"));
         final Setting mul = add(Setting.num("Multiplier", 1, 3, 1.6, 0.1));
-        HighJump() { super("HighJump", "Movement", "Jump higher"); }
+        final Setting lvl = add(Setting.num("Jump boost level", 1, 5, 2, 1));
+        final Setting gap = add(Setting.num("Split gap", 3, 12, 6, 1));
+        final Setting parts = add(Setting.num("Split pulses", 2, 5, 3, 1));
+        final Setting jit = add(Setting.num("Jitter %", 0, 5, 1, 1));
+        private int pulses, since; private boolean armed;
+        HighJump() { super("HighJump", "Movement", "Jump higher. Level = same velocity as the Jump Boost potion effect, Split = several vanilla-size pulses"); }
         @Override public void pre(Minecraft mc) {
-            LocalPlayer p = mc.player;
-            if (mc.screen == null && mc.options.keyJump.isDown() && p.onGround() && !p.isInWater()) {
-                Vec3 m = p.getDeltaMovement(); p.setDeltaMovement(m.x, 0.42 * mul.d(), m.z);
+            LocalPlayer p = mc.player; if (mc.screen != null || p.isInWater()) return;
+            Vec3 m = p.getDeltaMovement(); double j = 1 + (Util.RND.nextDouble() * 2 - 1) * jit.d() / 100.0;
+            boolean jump = mc.options.keyJump.isDown();
+            if (p.onGround()) { pulses = 0; since = 0; armed = true; }
+            switch (mode.i()) {
+                case 0 -> { if (jump && p.onGround()) p.setDeltaMovement(m.x, 0.42 * mul.d() * j, m.z); }
+                case 1 -> { if (jump && p.onGround()) p.setDeltaMovement(m.x, (0.42 + 0.1 * lvl.d()) * j, m.z); }   // скорость как у эффекта «Прыгучесть» N уровня
+                default -> { // Split: серия обычных толчков 0.42 в воздухе у апекса, с паузой
+                    since++;
+                    if (jump && p.onGround()) { p.setDeltaMovement(m.x, 0.42 * j, m.z); pulses = 1; since = 0; }
+                    else if (jump && !p.onGround() && armed && pulses > 0 && pulses < (int) parts.d() && m.y <= 0.05 && since >= (int) gap.d()) { p.setDeltaMovement(m.x, 0.42 * j * (1 - 0.06 * pulses), m.z); pulses++; since = 0; }
+                }
             }
         }
     }
