@@ -26,13 +26,12 @@ final class Commands {
     }
 
     /** true — команда распознана и не уходит на сервер. */
-    static String godMode = "cmd", godCmd = "god";
     static boolean handle(String msg) {
         if (!msg.startsWith(".") || msg.length() < 2) return false;
         String[] a = msg.substring(1).trim().split("\\s+");
         String c = a[0].toLowerCase(Locale.ROOT);
         switch (c) {
-            case "help", "h" -> { Config.say(".toggle <модуль> | .bind <модуль> <клавиша> | .unbind <модуль> | .set <модуль> <настройка> <значение>"); Config.say(".modules | .settings <модуль> | .nick <ник> | .panic | .cfg save/load/delete/list <имя> | .mah <ник> | .god / .god clear | .ai <что сделать> | .ai key <ключ>"); return true; }
+            case "help", "h" -> { Config.say(".toggle <модуль> | .bind <модуль> <клавиша> | .unbind <модуль> | .set <модуль> <настройка> <значение>"); Config.say(".modules | .settings <модуль> | .nick <ник> | .panic | .cfg save/load/delete/list <имя> | .mah <ник> | .tp <ник> | .ai <что сделать> | .ai key <ключ>"); return true; }
             case "toggle", "t" -> {
                 Module m = a.length > 1 ? find(a[1]) : null; if (m == null) { Config.say("нет такого модуля (.modules)"); return true; }
                 m.toggle(); Config.say(m.name + ": " + (m.on ? "§aвкл" : "§cвыкл")); return true;
@@ -61,22 +60,15 @@ final class Commands {
                 Config.say("нет такой настройки (.settings " + m.name + ")"); return true;
             }
             case "nick" -> { if (a.length < 2) { Config.say("ник сейчас: " + Account.name()); return true; } Config.say(Account.set(a[1], true) ? "ник: " + a[1] + " (вступит в силу при следующем входе на сервер)" : "ник: 3-16 символов, A-Z a-z 0-9 _"); return true; }
-            case "god" -> {
+            case "tp" -> {   // показывает координаты игрока (никуда не телепортирует)
                 net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-                if (mc.player == null || mc.getConnection() == null) { Config.say("зайди на сервер"); return true; }
-                var cn = mc.player.connection;
-                if (a.length > 1 && a[1].equalsIgnoreCase("mode") && a.length > 2) { godMode = a[2].toLowerCase(); Config.say(".god режим: " + godMode + " (effect — эффекты, creative — режим создателя, cmd — своя команда сервера)"); return true; }
-                if (a.length > 1 && a[1].equalsIgnoreCase("cmd") && a.length > 2) { godCmd = msg.substring(msg.toLowerCase().indexOf("cmd") + 4).trim().replaceFirst("^/", ""); godMode = "cmd"; Config.say(".god будет выполнять /" + godCmd + " (повторный .god / .god clear — тоже /" + godCmd + ", команды вроде /god переключаются)"); return true; }
-                boolean off = a.length > 1 && (a[1].equalsIgnoreCase("clear") || a[1].equalsIgnoreCase("off"));
-                switch (godMode) {
-                    case "creative" -> { cn.sendCommand(off ? "gamemode survival" : "gamemode creative"); }
-                    case "cmd" -> cn.sendCommand(godCmd);
-                    default -> {
-                        if (off) { cn.sendCommand("effect clear @s minecraft:resistance"); cn.sendCommand("effect clear @s minecraft:regeneration"); cn.sendCommand("effect clear @s minecraft:saturation"); }
-                        else { cn.sendCommand("effect give @s minecraft:resistance infinite 4 true"); cn.sendCommand("effect give @s minecraft:regeneration infinite 4 true"); cn.sendCommand("effect give @s minecraft:saturation infinite 0 true"); }
-                    }
+                if (mc.player == null || mc.level == null) { Config.say("зайди на сервер"); return true; }
+                if (a.length < 2 || !a[1].matches("[A-Za-z0-9_]{1,16}")) { Config.say(".tp <ник>"); return true; }
+                for (var p : mc.level.players()) if (p.getName().getString().equalsIgnoreCase(a[1])) {
+                    Config.say("§b" + p.getName().getString() + "§r: X " + (int) Math.floor(p.getX()) + "  Y " + (int) Math.floor(p.getY()) + "  Z " + (int) Math.floor(p.getZ()) + " (" + (int) p.distanceTo(mc.player) + " блоков от тебя)"); return true;
                 }
-                Config.say(off ? "§c.god выключен" : "§a.god включён§r (режим: " + godMode + ")"); return true;
+                mc.player.connection.sendCommand("data get entity " + a[1] + " Pos");
+                Config.say(a[1] + " далеко: спросил координаты у сервера (ответ ниже, нужны права оператора; числа — X, Y, Z)"); return true;
             }
             case "panic" -> { for (Module m : ModuleManager.ALL) if (m.on && !(m instanceof Mods.HudMod)) m.setOn(false); Config.say("все модули выключены"); return true; }
             case "ai" -> {
