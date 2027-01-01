@@ -1,0 +1,156 @@
+class_name World
+extends Node3D
+## Общие кирпичики уровней: материалы, коллизии, сетка путей, предметы.
+var astar := AStarGrid2D.new()
+var cell := 1.0
+var things := {}          # id -> {pos, prompt, node, radius}
+static var _mats := {}
+
+static func mat(tex: String, scale := 0.5, tint := Color.WHITE) -> StandardMaterial3D:
+	var key := "%s|%s|%s" % [tex, scale, tint]
+	if not _mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load("res://tex/%s.png" % tex)
+		m.albedo_color = tint
+		m.normal_enabled = true
+		m.normal_texture = load("res://tex/%s_n.png" % tex)
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3.ONE * scale
+		m.roughness = 0.9
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		_mats[key] = m
+	return _mats[key]
+
+static func flat(c: Color, rough := 0.8, glow := 0.0, metal := 0.0) -> StandardMaterial3D:
+	var key := "%s|%s|%s|%s" % [c, rough, glow, metal]
+	if not _mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c
+		m.roughness = rough
+		m.metallic = metal
+		if c.a < 1.0:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		if glow > 0:
+			m.emission_enabled = true
+			m.emission = c
+			m.emission_energy_multiplier = glow
+		_mats[key] = m
+	return _mats[key]
+
+func setup_grid(x0: int, z0: int, w: int, h: int, c := 1.0) -> void:
+	cell = c
+	astar.region = Rect2i(x0, z0, w, h)
+	astar.cell_size = Vector2(c, c)
+	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	astar.update()
+
+func mesh(m: Mesh, pos: Vector3, material: Material, parent: Node3D = null, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = material
+	mi.position = pos
+	mi.rotation = rot
+	(parent if parent else self).add_child(mi)
+	return mi
+
+## Брусок: pos — центр. solid = коллизия и препятствие для путей.
+func box(pos: Vector3, size: Vector3, material: Material, solid := false, parent: Node3D = null) -> MeshInstance3D:
+	var bm := BoxMesh.new()
+	bm.size = size
+	var mi := mesh(bm, pos, material, parent)
+	if solid:
+		collide(mi, size)
+	return mi
+
+func collide(n: Node3D, size: Vector3, offset := Vector3.ZERO) -> void:
+	var b := StaticBody3D.new()
+	var s := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	s.shape = sh
+	s.position = offset
+	b.add_child(s)
+	n.add_child(b)
+	block(n, size, offset, true)
+
+func block(n: Node3D, size: Vector3, offset: Vector3, solid: bool) -> void:
+	var t := global_of(n)
+	var c := t * offset
+	if c.y - size.y * 0.5 > 1.4 or c.y + size.y * 0.5 < 0.25:
+		return
+	var ex := (t.basis.x.abs() * size.x + t.basis.z.abs() * size.z) * 0.5
+	var pad := 0.25
+	for i in range(ceili((c.x - ex.x - pad) / cell), floori((c.x + ex.x + pad) / cell) + 1):
+		for j in range(ceili((c.z - ex.z - pad) / cell), floori((c.z + ex.z + pad) / cell) + 1):
+			if astar.region.has_point(Vector2i(i, j)):
+				astar.set_point_solid(Vector2i(i, j), solid)
+
+func global_of(n: Node3D) -> Transform3D:
+	var t := n.transform
+	var p := n.get_parent()
+	while p != null and p != self:
+		t = (p as Node3D).transform * t
+		p = p.get_parent()
+	return t
+
+func remove_solid(mi: MeshInstance3D) -> void:
+	block(mi, (mi.mesh as BoxMesh).size, Vector3.ZERO, false)
+	mi.queue_free()
+
+func wall(pos: Vector3, size: Vector3) -> void:   # невидимая граница
+	var n := Node3D.new()
+	n.position = pos
+	add_child(n)
+	collide(n, size)
+
+func path(a: Vector3, b: Vector3) -> Array:
+	var ia := _free(Vector2i(roundi(a.x / cell), roundi(a.z / cell)))
+	var ib := _free(Vector2i(roundi(b.x / cell), roundi(b.z / cell)))
+	var out: Array = []
+	for p in astar.get_point_path(ia, ib, true):
+		out.append(Vector3(p.x, 0, p.y))
+	return out
+
+func _free(p: Vector2i) -> Vector2i:
+	var r := astar.region
+	p = p.clamp(r.position, r.end - Vector2i.ONE)
+	for d in 8:
+		for i in range(-d, d + 1):
+			for j in range(-d, d + 1):
+				var q := p + Vector2i(i, j)
+				if r.has_point(q) and not astar.is_point_solid(q):
+					return q
+	return p
+
+func thing(id: String, pos: Vector3, prompt: String, node: Node3D = null, radius := 2.0) -> void:
+	things[id] = {"pos": pos, "prompt": prompt, "node": node, "radius": radius}
+
+func take(id: String) -> void:
+	if things.has(id):
+		if is_instance_valid(things[id].node):
+			things[id].node.queue_free()
+		things.erase(id)
+
+func label(text: String, pos: Vector3, size := 48, color := Color.WHITE, parent: Node3D = null, yaw := 0.0) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = size
+	l.pixel_size = 0.005
+	l.modulate = color
+	l.outline_size = 4
+	l.shaded = true
+	l.double_sided = false
+	l.position = pos
+	l.rotation.y = yaw
+	(parent if parent else self).add_child(l)
+	return l
+
+func omni(pos: Vector3, color: Color, energy: float, rng: float, parent: Node3D = null) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.position = pos
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = rng
+	(parent if parent else self).add_child(l)
+	return l
