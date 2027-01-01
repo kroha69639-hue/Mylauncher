@@ -32,6 +32,9 @@ var valve_seq: Array = []
 var bot := OS.get_environment("BOT") != ""
 var started := 0.0
 var bot_shot := 0
+var low := false
+var far_lights: Array = []
+var cull_t := 0.0
 signal used(id: String)
 signal advance
 signal note_closed
@@ -66,6 +69,10 @@ func _ready() -> void:
 		add_child(a)
 		sounds[n] = a
 	_build_ui()
+	var q := ConfigFile.new()
+	if q.load("user://gfx.cfg") == OK:
+		low = q.get_value("g", "low", false)
+	_apply_quality()
 	if bot:
 		started = Time.get_ticks_msec()
 		Engine.time_scale = float(OS.get_environment("SPEED")) if OS.get_environment("SPEED") != "" else 4.0
@@ -84,11 +91,58 @@ func _atmo(kind: String) -> void:
 	env.background_color = {"night": Color(0.035, 0.05, 0.095), "morning": Color(0.55, 0.45, 0.5), "menu": Color(0.035, 0.05, 0.095)}.get(kind, Color.BLACK)
 	env.ambient_light_color = {"night": Color(0.25, 0.32, 0.52), "morning": Color(0.65, 0.58, 0.62), "menu": Color(0.25, 0.32, 0.52), "cellar": Color(0.16, 0.14, 0.13)}.get(kind, Color(0.14, 0.17, 0.23))
 	env.ambient_light_energy = 1.0
+	if out:
+		var sky_mat := ShaderMaterial.new()
+		sky_mat.shader = load("res://sky.gdshader")
+		if kind == "morning":
+			sky_mat.set_shader_parameter("top", Color(0.25, 0.3, 0.5))
+			sky_mat.set_shader_parameter("horizon", Color(0.95, 0.6, 0.45))
+			sky_mat.set_shader_parameter("stars", 0.0)
+		var sky := Sky.new()
+		sky.sky_material = sky_mat
+		env.sky = sky
+		env.background_mode = Environment.BG_SKY
+		env.fog_sky_affect = 0.15
+	else:
+		env.background_mode = Environment.BG_COLOR
 	env.fog_light_color = {"night": Color(0.08, 0.1, 0.17), "morning": Color(0.6, 0.5, 0.52), "menu": Color(0.08, 0.1, 0.17), "cellar": Color(0.03, 0.02, 0.015)}.get(kind, Color(0.012, 0.016, 0.022))
 	env.fog_density = {"night": 0.018, "morning": 0.012, "menu": 0.018, "cellar": 0.055}.get(kind, 0.035)
 	sounds.wind.stop()
 	sounds.drone.stop()
 	sounds["wind" if out else "drone"].play()
+
+# ───────────────────────── скорость
+func _apply_quality() -> void:
+	var vp := get_viewport()
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.scaling_3d_scale = 0.7 if low else 1.0
+	env.glow_enabled = not low
+	sun.shadow_enabled = not low
+	sun.directional_shadow_max_distance = 35
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	if player:
+		player.light.shadow_enabled = not low
+
+func _toggle_quality(b: Button) -> void:
+	low = not low
+	b.text = "Графика: быстрая" if low else "Графика: красивая"
+	var q := ConfigFile.new()
+	q.set_value("g", "low", low)
+	q.save("user://gfx.cfg")
+	_apply_quality()
+
+## Дальние фонари выключаются — это заметно разгружает видеокарту.
+func _cache_lights() -> void:
+	far_lights = level.find_children("*", "OmniLight3D", true, false)
+
+func _cull_lights() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if not cam:
+		return
+	var reach_m := 24.0 if low else 45.0
+	for l in far_lights:
+		if is_instance_valid(l):
+			l.visible = l.global_position.distance_to(cam.global_position) < reach_m + l.omni_range
 
 # ───────────────────────── интерфейс
 func _lbl(parent: Node, size: int, anchor: int, color := Color.WHITE) -> Label:
@@ -147,13 +201,18 @@ func _build_ui() -> void:
 	ui.add_child(fade)
 	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 
-func _button(parent: Node, text: String, f: Callable) -> void:
+func _button(parent: Node, text: String, f: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(320, 48)
 	b.add_theme_font_size_override("font_size", 24)
 	b.pressed.connect(f)
 	parent.add_child(b)
+	return b
+
+func _quality_button(parent: Node) -> void:
+	var b := _button(parent, "Графика: быстрая" if low else "Графика: красивая", func(): pass)
+	b.pressed.connect(func(): _toggle_quality(b))
 
 func _panel(title: String, subtitle: String, alpha: float) -> Array:
 	var root := ColorRect.new()
@@ -178,6 +237,8 @@ func _show_menu() -> void:
 	level = Town.new()
 	add_child(level)
 	level.build()
+	level.bake([level.window_board])
+	_cache_lights()
 	var cam := Camera3D.new()
 	level.add_child(cam)
 	cam.position = Vector3(3, 2.2, -128)
@@ -190,6 +251,7 @@ func _show_menu() -> void:
 	if cfg.load(SAVE) == OK:
 		_button(p[1], "Продолжить", func(): start(cfg.get_value("s", "chapter", 0)))
 	_button(p[1], "Новая игра", func(): start(0))
+	_quality_button(p[1])
 	_button(p[1], "Выход", func(): get_tree().quit())
 	var help := Label.new()
 	help.text = "\nWASD — идти    Shift — бежать    C — присесть    F — фонарик\nE — действие    Пробел — дальше    Tab — куда идти\nEsc — пауза    F11 — весь экран"
@@ -204,6 +266,7 @@ func _pause(on: bool) -> void:
 		var p := _panel("Пауза", "Игра сохраняется в начале каждой главы.", 0.75)
 		pause_menu = p[0]
 		_button(p[1], "Продолжить", func(): _pause(false))
+		_quality_button(p[1])
 		_button(p[1], "Мышь медленнее", func(): player.sens *= 0.8)
 		_button(p[1], "Мышь быстрее", func(): player.sens *= 1.25)
 		_button(p[1], "В главное меню", func():
@@ -224,7 +287,7 @@ func _snow(parent: Node3D) -> void:
 	m.albedo_color = Color(0.7, 0.75, 0.85)
 	q.material = m
 	snow.mesh = q
-	snow.amount = 1500
+	snow.amount = 400 if low else 900
 	snow.lifetime = 6
 	snow.preprocess = 6
 	snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -267,17 +330,24 @@ func load_level(kind: String, at: Vector3, yaw: float) -> void:
 		level = Town.new()
 		add_child(level)
 		level.build(kind == "morning")
+		level.bake([level.window_board])
 		_atmo(kind)
 	else:
 		level = School.new()
 		add_child(level)
 		level.build(kind)
+		var keep: Array = level.doors.values()
+		for a in level.lamps:
+			keep.append(a[1])
+		level.bake(keep, 8.0)
 		_atmo(kind)
 		if kind == "cellar":
 			level.power(false)
 	level.process_mode = Node.PROCESS_MODE_PAUSABLE
+	_cache_lights()
 	player = Player.new()
 	level.add_child(player)
+	player.light.shadow_enabled = not low
 	player.position = at
 	player.rotation.y = yaw
 	safe_pos = at
@@ -479,6 +549,10 @@ func _bot_go(id: String) -> void:
 
 # ───────────────────────── кадр
 func _process(_dt: float) -> void:
+	cull_t -= _dt
+	if cull_t <= 0.0 and level:
+		cull_t = 0.3
+		_cull_lights()
 	if not playing or not player or get_tree().paused:
 		return
 	for k in friends:

@@ -2,6 +2,7 @@ class_name Town
 extends World
 ## Владивосток, 1 января 1997 года. Двор, улица, бухта, интернат.
 var window_board: Node3D
+static var _twosided := {}
 var crate: Node3D
 var ghost_window: Vector3 = Vector3(3.5, 4.6, -165.9)
 
@@ -26,18 +27,9 @@ func build(morning := false) -> void:
 	b.add_child(cs)
 	floor_body.add_child(b)
 	# дорога
-	box(Vector3(0, 0.005, -70), Vector3(7, 0.01, 130), mat("asphalt", 0.25))
+	street()
 	for i in range(0, 130, 6):
 		box(Vector3(0, 0.015, -8 - i), Vector3(0.15, 0.01, 2.4), flat(Color(0.75, 0.75, 0.7)))
-	for s in [-1, 1]:
-		for i in range(0, 125, 3):   # сугробы вдоль дороги
-			if (i > 39 and i < 51):
-				continue
-			var sm := SphereMesh.new()
-			sm.radius = 0.8
-			sm.height = 0.9
-			var m := mesh(sm, Vector3(s * 4.4, 0, -9 - i), snow)
-			m.scale = Vector3(0.8, randf_range(0.5, 1.0), randf_range(1.4, 2.2))
 	# ── двор
 	house(Vector3(-19, 0, 10), 24, 5, "panel", PI / 2, true)
 	house(Vector3(19, 0, 10), 24, 5, "panel2", -PI / 2, true)
@@ -89,7 +81,7 @@ func build(morning := false) -> void:
 		var x := -250.0 + i * 50
 		var m := mesh(s, Vector3(x, -30 - (i % 3) * 7, -330 - (i % 2) * 30), flat(Color(0.09, 0.11, 0.16) if not morning else Color(0.35, 0.33, 0.42), 1.0))
 		m.scale = Vector3(1, 0.8, 0.5)
-		for k in 14:
+		for k in 10:
 			box(Vector3(x + randf_range(-30, 30), randf_range(1, 16), -294 - (i % 2) * 30), Vector3(0.5, 0.5, 0.1), flat(Color(1, 0.75, 0.4), 1, 2.0))
 
 func house(pos: Vector3, w: float, floors: int, tex: String, yaw: float, doors := false) -> void:
@@ -122,8 +114,24 @@ func house(pos: Vector3, w: float, floors: int, tex: String, yaw: float, doors :
 			if randf() < 0.07:   # гирлянда
 				for k in 9:
 					box(Vector3(x - 0.6 + k * 0.15, y + 0.5 - 0.06 * sin(k), d / 2 + 0.13), Vector3(0.05, 0.05, 0.03), flat([Color.RED, Color.GREEN, Color.YELLOW, Color.CYAN][k % 4], 1, 3.0), false, root)
+	for x in [-w / 2 + 0.3, w / 2 - 0.3]:   # водостоки
+		box(Vector3(x, h / 2, d / 2 + 0.12), Vector3(0.14, h, 0.14), mat("metal", 1.0, Color(0.6, 0.62, 0.65)), false, root)
+	for i in int(w / 5):   # антенны на крыше
+		var x := -w / 2 + 2.5 + i * 5.0
+		box(Vector3(x, h + 1.0, 0), Vector3(0.05, 1.7, 0.05), flat(Color(0.08, 0.08, 0.09)), false, root)
+		for k in 3:
+			box(Vector3(x, h + 1.25 + k * 0.25, 0), Vector3(0.8 - k * 0.18, 0.03, 0.03), flat(Color(0.08, 0.08, 0.09)), false, root)
 	if doors:
 		for x in [-w / 4, w / 4]:
+			for k in 9:   # сосульки
+				var ic := CylinderMesh.new()
+				ic.top_radius = 0.025
+				ic.bottom_radius = 0.0
+				ic.height = 0.12 + (k * 7 % 5) * 0.06
+				ic.radial_segments = 5
+				ic.rings = 1
+				mesh(ic, Vector3(x - 1.0 + k * 0.25, 2.38 - ic.height / 2, d / 2 + 1.22), flat(Color(0.75, 0.85, 1.0), 0.1, 0.2, 0.3), root)
+			label("Подъезд %d" % (1 if x < 0 else 2), Vector3(x, 2.75, d / 2 + 0.06), 34, Color(0.1, 0.1, 0.12), root)
 			box(Vector3(x, 1.1, d / 2 + 0.08), Vector3(1.4, 2.2, 0.12), mat("metal", 0.7, Color(0.55, 0.42, 0.35)), false, root)
 			box(Vector3(x, 2.45, d / 2 + 0.6), Vector3(2.2, 0.14, 1.3), mat("concrete", 0.6), false, root)
 			omni(Vector3(x, 2.2, d / 2 + 0.7), Color(1, 0.75, 0.4), 1.2, 6, root)
@@ -229,9 +237,11 @@ func _extrude(root: Node3D, prof: Array, w: float, material: Material, y0: float
 			for o in order:
 				st.add_vertex(rings[side][tris[k + o]])
 	st.generate_normals()
-	var m := material.duplicate() as StandardMaterial3D
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mesh(st.commit(), Vector3.ZERO, m, root)
+	if not _twosided.has(material):
+		var m := material.duplicate() as StandardMaterial3D
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_twosided[material] = m
+	mesh(st.commit(), Vector3.ZERO, _twosided[material], root)
 
 func lamp(p: Vector3) -> void:
 	box(p + Vector3(0, 2.6, 0), Vector3(0.14, 5.2, 0.14), mat("concrete", 1.0), true)
@@ -360,7 +370,7 @@ func kiosk(p: Vector3) -> void:
 	box(p + Vector3(-1.32, 1.5, 0), Vector3(0.06, 1.1, 2.4), flat(Color(1.0, 0.85, 0.55), 0.3, 0.8))
 	for i in 7:
 		for j in 2:
-			box(p + Vector3(-1.37, 1.15 + j * 0.45, -1.0 + i * 0.33), Vector3(0.08, 0.3, 0.13), flat(Color.from_hsv(randf(), 0.7, 0.7), 0.2))
+			box(p + Vector3(-1.37, 1.15 + j * 0.45, -1.0 + i * 0.33), Vector3(0.08, 0.3, 0.13), flat(Color.from_hsv((randi() % 8) / 8.0, 0.7, 0.7), 0.2))
 	box(p + Vector3(-1.4, 0.92, 0), Vector3(0.25, 0.07, 2.6), mat("metal"))
 	label("КИОСК «ОКЕАН»\nкруглосуточно", p + Vector3(-1.34, 2.35, 0), 52, Color(1, 0.9, 0.3), null, -PI / 2)
 	omni(p + Vector3(-2, 1.9, 0), Color(1, 0.8, 0.5), 2.0, 7)
@@ -568,3 +578,101 @@ func birch(p: Vector3) -> void:
 	n.position = p
 	add_child(n)
 	collide(n, Vector3(0.3, 1.6, 0.3), Vector3(0, 0.8, 0))
+
+## Проезжая часть с колеями, тротуары, бордюры, переход, ограды, гирлянды через дорогу.
+func street() -> void:
+	var asphalt := mat("road", 1.0)
+	var road := decal_mat_road()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(8, 16)
+	for i in 10:
+		mesh(pm, Vector3(0, 0.012, 2.0 - i * 16.0), road)
+	var curb := mat("concrete", 1.0, Color(0.8, 0.82, 0.88))
+	for sx in [-1, 1]:
+		for i in 20:
+			var z := 6.0 - i * 8.0
+			if z < -4.0:
+				box(Vector3(sx * 4.15, 0.07, z), Vector3(0.26, 0.14, 7.9), curb)
+				box(Vector3(sx * 5.9, 0.018, z), Vector3(3.2, 0.012, 8.0), mat("walk", 0.4))
+		# сугробы за бордюром: длинные, неровные
+		var z := -10.0
+		while z > -140.0:
+			if not (z < -42 and z > -64) and not (z < -18 and z > -40 and randf() < 0.3):
+				var sm := SphereMesh.new()
+				sm.radius = 0.5
+				sm.height = 1.0
+				sm.radial_segments = 14
+				sm.rings = 7
+				var m := mesh(sm, Vector3(sx * 4.75, 0.0, z), mat("snow", 0.35))
+				m.scale = Vector3(randf_range(0.8, 1.3), randf_range(0.35, 0.75), randf_range(2.2, 4.0))
+			z -= randf_range(1.8, 3.0)
+	for i in 7:   # пешеходный переход у остановки
+		box(Vector3(-3.0 + i * 1.0, 0.02, -53), Vector3(0.5, 0.008, 3.0), flat(Color(0.72, 0.72, 0.68)))
+	# низкие крашеные оградки
+	var green := mat("metal", 1.0, Color(0.45, 0.7, 0.55))
+	for seg in [[-7.9, -8, -40], [7.9, -8, -40], [-7.9, -66, -96], [7.9, -50, -96]]:
+		var z: float = seg[1]
+		while z > seg[2]:
+			box(Vector3(seg[0], 0.35, z), Vector3(0.06, 0.7, 0.06), green)
+			for k in 3:
+				box(Vector3(seg[0], 0.3, z - 0.5 - k * 0.5), Vector3(0.04, 0.5, 0.04), green)
+			box(Vector3(seg[0], 0.62, z - 1.0), Vector3(0.05, 0.05, 2.0), green)
+			z -= 2.0
+	# гирлянды через улицу
+	var cols := [Color(1, 0.25, 0.2), Color(1, 0.8, 0.2), Color(0.3, 1, 0.5), Color(0.3, 0.7, 1)]
+	var bulbs: Array = [[], [], [], []]
+	for z in [-20.0, -48.0, -76.0, -104.0]:
+		box(Vector3(0, 5.0, z), Vector3(10, 0.015, 0.015), flat(Color(0.02, 0.02, 0.02)))
+		for i in 34:
+			var x := -5.0 + i * 0.3
+			bulbs[i % 4].append(Transform3D(Basis(), Vector3(x, 4.95 - 0.45 * (1.0 - pow(x / 5.0, 2)), z)))
+		box(Vector3(0, 4.55, z), Vector3(10, 0.012, 0.012), flat(Color(0.02, 0.02, 0.02)))
+	var bulb := SphereMesh.new()
+	bulb.radius = 0.06
+	bulb.height = 0.12
+	bulb.radial_segments = 6
+	bulb.rings = 3
+	for c in 4:
+		scatter(bulb, flat(cols[c], 1.0, 3.0), bulbs[c])
+	# дорожные знаки
+	for a in [[4.5, -50.0, "ПЕРЕХОД"], [-4.5, -8.0, "40"], [4.5, -130.0, "ТУПИК"]]:
+		box(Vector3(a[0], 1.2, a[1]), Vector3(0.08, 2.4, 0.08), mat("metal"), true)
+		box(Vector3(a[0], 2.5, a[1]), Vector3(0.8, 0.7, 0.05), flat(Color(0.1, 0.25, 0.75), 0.4, 0.15))
+		label(a[2], Vector3(a[0], 2.5, a[1] + 0.035), 40, Color.WHITE)
+	bus(Vector3(-2.2, 0, -84), PI)
+
+func decal_mat_road() -> StandardMaterial3D:
+	if not _mats.has("road_uv"):
+		var m := mat("road", 1.0).duplicate() as StandardMaterial3D
+		m.uv1_triplanar = false
+		m.uv1_world_triplanar = false
+		m.uv1_scale = Vector3(1, 2, 1)
+		_mats["road_uv"] = m
+	return _mats["road_uv"]
+
+## Рейсовый автобус № 31 с тёплым светом в салоне.
+func bus(p: Vector3, yaw: float) -> void:
+	var r := Node3D.new()
+	r.position = p
+	r.rotation.y = yaw
+	add_child(r)
+	var paint := flat(Color(0.78, 0.5, 0.08), 0.35, 0.0, 0.3)
+	var cream := flat(Color(0.82, 0.78, 0.65), 0.4)
+	box(Vector3(0, 0.95, 0), Vector3(2.4, 1.0, 8.6), paint, false, r)
+	box(Vector3(0, 2.8, 0), Vector3(2.4, 0.35, 8.6), cream, false, r)
+	box(Vector3(0, 3.02, 0), Vector3(2.2, 0.14, 8.2), mat("snow", 0.6), false, r)
+	box(Vector3(0, 2.04, 0), Vector3(2.3, 1.18, 8.5), flat(Color(1.0, 0.78, 0.45), 0.2, 0.55), false, r)
+	for i in 8:
+		for x in [-1.18, 1.18]:
+			box(Vector3(x, 2.04, -4.25 + i * 1.214), Vector3(0.07, 1.2, 0.12), cream, false, r)
+	for x in [-1.05, 1.05]:
+		for z in [-2.9, 2.7]:
+			var t := CylinderMesh.new()
+			t.top_radius = 0.48
+			t.bottom_radius = 0.48
+			t.height = 0.32
+			mesh(t, Vector3(x, 0.48, z), flat(Color(0.03, 0.03, 0.03), 0.95), r, Vector3(0, 0, PI / 2))
+		box(Vector3(x * 0.75, 0.75, 4.32), Vector3(0.32, 0.18, 0.04), flat(Color(1, 0.95, 0.8), 0.1, 1.5), false, r)
+		box(Vector3(x * 0.8, 0.8, -4.32), Vector3(0.25, 0.16, 0.04), flat(Color(0.8, 0.05, 0.02), 0.2, 1.2), false, r)
+	label("31  БУХТА ТИХАЯ", Vector3(0, 2.8, 4.32), 44, Color(0.1, 0.1, 0.1), r)
+	collide(r, Vector3(2.4, 2.8, 8.6), Vector3(0, 1.4, 0))

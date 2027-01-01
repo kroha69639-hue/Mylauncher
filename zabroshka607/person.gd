@@ -10,40 +10,16 @@ var speed := 1.5
 
 static var _cache := {}
 
-## Зимняя одежда: куртка, штаны, шапка.
+## Зимняя одежда: настоящие куртки и штаны с взрослых моделей, перенесённые на детский скелет.
+## [донор одежды, цвет шапки]
 const LOOK := {
-	"boy1": [Color(0.09, 0.17, 0.33), Color(0.12, 0.13, 0.16), Color(0.55, 0.07, 0.06)],
-	"boy2": [Color(0.5, 0.2, 0.04), Color(0.09, 0.09, 0.1), Color(0.07, 0.24, 0.16)],
-	"girl1": [Color(0.42, 0.05, 0.14), Color(0.1, 0.12, 0.22), Color(0.8, 0.78, 0.72)],
-	"girl2": [Color(0.08, 0.22, 0.17), Color(0.07, 0.07, 0.09), Color.TRANSPARENT],
-	"man": [Color(0.13, 0.1, 0.07), Color(0.07, 0.07, 0.08), Color(0.22, 0.17, 0.12)],
+	"boy1": ["wboy1", Color(0.55, 0.07, 0.06)],
+	"boy2": ["wboy2", Color(0.07, 0.24, 0.16)],
+	"girl1": ["wgirl1", Color(0.8, 0.78, 0.72)],
+	"girl2": ["wgirl2", Color.TRANSPARENT],
+	"man": ["wman", Color(0.16, 0.13, 0.1)],
 }
-const WINTER := """shader_type spatial;
-render_mode cull_disabled;
-uniform sampler2D tex : source_color, filter_linear_mipmap;
-uniform vec3 jacket : source_color;
-uniform vec3 pants : source_color;
-varying float h;
-varying float zip;
-void vertex() { h = COLOR.g * 2.0; zip = COLOR.b - 0.5; }
-float grain(vec2 p) { return fract(sin(dot(floor(p), vec2(12.9898, 78.233))) * 43758.5453); }
-void fragment() {
-	vec3 c = texture(tex, UV).rgb;
-	float n = 0.93 + 0.14 * grain(UV * 700.0);
-	ROUGHNESS = 0.9;
-	if (COLOR.r > 0.9) { c = vec3(0.035, 0.028, 0.022) * n; ROUGHNESS = 0.6; }
-	else if (COLOR.r > 0.8) { c = jacket * 0.25 * n; }
-	else if (COLOR.r > 0.55) { c = pants * n; }
-	else if (COLOR.r > 0.25) {
-		float q = abs(fract(h * 11.0) - 0.5) * 2.0;
-		c = jacket * n * (0.72 + 0.38 * smoothstep(0.0, 0.55, 1.0 - q));
-		if (abs(zip) < 0.007) c = vec3(0.32, 0.32, 0.34);
-		ROUGHNESS = 0.55;
-	}
-	ALBEDO = c;
-}"""
-static var _winter: Shader
-static var _meshes := {}
+static var _dressed := {}
 var winter := true
 
 static func make(k: String, winter_clothes := true) -> Person:
@@ -74,10 +50,8 @@ func _build() -> void:
 			mi.set_surface_override_material(s, mat)
 		if winter and LOOK.has(kind):
 			_dress(mi)
-	if winter and LOOK.has(kind) and LOOK[kind][2].a > 0:
-		_hat(LOOK[kind][2])
-	if winter and LOOK.has(kind):
-		_collar(LOOK[kind][2] if LOOK[kind][2].a > 0 else LOOK[kind][0].darkened(0.4))
+	if winter and LOOK.has(kind) and LOOK[kind][1].a > 0:
+		_hat(LOOK[kind][1])
 	var old := m.find_children("*", "AnimationPlayer", true, false)
 	for o in old:
 		o.queue_free()
@@ -88,152 +62,148 @@ func _build() -> void:
 	play("idle")
 	ap.seek(randf() * 2.0, true)
 
-## Превращает летнюю модель в зимнюю: раздувает вершины вокруг костей.
-func _dress(mi: MeshInstance3D) -> void:
-	if _winter == null:
-		_winter = Shader.new()
-		_winter.code = WINTER
-	var mats: Array = []
-	for s in mi.mesh.get_surface_count():
-		mats.append(mi.get_surface_override_material(s))
-	var body := -1
-	for s in mats.size():
-		if "body_color" in mats[s].albedo_texture.resource_path:
-			body = s
-	if body < 0:
-		return
-	if not _meshes.has(kind):
-		var out := ArrayMesh.new()
-		for s in mi.mesh.get_surface_count():
-			var a: Array = mi.mesh.surface_get_arrays(s)
-			var flags: int = mi.mesh.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
-			if s == body:
-				_clothe(mi, a)
-			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, flags)
-			out.surface_set_material(s, mi.mesh.surface_get_material(s))
-		_meshes[kind] = out
-	mi.mesh = _meshes[kind]
-	for s in mats.size():
-		mi.set_surface_override_material(s, mats[s])
-	var m := ShaderMaterial.new()
-	m.shader = _winter
-	m.set_shader_parameter("tex", mats[body].albedo_texture)
-	m.set_shader_parameter("jacket", LOOK[kind][0])
-	m.set_shader_parameter("pants", LOOK[kind][1])
-	mi.set_surface_override_material(body, m)
-
 func _bone_at(n: String) -> Vector3:
 	var pre := skel.get_bone_name(0).get_slice(" ", 0) + " "
 	var i := skel.find_bone(pre + n)
 	return skel.get_bone_global_rest(i).origin if i >= 0 else Vector3.ZERO
 
-func _clothe(mi: MeshInstance3D, a: Array) -> void:
+## Голова и волосы — детские, всё ниже шеи — одежда донора, подогнанная по костям.
+func _dress(mi: MeshInstance3D) -> void:
+	if not _dressed.has(kind):
+		_dressed[kind] = _tailor(mi)
+	var d: Array = _dressed[kind]
+	mi.mesh = d[0]
+	mi.skin = d[1]
+	for s in d[2].size():
+		mi.set_surface_override_material(s, d[2][s])
+
+## Для каждой кости донора: куда она переносится на нашем скелете.
+func _bone_maps(donor: Skeleton3D) -> Array:
+	var pre := skel.get_bone_name(0).get_slice(" ", 0)
+	var dpre := donor.get_bone_name(0).get_slice(" ", 0)
+	var girth := skel.get_bone_global_rest(0).origin.y / donor.get_bone_global_rest(0).origin.y
+	var out: Array = []
+	for i in donor.get_bone_count():
+		var j := i
+		var ti := -1
+		while j >= 0:
+			ti = skel.find_bone(donor.get_bone_name(j).replace(dpre, pre))
+			if ti >= 0:
+				break
+			j = donor.get_bone_parent(j)
+		ti = maxi(ti, 0)
+		var src := donor.get_bone_global_rest(j if j >= 0 else 0)
+		var dst := skel.get_bone_global_rest(ti)
+		var along := girth
+		# длина кости: до главного потомка (X — ось кости у Biped)
+		for c in donor.get_bone_children(j):
+			var cn := donor.get_bone_name(c).replace(dpre, pre)
+			var tc := skel.find_bone(cn)
+			var off := donor.get_bone_rest(c).origin
+			if tc >= 0 and off.x > 0.06 and absf(off.x) > off.length() * 0.9:
+				along = skel.get_bone_rest(tc).origin.length() / off.length()
+				break
+		var sc := Vector3(along, girth * 1.06, girth * 1.06)
+		out.append([dst * Transform3D(Basis.from_scale(sc), Vector3.ZERO) * src.affine_inverse(), ti])
+	return out
+
+func _tailor(mi: MeshInstance3D) -> Array:
+	var donor_name: String = LOOK[kind][0]
+	var donor: Node3D = load("res://chars/%s/%s.fbx" % [donor_name, donor_name]).instantiate()
+	var dsk: Skeleton3D = donor.find_children("*", "Skeleton3D", true, false)[0]
+	var dmi: MeshInstance3D = donor.find_children("*", "MeshInstance3D", true, false)[0]
+	var maps := _bone_maps(dsk)
+	var out := ArrayMesh.new()
+	var materials: Array = []
+	for s in dmi.mesh.get_surface_count():
+		if "body" in dmi.mesh.surface_get_material(s).resource_name.to_lower():
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _rebind(dmi, s, dsk, maps))
+			var m := StandardMaterial3D.new()
+			m.albedo_texture = load("res://chars/%s/body_color.png" % donor_name)
+			m.normal_enabled = true
+			m.normal_texture = load("res://chars/%s/body_normal.png" % donor_name)
+			m.roughness = 0.85
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			materials.append(m)
+	for s in mi.mesh.get_surface_count():
+		var m: StandardMaterial3D = mi.get_surface_override_material(s)
+		if not "body_color" in m.albedo_texture.resource_path:
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _rebind(mi, s, skel, []))
+			materials.append(m)
+	donor.free()
+	var skin := Skin.new()
+	for i in skel.get_bone_count():
+		skin.add_bind(i, skel.get_bone_global_rest(i).affine_inverse())
+	return [out, skin, materials]
+
+## Переводит поверхность в пространство модели с индексами костей нашего скелета.
+func _rebind(mi: MeshInstance3D, surface: int, sk: Skeleton3D, maps: Array) -> Array:
+	var a: Array = mi.mesh.surface_get_arrays(surface)
 	var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var tang: PackedFloat32Array = a[Mesh.ARRAY_TANGENT]
 	var bones: PackedInt32Array = a[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
 	var per := bones.size() / verts.size()
-	var cols := PackedColorArray()
-	cols.resize(verts.size())
-	var k := _bone_at("Head").y / 1.3      # масштаб под рост
+	var ids: Array = []
 	var binds: Array = []
-	var names: Array = []
 	for b in mi.skin.get_bind_count():
 		var n := str(mi.skin.get_bind_name(b))
-		var bi := skel.find_bone(n) if n != "" else mi.skin.get_bind_bone(b)
-		names.append(skel.get_bone_name(bi))
-		binds.append(skel.get_bone_global_rest(bi) * mi.skin.get_bind_pose(b))
-	var neck := _bone_at("Neck").y
-	var hip := _bone_at("Pelvis").y
+		var bi := sk.find_bone(n) if n != "" else mi.skin.get_bind_bone(b)
+		ids.append(bi)
+		var t := sk.get_bone_global_rest(bi) * mi.skin.get_bind_pose(b)
+		if maps.size():
+			t = maps[bi][0] * t
+		binds.append(t)
+	var new_bones := PackedInt32Array()
+	new_bones.resize(bones.size())
 	for v in verts.size():
-		var blend := Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3.ZERO)
-		var best := 0
+		var x := Vector3.ZERO
+		var y := Vector3.ZERO
+		var z := Vector3.ZERO
+		var o := Vector3.ZERO
 		for j in per:
-			var w := weights[v * per + j]
-			if w > weights[v * per + best]:
-				best = j
+			var k := v * per + j
+			var w := weights[k]
+			var bi: int = ids[bones[k]]
+			new_bones[k] = maps[bi][1] if maps.size() else bi
 			if w > 0.0:
-				var t: Transform3D = binds[bones[v * per + j]]
-				blend.basis.x += t.basis.x * w
-				blend.basis.y += t.basis.y * w
-				blend.basis.z += t.basis.z * w
-				blend.origin += t.origin * w
-		var n: String = names[bones[v * per + best]]
-		var p: Vector3 = blend * verts[v]
-		var side := "L " if " L " in n else "R "
-		var zone := 0.0
-		var zip := 1.0
-		if "Finger" in n or "Hand" in n:
-			zone = 0.85            # варежки
-			var c := _bone_at(side + "Hand").lerp(_bone_at(side + "Finger2"), 0.7)
-			p = c + (p - c) * Vector3(1.25, 1.05, 1.25)
-		elif "Foot" in n or "Toe" in n:
-			zone = 1.0             # ботинки
-			var c := _bone_at(side + "Foot")
-			p = Vector3(c.x + (p.x - c.x) * 1.22, maxf(0.0, p.y * 1.15), c.z + (p.z - c.z) * 1.12)
-		elif "Calf" in n:
-			zone = 0.7
-			p = _tube(p, _bone_at(side + "Calf"), _bone_at(side + "Foot"), 0.074 * k, 0.07 * k)
-		elif "Thigh" in n:
-			zone = 0.7 if p.y < hip - 0.05 * k else 0.4
-			p = _tube(p, _bone_at(side + "Thigh"), _bone_at(side + "Calf"), 0.098 * k, 0.076 * k)
-		elif "UpperArm" in n or "UpArm" in n:
-			zone = 0.4
-			p = _tube(p, _bone_at(side + "UpperArm"), _bone_at(side + "Forearm"), 0.082 * k, 0.066 * k)
-		elif "Forearm" in n or "ForeTwist" in n:
-			zone = 0.4
-			var e := _bone_at(side + "Hand")
-			p = _tube(p, _bone_at(side + "Forearm"), e, 0.067 * k, 0.05 * k)
-			if p.distance_to(e) < 0.065 * k:
-				zone = 0.85        # манжета
-		elif "Spine" in n or "Pelvis" in n or "Clavicle" in n or "Breast" in n or "Neck" in n:
-			if p.y < neck + 0.025 * k:
-				zone = 0.4
-				var c := Vector3(0, p.y, _bone_at("Spine1").z)
-				var d := p - c
-				var shoulder := smoothstep(neck - 0.1 * k, neck + 0.02 * k, p.y)
-				var rx := lerpf(0.158, 0.085, shoulder) * k
-				var rz := lerpf(0.128, 0.075, shoulder) * k
-				var r := sqrt(d.x * d.x / (rx * rx) + d.z * d.z / (rz * rz))
-				if r > 0.001:
-					var nr := maxf(1.0, r + 0.12)
-					p = c + d * (nr / r)
-				if p.z > c.z:
-					zip = clampf(p.x + 0.5, 0.0, 1.0)
-				if p.y < hip + 0.04 * k:
-					zone = 0.8     # резинка куртки
-		cols[v] = Color(zone, clampf(p.y / 2.0, 0.0, 1.0), zip)
-		if zone > 0.0:
-			verts[v] = blend.affine_inverse() * p
-	a[Mesh.ARRAY_VERTEX] = verts
-	a[Mesh.ARRAY_COLOR] = cols
-
-## Не даёт вершине быть ближе радиуса к кости — из шорт получаются штаны.
-func _tube(p: Vector3, a: Vector3, b: Vector3, ra: float, rb: float) -> Vector3:
-	var ab := b - a
-	var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
-	var c := a + ab * t
-	var d := p - c
-	var r := lerpf(ra, rb, t)
-	if d.length() < 0.001:
-		return p
-	return c + d.normalized() * maxf(r, d.length() + 0.012)
-
-## Воротник и шарф.
-func _collar(color: Color) -> void:
-	var at := BoneAttachment3D.new()
-	at.bone_name = skel.get_bone_name(0).get_slice(" ", 0) + " Neck"
-	skel.add_child(at)
-	var k := _bone_at("Head").y / 1.3
-	var t := TorusMesh.new()
-	t.inner_radius = 0.043 * k
-	t.outer_radius = 0.082 * k
-	var ring := MeshInstance3D.new()
-	ring.mesh = t
-	ring.material_override = World.flat(color, 1.0)
-	ring.position = Vector3(0.015, 0.005, 0)
-	ring.rotation.z = -PI / 2
-	ring.scale = Vector3(1, 1.5, 1)
-	at.add_child(ring)
+				var t: Transform3D = binds[bones[k]]
+				x += t.basis.x * w
+				y += t.basis.y * w
+				z += t.basis.z * w
+				o += t.origin * w
+		var blend := Basis(x, y, z)
+		verts[v] = blend * verts[v] + o
+		norms[v] = (blend * norms[v]).normalized()
+		var tg := (blend * Vector3(tang[v * 4], tang[v * 4 + 1], tang[v * 4 + 2])).normalized()
+		tang[v * 4] = tg.x
+		tang[v * 4 + 1] = tg.y
+		tang[v * 4 + 2] = tg.z
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = verts
+	out[Mesh.ARRAY_NORMAL] = norms
+	out[Mesh.ARRAY_TANGENT] = tang
+	out[Mesh.ARRAY_TEX_UV] = a[Mesh.ARRAY_TEX_UV]
+	out[Mesh.ARRAY_INDEX] = a[Mesh.ARRAY_INDEX]
+	if per == 8:   # оставляем 4 самые сильные кости
+		var b4 := PackedInt32Array()
+		var w4 := PackedFloat32Array()
+		for v in verts.size():
+			var order: Array = range(8)
+			order.sort_custom(func(p, q): return weights[v * 8 + p] > weights[v * 8 + q])
+			var sum := 0.0
+			for j in 4:
+				sum += weights[v * 8 + order[j]]
+			for j in 4:
+				b4.append(new_bones[v * 8 + order[j]])
+				w4.append(weights[v * 8 + order[j]] / maxf(sum, 0.001))
+		new_bones = b4
+		weights = w4
+	out[Mesh.ARRAY_BONES] = new_bones
+	out[Mesh.ARRAY_WEIGHTS] = weights
+	return out
 
 func _hat(color: Color) -> void:
 	var at := BoneAttachment3D.new()
@@ -250,7 +220,7 @@ func _hat(color: Color) -> void:
 	var cap := MeshInstance3D.new()
 	cap.mesh = sm
 	cap.material_override = World.flat(color, 1.0)
-	cap.position = Vector3(0.108 * lift, 0.012, 0)
+	cap.position = Vector3(0.093 * lift, 0.012, 0)
 	cap.rotation.z = -PI / 2
 	cap.scale = Vector3(1.08, 1.05, 0.98)
 	at.add_child(cap)
@@ -260,7 +230,7 @@ func _hat(color: Color) -> void:
 	var p := MeshInstance3D.new()
 	p.mesh = pom
 	p.material_override = World.flat(color.lightened(0.4), 1.0)
-	p.position = Vector3(0.108 * lift + 0.12, 0.012, 0)
+	p.position = Vector3(0.093 * lift + 0.12, 0.012, 0)
 	at.add_child(p)
 
 func _library() -> AnimationLibrary:

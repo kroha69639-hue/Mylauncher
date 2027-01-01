@@ -188,3 +188,39 @@ func scatter(m: Mesh, material: Material, xforms: Array, parent: Node3D = null) 
 	mi.multimesh = mm
 	mi.material_override = material
 	(parent if parent else self).add_child(mi)
+
+## Склеивает неподвижные детали в крупные куски: по одному на материал и участок.
+## Это в десятки раз меньше вызовов отрисовки.
+func bake(keep: Array, chunk := 20.0) -> void:
+	var groups := {}
+	var done: Array = []
+	_collect(self, Transform3D.IDENTITY, keep, chunk, groups, done)
+	for key in groups:
+		var st := SurfaceTool.new()
+		for e in groups[key][1]:
+			st.append_from(e[0], 0, e[1])
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = groups[key][0]
+		add_child(mi)
+	for mi in done:
+		if mi.get_child_count() == 0:
+			mi.queue_free()
+		else:
+			mi.mesh = null      # остаётся только коллизия
+
+func _collect(n: Node, t: Transform3D, keep: Array, chunk: float, groups: Dictionary, done: Array) -> void:
+	for c in n.get_children():
+		if c in keep or c is Person or c is Skeleton3D:
+			continue
+		var ct: Transform3D = t * c.transform if c is Node3D else t
+		if c is MeshInstance3D and c.mesh != null and c.material_override != null:
+			var at: Vector3 = ct.origin
+			var size: Vector3 = c.mesh.get_aabb().size
+			if maxf(size.x, size.z) < 60.0:
+				var key := "%d|%d|%d" % [c.material_override.get_instance_id(), floori(at.x / chunk), floori(at.z / chunk)]
+				if not groups.has(key):
+					groups[key] = [c.material_override, []]
+				groups[key][1].append([c.mesh, ct])
+				done.append(c)
+		_collect(c, ct, keep, chunk, groups, done)
