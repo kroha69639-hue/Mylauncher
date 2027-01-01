@@ -1,145 +1,705 @@
 class_name Town
 extends World
-## Владивосток, 1 января 1997 года. Двор, улица Тихая, бухта, заброшенное общежитие.
+## Владивосток, район бухты Тихой, 1 января 2027 года.
+## Улицы и дома — из OpenStreetMap (© участники OpenStreetMap, ODbL).
+const START := Vector3(-408, 0, -316)          # двор, откуда выходят
+const DORM := Vector3(-3.5, 0, 0.75)           # Борисенко, 102а
+const DORM_YAW := -1.920                       # фасадом на запад, к улице Борисенко
+const VIEW := 420.0
 var window_board: Node3D
+var dorm: Node3D
+var spots := {}
+var route: Array = []
+var data: Dictionary
+var still: Node3D          # готовые крупные куски, bake их не трогает
+var _named := {}           # клетка 20 м -> отрезки улиц с названием
 static var _twosided := {}
-var crate: Node3D
-var ghost_window: Vector3 = Vector3(3.5, 4.6, -165.9)
+static var _proto := {}
+
+func dw(local: Vector3) -> Vector3:      # из координат общежития в мировые
+	return DORM + local.rotated(Vector3.UP, DORM_YAW)
+
+func v3(a: Array, y := 0.0) -> Vector3:
+	return Vector3(a[0], y, a[1])
 
 func build(morning := false) -> void:
-	setup_grid(-56, -184, 113, 240)
+	seed(2027)
+	data = JSON.parse_string(FileAccess.get_file_as_string("res://city.json"))
+	setup_grid(-420, -378, 900, 780, 2.0)
+	still = Node3D.new()
+	add_child(still)
+	_ground()
+	_sea()
+	_buildings_block()
+	_fence_and_dorm()
+	spots["gate"] = dw(Vector3(9, 0, 25))
+	route = path(START, spots["gate"])
+	_plan_spots()
+	_buildings_mesh()
+	_roads()
+	_trams()
+	_lamps_and_signs()
+	_trees()
+	_yards()
+	_cars()
+	_start_yard()
+	_route_props()
+	chimneys()
+	# границы карты
+	wall(Vector3(-842, 2, 20), Vector3(2, 4, 1600))
+	wall(Vector3(950, 2, 20), Vector3(2, 4, 1600))
+	wall(Vector3(55, 2, -765), Vector3(1800, 4, 2))
+	wall(Vector3(55, 2, 805), Vector3(1800, 4, 2))
+	randomize()
+
+func finish() -> void:
+	bake([window_board, still], 48.0)
+	for mi in find_children("*", "GeometryInstance3D", true, false):
+		if mi.get_aabb().size.length() < 200.0 and mi.global_position.length() < 500.0:
+			mi.visibility_range_end = VIEW
+
+# ── расстояния
+func off_route(p: Vector3) -> float:
+	var best := 1e9
+	for i in range(0, route.size(), 3):
+		best = minf(best, Vector2(route[i].x - p.x, route[i].z - p.z).length())
+	return best
+
+func on_route(f: float) -> Vector3:
+	return route[clampi(int(f * (route.size() - 1)), 0, route.size() - 1)]
+
+func beside(f: float, dist: float) -> Vector3:
+	var i := clampi(int(f * (route.size() - 1)), 2, route.size() - 3)
+	var d: Vector3 = (route[i + 2] - route[i - 2]).normalized()
+	var s := Vector3(-d.z, 0, d.x)
+	for m in [dist, -dist, dist + 2.0, -dist - 2.0, dist + 4.0, -dist - 4.0]:
+		var p: Vector3 = route[i] + s * m
+		if _is_free(p, 1):
+			return p
+	return route[i] + s * dist
+
+func _is_free(p: Vector3, r := 0) -> bool:
+	for i in range(-r, r + 1):
+		for j in range(-r, r + 1):
+			var c := Vector2i(roundi(p.x / cell) + i, roundi(p.z / cell) + j)
+			if not astar.region.has_point(c) or astar.is_point_solid(c):
+				return false
+	return true
+
+func street_at(p: Vector3) -> String:
+	var best := 35.0
+	var name := ""
+	var k := Vector2i(floori(p.x / 40.0), floori(p.z / 40.0))
+	var at := Vector2(p.x, p.z)
+	for i in [-1, 0, 1]:
+		for j in [-1, 0, 1]:
+			for s in _named.get(k + Vector2i(i, j), []):
+				var d := Geometry2D.get_closest_point_to_segment(at, s[0], s[1]).distance_to(at)
+				if d < best:
+					best = d
+					name = s[2]
+	return name
+
+# ── земля и море
+func _ground() -> void:
 	var snow := mat("snow", 0.2)
-	var g := PlaneMesh.new()
-	g.size = Vector2(30, 30)
-	g.subdivide_width = 4
-	g.subdivide_depth = 4
-	for i in range(-3, 3):   # снег плитками, чтобы фонари освещали каждую
-		for j in range(-7, 3):
-			mesh(g, Vector3(i * 30 + 15, 0, j * 30 + 15), snow)
-	var floor_body := Node3D.new()
-	floor_body.position = Vector3(0, -0.5, -75)
-	add_child(floor_body)
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(64, 64)
+	pm.subdivide_width = 1
+	pm.subdivide_depth = 1
+	for i in range(-14, 16):
+		for j in range(-13, 14):
+			mesh(pm, Vector3(i * 64 + 32, 0, j * 64 + 32), snow, still).visibility_range_end = VIEW
 	var b := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
-	bs.size = Vector3(220, 1, 300)
+	bs.size = Vector3(2000, 1, 1800)
 	cs.shape = bs
 	b.add_child(cs)
-	floor_body.add_child(b)
-	# дорога
-	street()
-	for i in range(0, 130, 6):
-		box(Vector3(0, 0.015, -8 - i), Vector3(0.15, 0.01, 2.4), flat(Color(0.75, 0.75, 0.7)))
-	# ── двор
-	house(Vector3(-19, 0, 10), 24, 5, "panel", PI / 2, true)
-	house(Vector3(19, 0, 10), 24, 5, "panel2", -PI / 2, true)
-	house(Vector3(0, 0, 38), 30, 9, "panel3", PI, true)
-	house(Vector3(-20, 0, -30), 30, 5, "panel3", PI / 2)
-	house(Vector3(20, 0, -20), 20, 9, "panel", -PI / 2)
-	house(Vector3(-20, 0, -80), 24, 9, "panel2", PI / 2)
-	house(Vector3(-20, 0, -112), 24, 5, "panel", PI / 2)
-	house(Vector3(22, 0, -118), 26, 5, "panel3", -PI / 2)
-	garage(Vector3(-11, 0, -3))
-	swing(Vector3(8, 0, 6))
-	sandbox(Vector3(8, 0, 13))
-	bench(Vector3(-9, 0, 14), PI / 2)
-	bench(Vector3(-9, 0, 18), PI / 2)
-	fir(Vector3(0, 0, 14), true)
-	city()
-	car("zhiguli", Vector3(-9, 0, 6), 0.15, Color(0.5, 0.08, 0.07))
-	car("japan", Vector3(9.5, 0, -1), PI - 0.1, Color(0.85, 0.86, 0.88))
-	car("volga", Vector3(-10, 0, 23), PI / 2, Color(0.06, 0.07, 0.09))
-	# ── улица
-	car("buhanka", Vector3(5.8, 0, -22), 0.0, Color(0.23, 0.3, 0.2))
-	car("japan", Vector3(-2, 0, -36), PI, Color(0.12, 0.2, 0.42))
-	car("zhiguli", Vector3(5.6, 0, -62), 0.0, Color(0.8, 0.72, 0.45))
-	car("japan", Vector3(-5.8, 0, -92), 0.05, Color(0.4, 0.05, 0.1))
-	car("volga", Vector3(2, 0, -103), 0.0, Color(0.7, 0.72, 0.7))
-	kiosk(Vector3(8, 0, -46))
-	bus_stop(Vector3(-7, 0, -58))
-	for i in 9:
-		lamp(Vector3(5.0 if i % 2 == 0 else -5.0, 0, -6 - i * 14))
-	for p in [Vector3(-9,0,-44), Vector3(-11,0,-70), Vector3(12,0,-36), Vector3(-9,0,-98), Vector3(11,0,-104), Vector3(-13,0,-135), Vector3(14,0,-138), Vector3(-6,0,-140)]:
-		fir(p, false)
-	bay(Vector3(0, 0, -82))
-	# ── забор и интернат
-	for i in range(-65, 37):
-		if i == 9 or i == 10:
-			continue     # дыра в заборе
-		var tin := mat("metal", 0.5, Color(0.62, 0.72, 0.8) if posmod(i, 7) else Color(0.7, 0.5, 0.4))
-		box(Vector3(i * 0.8, 1.0, -146), Vector3(0.79, 2.0 + 0.06 * posmod(i, 3), 0.05), tin, true)
-		for k in 3:
-			box(Vector3(i * 0.8 - 0.26 + k * 0.26, 1.0, -145.955), Vector3(0.07, 2.0, 0.035), tin)
-	box(Vector3(-11.2, 1.5, -145.93), Vector3(82, 0.12, 0.06), mat("wood", 0.7))
-	label("СТОЙ! ОПАСНАЯ ЗОНА", Vector3(-2, 1.4, -145.9), 60, Color(0.8, 0.1, 0.1))
-	school()
-	chimneys()
-	signs()
-	# границы
-	wall(Vector3(-52, 2, -65), Vector3(1, 4, 240))
-	wall(Vector3(29, 2, -65), Vector3(1, 4, 240))
-	wall(Vector3(-11, 2, 43), Vector3(84, 4, 1))
-	for i in 11:   # сопки с огоньками
-		var s := SphereMesh.new()
-		s.radius = 60
-		s.height = 120
-		var x := -250.0 + i * 50
-		var m := mesh(s, Vector3(x, -30 - (i % 3) * 7, -330 - (i % 2) * 30), flat(Color(0.09, 0.11, 0.16) if not morning else Color(0.35, 0.33, 0.42), 1.0))
-		m.scale = Vector3(1, 0.8, 0.5)
-		for k in 10:
-			box(Vector3(x + randf_range(-30, 30), randf_range(1, 16), -294 - (i % 2) * 30), Vector3(0.5, 0.5, 0.1), flat(Color(1, 0.75, 0.4), 1, 2.0))
+	b.position = Vector3(60, -0.5, 20)
+	still.add_child(b)
 
-func house(pos: Vector3, w: float, floors: int, tex: String, yaw: float, doors := false) -> void:
-	var root := Node3D.new()
-	root.position = pos
-	root.rotation.y = yaw
-	add_child(root)
-	var h := floors * 2.8 + 0.8
-	var d := 9.0
-	box(Vector3(0, h / 2, 0), Vector3(w, h, d), mat(tex, 0.36), true, root)
-	box(Vector3(0, h + 0.1, 0), Vector3(w + 0.4, 0.25, d + 0.4), mat("snow", 0.3), false, root)
-	box(Vector3(0, 0.4, 0), Vector3(w + 0.1, 0.8, d + 0.1), mat("concrete", 0.5), false, root)
-	var frame := flat(Color(0.82, 0.8, 0.74))
-	var dark := flat(Color(0.05, 0.07, 0.11), 0.1, 0.0, 0.5)
-	var lit := [flat(Color(1.0, 0.72, 0.35), 1, 1.3), flat(Color(0.95, 0.85, 0.55), 1, 1.1), flat(Color(0.45, 0.62, 1.0), 1, 0.9)]
-	var n := int((w - 2) / 2.6)
-	for f in floors:
+func _sea() -> void:
+	var pts := PackedVector2Array()
+	for p in data.coast:
+		pts.append(Vector2(p[0], p[1]))
+	pts.append(Vector2(2100, 1200))
+	pts.append(Vector2(470, 1200))
+	var tris := Geometry2D.triangulate_polygon(pts)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in tris:
+		st.set_normal(Vector3.UP)
+		st.add_vertex(Vector3(pts[i].x, 0.06, pts[i].y))
+	if tris.size():
+		var m := flat(Color(0.03, 0.07, 0.12), 0.08, 0.0, 0.7).duplicate() as StandardMaterial3D
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mesh(st.commit(), Vector3.ZERO, m, still)
+
+# ── дома
+func _poly(b: Dictionary) -> PackedVector2Array:
+	var p := PackedVector2Array()
+	for q in b.p:
+		p.append(Vector2(q[0], q[1]))
+	return p
+
+func block_poly(poly: PackedVector2Array, pad := 0.6) -> void:
+	var lo := poly[0]
+	var hi := poly[0]
+	for p in poly:
+		lo = lo.min(p)
+		hi = hi.max(p)
+	for i in range(floori((lo.x - pad) / cell), ceili((hi.x + pad) / cell) + 1):
+		for j in range(floori((lo.y - pad) / cell), ceili((hi.y + pad) / cell) + 1):
+			var c := Vector2i(i, j)
+			if not astar.region.has_point(c):
+				continue
+			var at := Vector2(i, j) * cell
+			var solid := Geometry2D.is_point_in_polygon(at, poly)
+			for k in poly.size():
+				if solid:
+					break
+				solid = Geometry2D.get_closest_point_to_segment(at, poly[k - 1], poly[k]).distance_to(at) < pad
+			if solid:
+				astar.set_point_solid(c, true)
+
+func _buildings_block() -> void:
+	var faces := {}
+	for b in data.buildings:
+		var poly := _poly(b)
+		block_poly(poly)
+		var h: float = _height(b)
+		var key := Vector2i(floori(poly[0].x / 64.0), floori(poly[0].y / 64.0))
+		if not faces.has(key):
+			faces[key] = PackedVector3Array()
+		for i in poly.size():
+			var a := Vector3(poly[i - 1].x, 0, poly[i - 1].y)
+			var c := Vector3(poly[i].x, 0, poly[i].y)
+			var up := Vector3(0, h, 0)
+			faces[key].append_array(PackedVector3Array([a, c, c + up, a, c + up, a + up]))
+	for key in faces:
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var sh := ConcavePolygonShape3D.new()
+		sh.backface_collision = true
+		sh.set_faces(faces[key])
+		cs.shape = sh
+		body.add_child(cs)
+		still.add_child(body)
+
+func _height(b: Dictionary) -> float:
+	if b.k == "garage":
+		return 2.6
+	return float(b.f) * 2.8 + 0.6
+
+func _facade(name: String) -> StandardMaterial3D:
+	var key := "facade|" + name
+	if not _mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load("res://tex/%s.png" % name)
+		m.normal_enabled = true
+		m.normal_texture = load("res://tex/%s_n.png" % name)
+		m.emission_enabled = true
+		m.emission = Color.BLACK
+		m.emission_texture = load("res://tex/%s_e.png" % name)
+		m.emission_energy_multiplier = 1.3
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.roughness = 0.92
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		_mats[key] = m
+	return _mats[key]
+
+func _tool(groups: Dictionary, key: String, material: Material) -> SurfaceTool:
+	if not groups.has(key):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		groups[key] = [st, material]
+	return groups[key][0]
+
+func _commit(groups: Dictionary, tangents := true) -> void:
+	for key in groups:
+		var st: SurfaceTool = groups[key][0]
+		if tangents:
+			st.generate_tangents()
+		var mi := mesh(st.commit(), Vector3.ZERO, groups[key][1], still)
+		mi.visibility_range_end = VIEW + 60.0
+
+func _quad(st: SurfaceTool, v: Array, uv: Array, n: Vector3) -> void:
+	for i in [0, 1, 2, 0, 2, 3]:
+		st.set_normal(n)
+		st.set_uv(uv[i])
+		st.add_vertex(v[i])
+
+func _buildings_mesh() -> void:
+	var groups := {}
+	var styles := ["f_gray", "f_blue", "f_beige", "f_gray", "f_white", "f_brick"]
+	var roof := mat("snow", 0.15, Color(0.8, 0.82, 0.9))
+	var shed := mat("brick", 0.5, Color(0.95, 0.85, 0.8))
+	var near_done := 0
+	for b in data.buildings:
+		var poly := _poly(b)
+		var h := _height(b)
+		var k := "%d,%d" % [floori(poly[0].x / 96.0), floori(poly[0].y / 96.0)]
+		var style: String = styles[int(b.id) % styles.size()]
+		if b.f <= 2:
+			style = "f_brick" if int(b.id) % 2 else "f_white"
+		var wall_mat: Material = _facade(style)
+		if b.k == "garage":
+			wall_mat = shed
+		elif b.k == "ruin":
+			wall_mat = mat("silicate", 0.4, Color(0.55, 0.52, 0.5))
+		var st := _tool(groups, k + ("g" if b.k == "garage" else ("r" if b.k == "ruin" else style)), wall_mat)
+		var area := 0.0
+		for i in poly.size():
+			area += poly[i - 1].cross(poly[i])
+		var shift := float(int(b.id) % 4) / 4.0
+		for i in poly.size():
+			var a := poly[i - 1]
+			var c := poly[i]
+			var len := a.distance_to(c)
+			if len < 0.2:
+				continue
+			var d := (c - a) / len
+			var n := Vector3(d.y, 0, -d.x) * (1.0 if area > 0 else -1.0)
+			var u := maxf(1.0, roundf(len / 3.0)) / 4.0 if len > 2.0 else len / 12.0
+			var vv := float(b.f) / 4.0
+			_quad(st, [Vector3(a.x, 0.6, a.y), Vector3(c.x, 0.6, c.y), Vector3(c.x, h, c.y), Vector3(a.x, h, a.y)],
+				[Vector2(shift, vv), Vector2(shift + u, vv), Vector2(shift + u, 0), Vector2(shift, 0)], n)
+			_quad(_tool(groups, k + "base", mat("concrete", 0.5, Color(0.5, 0.48, 0.46))), [Vector3(a.x, 0, a.y), Vector3(c.x, 0, c.y), Vector3(c.x, 0.6, c.y), Vector3(a.x, 0.6, a.y)],
+				[Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN], n)
+		var tris := Geometry2D.triangulate_polygon(poly)
+		var rt := _tool(groups, k + "roof", roof)
+		for i in tris:
+			rt.set_normal(Vector3.UP)
+			rt.set_uv(poly[i] * 0.1)
+			rt.add_vertex(Vector3(poly[i].x, h + 0.02, poly[i].y))
+		var centre := Vector2.ZERO
+		for p in poly:
+			centre += p / poly.size()
+		var at := Vector3(centre.x, 0, centre.y)
+		if b.k == "house" and b.f > 2 and off_route(at) < 60.0 and near_done < 60:
+			near_done += 1
+			_entrances(poly, area, h, b.a)
+	var two: StandardMaterial3D = roof.duplicate()
+	two.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for key in groups:
+		if key.ends_with("roof"):
+			groups[key][1] = two
+		elif groups[key][1] is StandardMaterial3D:
+			var m: StandardMaterial3D = groups[key][1]
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_commit(groups)
+
+## Подъезды, козырьки, свет и адрес на домах вдоль пути.
+func _entrances(poly: PackedVector2Array, area: float, h: float, addr: String) -> void:
+	var best := -1
+	var score := 1e9
+	for i in poly.size():
+		var a := poly[i - 1]
+		var c := poly[i]
+		if a.distance_to(c) < 10.0:
+			continue
+		var m := (a + c) / 2
+		var s := off_route(Vector3(m.x, 0, m.y))
+		if s < score:
+			score = s
+			best = i
+	if best < 0:
+		return
+	var a := poly[best - 1]
+	var c := poly[best]
+	var len := a.distance_to(c)
+	var d := (c - a) / len
+	var n2 := Vector2(d.y, -d.x) * (1.0 if area > 0 else -1.0)
+	var n := Vector3(n2.x, 0, n2.y)
+	var yaw := atan2(n.x, n.z)
+	var count := maxi(1, int(len / 18.0))
+	for i in count:
+		var q := a.lerp(c, (i + 0.5) / count)
+		var r := Node3D.new()
+		r.position = Vector3(q.x, 0, q.y)
+		r.rotation.y = yaw
+		add_child(r)
+		box(Vector3(0, 1.1, 0.08), Vector3(1.4, 2.2, 0.12), mat("metal", 0.7, Color(0.55, 0.42, 0.35)), false, r)
+		box(Vector3(0, 2.45, 0.6), Vector3(2.2, 0.14, 1.3), mat("concrete", 0.6), false, r)
+		box(Vector3(0, 2.57, 0.6), Vector3(2.15, 0.1, 1.25), mat("snow", 0.8), false, r)
+		if off_route(r.position) < 30.0:
+			omni(Vector3(0, 2.2, 0.7), Color(1, 0.75, 0.4), 1.2, 6, r)
+	if addr != "":
+		var q := a.lerp(c, 0.06)
+		var p := Vector3(q.x, 2.6, q.y) + n * 0.12
+		var tx := addr.replace("улица ", "ул. ").replace(" улица", " ул.")
+		var plate := box(p, Vector3(clampf(tx.length() * 0.13, 1.0, 3.6), 0.4, 0.05), flat(Color(0.07, 0.14, 0.42), 0.5, 0.25))
+		plate.rotation.y = yaw
+		label(tx, p + n * 0.035, 38, Color.WHITE, null, yaw)
+
+# ── общежитие и забор
+func _fence_and_dorm() -> void:
+	var others: Array = []
+	for b in data.buildings:
+		others.append(_poly(b))
+	dorm = Node3D.new()
+	dorm.position = DORM
+	dorm.rotation.y = DORM_YAW
+	add_child(dorm)
+	cur = dorm
+	no_block = true
+	school()
+	for x in [-18.0, 6.0, 28.0]:   # холодный лунный свет на фасаде
+		omni(Vector3(x, 8.0, 19.0), Color(0.5, 0.62, 0.9), 1.3, 22)
+	no_block = false
+	cur = null
+	var rect := PackedVector2Array()
+	for p in [Vector3(-39.5, 0, -8), Vector3(39.5, 0, -8), Vector3(39.5, 0, 8), Vector3(-30, 0, 8), Vector3(-30, 0, 12), Vector3(-39.5, 0, 12)]:
+		var w := dw(p)
+		rect.append(Vector2(w.x, w.z))
+	block_poly(rect, 0.4)
+	# жестяной забор с дырой
+	var corners := [Vector3(-52, 0, -15), Vector3(47, 0, -15), Vector3(47, 0, 22), Vector3(-52, 0, 22)]
+	for s in 4:
+		var a: Vector3 = corners[s]
+		var b: Vector3 = corners[(s + 1) % 4]
+		var n := int(a.distance_to(b) / 0.8)
 		for i in n:
-			var x := -w / 2 + 2.0 + i * (w - 4) / maxf(1, n - 1)
-			var y := 2.3 + f * 2.8
-			var glass: Material = lit[randi() % 3] if randf() < 0.2 else dark
-			box(Vector3(x, y, d / 2 + 0.03), Vector3(1.4, 1.35, 0.06), frame, false, root)
-			box(Vector3(x, y, d / 2 + 0.07), Vector3(1.22, 1.17, 0.04), glass, false, root)
-			box(Vector3(x, y, d / 2 + 0.1), Vector3(0.07, 1.17, 0.03), frame, false, root)
-			box(Vector3(x + 0.31, y + 0.25, d / 2 + 0.1), Vector3(0.6, 0.06, 0.03), frame, false, root)
-			box(Vector3(x, y - 0.72, d / 2 + 0.14), Vector3(1.5, 0.07, 0.25), flat(Color(0.75, 0.78, 0.85)), false, root)
-			if i % 3 == 1 and f > 0:   # балкон
-				box(Vector3(x, y - 0.95, d / 2 + 0.55), Vector3(2.0, 0.12, 1.05), mat("concrete", 0.6), false, root)
-				box(Vector3(x, y - 0.45, d / 2 + 1.05), Vector3(2.0, 0.9, 0.08), mat("metal", 0.8, Color(0.6, 0.75, 0.8)), false, root)
-			if randf() < 0.07:   # гирлянда
-				for k in 9:
-					box(Vector3(x - 0.6 + k * 0.15, y + 0.5 - 0.06 * sin(k), d / 2 + 0.13), Vector3(0.05, 0.05, 0.03), flat([Color.RED, Color.GREEN, Color.YELLOW, Color.CYAN][k % 4], 1, 3.0), false, root)
-	for x in [-w / 2 + 0.3, w / 2 - 0.3]:   # водостоки
-		box(Vector3(x, h / 2, d / 2 + 0.12), Vector3(0.14, h, 0.14), mat("metal", 1.0, Color(0.6, 0.62, 0.65)), false, root)
-	for i in int(w / 5):   # антенны на крыше
-		var x := -w / 2 + 2.5 + i * 5.0
-		box(Vector3(x, h + 1.0, 0), Vector3(0.05, 1.7, 0.05), flat(Color(0.08, 0.08, 0.09)), false, root)
-		for k in 3:
-			box(Vector3(x, h + 1.25 + k * 0.25, 0), Vector3(0.8 - k * 0.18, 0.03, 0.03), flat(Color(0.08, 0.08, 0.09)), false, root)
-	if doors:
-		for x in [-w / 4, w / 4]:
-			for k in 9:   # сосульки
-				var ic := CylinderMesh.new()
-				ic.top_radius = 0.025
-				ic.bottom_radius = 0.0
-				ic.height = 0.12 + (k * 7 % 5) * 0.06
-				ic.radial_segments = 5
-				ic.rings = 1
-				mesh(ic, Vector3(x - 1.0 + k * 0.25, 2.38 - ic.height / 2, d / 2 + 1.22), flat(Color(0.75, 0.85, 1.0), 0.1, 0.2, 0.3), root)
-			label("Подъезд %d" % (1 if x < 0 else 2), Vector3(x, 2.75, d / 2 + 0.06), 34, Color(0.1, 0.1, 0.12), root)
-			box(Vector3(x, 1.1, d / 2 + 0.08), Vector3(1.4, 2.2, 0.12), mat("metal", 0.7, Color(0.55, 0.42, 0.35)), false, root)
-			box(Vector3(x, 2.45, d / 2 + 0.6), Vector3(2.2, 0.14, 1.3), mat("concrete", 0.6), false, root)
-			omni(Vector3(x, 2.2, d / 2 + 0.7), Color(1, 0.75, 0.4), 1.2, 6, root)
+			var l := a.lerp(b, (i + 0.5) / n)
+			if s == 2 and l.x > 6.0 and l.x < 12.5:
+				continue
+			var w := dw(l)
+			var inside := false
+			for poly in others:
+				if absf(poly[0].x - w.x) < 60.0 and Geometry2D.is_point_in_polygon(Vector2(w.x, w.z), poly):
+					inside = true
+					break
+			if inside:
+				continue
+			var yaw := DORM_YAW + (0.0 if s % 2 == 0 else PI / 2)
+			var r := Node3D.new()
+			r.position = w
+			r.rotation.y = yaw
+			add_child(r)
+			var tin := mat("metal", 0.5, Color(1.5, 1.75, 2.0) if i % 7 else Color(1.9, 1.3, 1.0))
+			var panel := box(Vector3(0, 1.0, 0), Vector3(0.81, 2.0 + 0.06 * (i % 3), 0.05), tin, false, r)
+			no_block = true
+			collide(panel, Vector3(0.85, 2.2, 0.2))
+			no_block = false
+			for k in 3:
+				box(Vector3(-0.26 + k * 0.26, 1.0, 0.045), Vector3(0.07, 2.0, 0.035), tin, false, r)
+			var c := Vector2i(roundi(w.x / cell), roundi(w.z / cell))
+			if astar.region.has_point(c):
+				astar.set_point_solid(c, true)
+	var sign_at := dw(Vector3(0, 1.4, 22.1))
+	label("СТОЙ! АВАРИЙНОЕ ЗДАНИЕ", sign_at, 60, Color(0.8, 0.1, 0.1), null, DORM_YAW)
+	spots["window"] = dw(Vector3(11.5, 0, 8.6))
+	spots["sill"] = dw(Vector3(11.5, 0, 8.1))
+	spots["crate"] = dw(Vector3(-44, 0, 9))
+	spots["ghost"] = dw(Vector3(3.7, 3.9, 7.8))
+	spots["end"] = dw(Vector3(3.0, 0.1, 18))
+
+func _plan_spots() -> void:
+	spots["start"] = START
+	spots["kiosk"] = beside(0.3, 4.0)
+	spots["stop"] = beside(0.52, 4.0)
+	spots["walk"] = on_route(0.64)
+	spots["yardman"] = beside(0.78, 2.0)
+
+# ── дороги
+func _roads() -> void:
+	var groups := {}
+	var main_mat := decal_mat("road")
+	main_mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	main_mat.albedo_color = Color(0.66, 0.65, 0.68)
+	var side_mat := mat("walk", 0.4, Color(0.82, 0.84, 0.92))
+	var path_mat := mat("snow", 0.6, Color(0.66, 0.67, 0.74))
+	var cross := flat(Color(0.72, 0.72, 0.68))
+	for r in data.roads:
+		var w: float = r.w
+		var big := w >= 6.0
+		var y := 0.015 + w * 0.0035
+		var m: Material = main_mat if big else (side_mat if w >= 3.0 else path_mat)
+		var run := 0.0
+		for i in range(1, r.p.size()):
+			var a := v3(r.p[i - 1], y)
+			var b := v3(r.p[i], y)
+			var len := a.distance_to(b)
+			if len < 0.05:
+				continue
+			var d := (b - a) / len
+			var s := Vector3(-d.z, 0, d.x) * w / 2
+			var key := "%d,%d,%d" % [floori(a.x / 96.0), floori(a.z / 96.0), int(w >= 3.0) + int(big)]
+			var st := _tool(groups, key, m)
+			var a2 := a - d * minf(w * 0.25, 1.5)
+			var b2 := b + d * minf(w * 0.25, 1.5)
+			_quad(st, [a2 - s, b2 - s, b2 + s, a2 + s], [Vector2(0, run / 16.0), Vector2(0, (run + len) / 16.0), Vector2(1, (run + len) / 16.0), Vector2(1, run / 16.0)], Vector3.UP)
+			run += len
+			if r.n != "":
+				var seg := [Vector2(a.x, a.z), Vector2(b.x, b.z), String(r.n)]
+				var steps := int(len / 20.0) + 1
+				for k in steps + 1:
+					var q := a.lerp(b, float(k) / steps)
+					var cellk := Vector2i(floori(q.x / 40.0), floori(q.z / 40.0))
+					if not _named.has(cellk):
+						_named[cellk] = []
+					if not _named[cellk].has(seg):
+						_named[cellk].append(seg)
+	for key in groups:
+		var two: StandardMaterial3D = groups[key][1].duplicate()
+		two.cull_mode = BaseMaterial3D.CULL_DISABLED
+		groups[key][1] = two
+	_commit(groups)
+
+func _trams() -> void:
+	var groups := {}
+	var rail := mat("metal", 1.0, Color(0.85, 0.85, 0.9))
+	var best := 1e9
+	var spot := Vector3.ZERO
+	var dir := Vector3.FORWARD
+	for line in data.trams:
+		for i in range(1, line.size()):
+			var a := v3(line[i - 1], 0.09)
+			var b := v3(line[i], 0.09)
+			var len := a.distance_to(b)
+			if len < 0.1:
+				continue
+			var d := (b - a) / len
+			var s := Vector3(-d.z, 0, d.x)
+			for o in [-0.76, 0.76]:
+				var st := _tool(groups, "%d,%d" % [floori(a.x / 96.0), floori(a.z / 96.0)], rail)
+				_quad(st, [a + s * (o - 0.06), b + s * (o - 0.06), b + s * (o + 0.06), a + s * (o + 0.06)], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN], Vector3.UP)
+			if len > 16.0 and a.length() < best:
+				best = a.length()
+				spot = a.lerp(b, 0.5)
+				dir = d
+	_commit(groups)
+	if best < 1e9:    # трамвай на путях
+		bus(Vector3(spot.x, 0, spot.z), atan2(dir.x, dir.z), "ТРАМВАЙ 7", Color(0.6, 0.08, 0.06))
+
+# ── фонари и таблички с названиями улиц
+func _lamps_and_signs() -> void:
+	var blue := flat(Color(0.07, 0.14, 0.42), 0.5, 0.25)
+	var signs: Array = []
+	var lamps: Array = []
+	for r in data.roads:
+		if r.w < 4.0 or (r.n == "" and off_route(v3(r.p[0])) > 40.0):
+			continue
+		var run := 10.0
+		var run_sign := 50.0
+		for i in range(1, r.p.size()):
+			var a := v3(r.p[i - 1])
+			var b := v3(r.p[i])
+			var len := a.distance_to(b)
+			if len < 0.1:
+				continue
+			var d := (b - a) / len
+			var s := Vector3(-d.z, 0, d.x)
+			while run < len:
+				var p: Vector3 = a + d * run + s * (r.w / 2 + 0.9)
+				run += 34.0
+				if _is_free(p) and not lamps.any(func(q): return q.distance_to(p) < 20.0):
+					var lit := off_route(p) < 22.0
+					if r.n != "" or lit:
+						lamps.append(p)
+						lamp(p, lit, -s)
+			run -= len
+			while run_sign < len:
+				var p: Vector3 = a + d * run_sign - s * (r.w / 2 + 1.2)
+				run_sign += 150.0
+				if r.n == "" or not _is_free(p) or signs.any(func(q): return q.distance_to(p) < 45.0):
+					continue
+				signs.append(p)
+				var yaw := atan2(-d.z, d.x)
+				box(p + Vector3(0, 1.3, 0), Vector3(0.08, 2.6, 0.08), mat("metal"))
+				var tx: String = r.n.replace("улица ", "ул. ").replace(" улица", " ул.")
+				var plate := box(p + Vector3(0, 2.75, 0), Vector3(clampf(tx.length() * 0.13, 1.2, 3.4), 0.44, 0.06), blue)
+				plate.rotation.y = yaw
+				var n := Vector3(sin(yaw), 0, cos(yaw))
+				label(tx, p + Vector3(0, 2.75, 0) + n * 0.036, 44, Color.WHITE, null, yaw)
+				label(tx, p + Vector3(0, 2.75, 0) - n * 0.036, 44, Color.WHITE, null, yaw + PI)
+			run_sign -= len
+
+# ── деревья
+func _tree_proto(kind: String) -> Array:
+	if _proto.has(kind):
+		return _proto[kind]
+	var out: Array = []
+	var st := SurfaceTool.new()
+	var bm := BoxMesh.new()
+	if kind == "bare":
+		bm.size = Vector3.ONE
+		st.append_from(bm, 0, Transform3D(Basis.from_scale(Vector3(0.16, 4.6, 0.16)), Vector3(0, 2.3, 0)))
+		for k in 14:
+			var a := k * 2.4
+			var y := 2.0 + k * 0.2
+			var d := Vector3(cos(a), 0.7 + (k % 3) * 0.25, sin(a)).normalized()
+			var l := 1.7 - k * 0.07
+			st.append_from(bm, 0, Transform3D(Basis.looking_at(d).scaled_local(Vector3(0.045, 0.045, l)), Vector3(0, y, 0) + d * l / 2))
+		out.append([st.commit(), flat(Color(0.17, 0.14, 0.13))])
+	else:
+		bm.size = Vector3(0.18, 4.4, 0.18)
+		st.append_from(bm, 0, Transform3D(Basis(), Vector3(0, 2.2, 0)))
+		out.append([st.commit(), flat(Color(0.16, 0.12, 0.09))])
+		var nd := SurfaceTool.new()
+		var card := _bough()
+		for t in 9:
+			var f := t / 8.0
+			var ln := lerpf(1.9, 0.45, f)
+			for i in 6:
+				var a := i * TAU / 6 + t * 0.9
+				var dir := Vector3(cos(a), f * 0.3 - 0.1, sin(a)).normalized()
+				var side := dir.cross(Vector3.UP).normalized()
+				nd.append_from(card, 0, Transform3D(Basis(dir * ln, side.cross(dir).normalized() * ln, side * ln), Vector3(0, 0.6 + f * 4.0, 0)))
+		out.append([nd.commit(), decal_mat("fir", Color(0.62, 0.75, 0.75), true)])
+	_proto[kind] = out
+	return out
+
+func _trees() -> void:
+	var chunks := {}
+	for a in data.areas:
+		if not a.k in ["wood", "scrub"]:
+			continue
+		var poly := _poly(a)
+		var lo := poly[0]
+		var hi := poly[0]
+		for p in poly:
+			lo = lo.min(p)
+			hi = hi.max(p)
+		var step := 9.0 if a.k == "wood" else 13.0
+		var x := lo.x
+		while x < hi.x:
+			var z := lo.y
+			while z < hi.y:
+				var q := Vector2(x + randf_range(-3, 3), z + randf_range(-3, 3))
+				var at := Vector3(q.x, 0, q.y)
+				if Geometry2D.is_point_in_polygon(q, poly) and _is_free(at) and off_route(at) > 5.0:
+					var kind := "fir" if randf() < 0.16 else "bare"
+					var key := [floori(q.x / 128.0), floori(q.y / 128.0), kind]
+					if not chunks.has(key):
+						chunks[key] = []
+					chunks[key].append(Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3.ONE * randf_range(0.7, 1.35)), at))
+				z += step
+			x += step
+	for key in chunks:
+		var centre := Vector3(key[0] * 128.0 + 64.0, 0, key[1] * 128.0 + 64.0)
+		var shifted: Array = []
+		for t in chunks[key]:
+			shifted.append(Transform3D(t.basis, t.origin - centre))
+		for part in _tree_proto(key[2]):
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = part[0]
+			mm.instance_count = shifted.size()
+			for i in shifted.size():
+				mm.set_instance_transform(i, shifted[i])
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			mi.material_override = part[1]
+			mi.position = centre
+			mi.visibility_range_end = 260.0
+			still.add_child(mi)
+
+# ── дворы, машины
+func _mid(poly: PackedVector2Array) -> Vector3:
+	var c := Vector2.ZERO
+	for p in poly:
+		c += p / poly.size()
+	return Vector3(c.x, 0, c.y)
+
+func _yards() -> void:
+	var n := 0
+	for a in data.areas:
+		var at := _mid(_poly(a))
+		if a.k == "playground" and off_route(at) < 130.0 and _is_free(at, 2) and n < 14:
+			n += 1
+			if n % 2:
+				swing(at)
+			else:
+				sandbox(at)
+				bench(at + Vector3(2.4, 0, 0), PI / 2)
+		elif a.k == "pitch" and off_route(at) < 200.0:
+			var poly := _poly(a)
+			for i in poly.size():
+				var p := Vector3(poly[i - 1].x, 0, poly[i - 1].y)
+				var q := Vector3(poly[i].x, 0, poly[i].y)
+				var board := box((p + q) / 2 + Vector3(0, 0.5, 0), Vector3(0.1, 1.0, p.distance_to(q)), mat("wood", 0.8, Color(0.8, 0.85, 1.0)))
+				board.rotation.y = atan2(q.x - p.x, q.z - p.z)
+
+func _cars() -> void:
+	var paint := [Color(0.85, 0.86, 0.88), Color(0.05, 0.05, 0.06), Color(0.45, 0.46, 0.5), Color(0.1, 0.2, 0.4), Color(0.5, 0.07, 0.08), Color(0.2, 0.3, 0.22)]
+	var list: Array = []
+	for a in data.areas:
+		if a.k == "parking":
+			var poly := _poly(a)
+			var mid := _mid(poly)
+			var best := 0.0
+			var dir := Vector2.RIGHT
+			for i in poly.size():
+				if poly[i - 1].distance_to(poly[i]) > best:
+					best = poly[i - 1].distance_to(poly[i])
+					dir = (poly[i] - poly[i - 1]).normalized()
+			var count := clampi(int(best / 3.4), 1, 5)
+			for i in count:
+				var p := mid + Vector3(dir.x, 0, dir.y) * (i - (count - 1) / 2.0) * 3.0
+				if _is_free(p) and off_route(p) > 3.5:
+					list.append([off_route(p), p, atan2(dir.x, dir.y) + PI / 2])
+	list.sort_custom(func(a, b): return a[0] < b[0])
+	for i in mini(list.size(), 130):
+		car("japan" if i % 5 else ("buhanka" if i % 10 else "zhiguli"), list[i][1], list[i][2], paint[(i * 7) % paint.size()])
+
+# ── двор, откуда всё начинается
+func _start_yard() -> void:
+	var free := func(off: Vector3) -> Vector3:
+		var p := START + off
+		var c := _free(Vector2i(roundi(p.x / cell), roundi(p.z / cell)))
+		return Vector3(c.x * cell, 0, c.y * cell)
+	spots["tree"] = free.call(Vector3(6, 0, 8))
+	spots["dima"] = free.call(Vector3(-10, 0, -6))
+	spots["katya"] = free.call(Vector3(10, 0, -8))
+	spots["lera"] = spots["tree"] + Vector3(0, 0, 3.4)
+	fir(spots["tree"], true)
+	for i in 3:
+		var q: Vector3 = spots["dima"] + Vector3(-4.0, 0, -3.4 + i * 3.4)
+		if _is_free(q):
+			box(q + Vector3(0, 1.25, 0), Vector3(4, 2.5, 3.3), mat("brick", 0.6), true)
+			box(q + Vector3(2.02, 1.05, 0), Vector3(0.08, 2.1, 2.6), mat("metal", 0.6, Color(0.6, 0.35, 0.3)))
+			box(q + Vector3(0, 2.6, 0), Vector3(4.2, 0.2, 3.35), mat("snow", 0.4))
+	swing(spots["katya"] + Vector3(2.5, 0, -1))
+	bench(spots["tree"] + Vector3(-5, 0, 0), PI / 2)
+	sandbox(spots["tree"] + Vector3(6, 0, 3))
+	for b in [[0.5, 0.45], [0.35, 1.12], [0.24, 1.62]]:
+		var sm := SphereMesh.new()
+		sm.radius = b[0]
+		sm.height = b[0] * 2
+		mesh(sm, spots["tree"] + Vector3(-4, b[1], 5), mat("snow", 0.8))
+	var bits := [[], [], []]
+	for i in 500:
+		var q: Vector3 = spots["tree"] + Vector3(randfn(0, 3.0), 0.04, randfn(0, 3.0))
+		bits[i % 3].append(Transform3D(Basis(Vector3.UP, randf() * TAU), q))
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.06, 0.006, 0.035)
+	for c in 3:
+		scatter(bm, flat([Color(0.9, 0.1, 0.2), Color(1, 0.8, 0.1), Color(0.1, 0.7, 0.4)][c], 0.8), bits[c])
+
+func _route_props() -> void:
+	kiosk(spots["kiosk"])
+	bus_stop(spots["stop"])
+	var b := beside(0.45, 5.0)
+	dumpster(b)
+	# гирлянды над путём
+	var cols := [Color(1, 0.25, 0.2), Color(1, 0.8, 0.2), Color(0.3, 1, 0.5), Color(0.3, 0.7, 1)]
+	var bulbs: Array = [[], [], [], []]
+	for f in [0.22, 0.47, 0.7]:
+		var i := int(f * (route.size() - 1))
+		var d: Vector3 = (route[mini(i + 2, route.size() - 1)] - route[maxi(i - 2, 0)]).normalized()
+		var s := Vector3(-d.z, 0, d.x)
+		for k in 34:
+			var t := (k - 16.5) / 16.5
+			bulbs[k % 4].append(Transform3D(Basis(), route[i] + s * t * 5.0 + Vector3(0, 4.9 - 0.45 * (1.0 - t * t), 0)))
+	var bulb := SphereMesh.new()
+	bulb.radius = 0.06
+	bulb.height = 0.12
+	bulb.radial_segments = 6
+	bulb.rings = 3
+	for c in 4:
+		scatter(bulb, flat(cols[c], 1.0, 3.0), bulbs[c])
 
 func car(kind: String, pos: Vector3, yaw: float, color: Color) -> void:
 	var root := Node3D.new()
@@ -210,7 +770,6 @@ func car(kind: String, pos: Vector3, yaw: float, color: Color) -> void:
 	box(Vector3(0, 0.66, body[body.size() - 1][0] + 0.005), Vector3(0.6, 0.2, 0.03), mat("metal", 3.0), false, root)
 	collide(root, Vector3(W, 1.5, L), Vector3(0, 0.75, 0))
 
-## Боковой профиль [z, y], вытянутый по ширине со скошенными боками.
 func _extrude(root: Node3D, prof: Array, w: float, material: Material, y0: float) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -248,14 +807,14 @@ func _extrude(root: Node3D, prof: Array, w: float, material: Material, y0: float
 		_twosided[material] = m
 	mesh(st.commit(), Vector3.ZERO, _twosided[material], root)
 
-func lamp(p: Vector3) -> void:
+func lamp(p: Vector3, lit := true, side := Vector3.RIGHT) -> void:
 	box(p + Vector3(0, 2.6, 0), Vector3(0.14, 5.2, 0.14), mat("concrete", 1.0), true)
-	var dx := -signf(p.x) * 0.5
-	box(p + Vector3(dx, 5.15, 0), Vector3(1.1, 0.08, 0.08), mat("metal"))
-	box(p + Vector3(dx * 2, 5.08, 0), Vector3(0.35, 0.14, 0.25), flat(Color(1.0, 0.7, 0.35), 1, 3.0))
-	omni(p + Vector3(dx * 2, 4.8, 0), Color(1.0, 0.68, 0.35), 2.2, 11)
+	var dx := side * 0.5
+	box(p + Vector3(0, 5.15, 0) + dx, Vector3(0.12, 0.08, 0.12) + side.abs() * 1.0, mat("metal"))
+	box(p + Vector3(0, 5.08, 0) + dx * 2, Vector3(0.35, 0.14, 0.25), flat(Color(1.0, 0.7, 0.35), 1, 3.0))
+	if lit:
+		omni(p + Vector3(0, 4.8, 0) + dx * 2, Color(1.0, 0.68, 0.35), 2.2, 11)
 
-## Ель из настоящих фотографических веток (фото: ez-tree, MIT). festive — новогодняя.
 func fir(p: Vector3, festive: bool) -> void:
 	var h := 6.4 if festive else randf_range(3.6, 5.6)
 	var base := h * 0.13
@@ -339,7 +898,6 @@ func fir(p: Vector3, festive: bool) -> void:
 		box(q2, Vector3(0.07, sz.y + 0.012, sz.z + 0.01), flat(Color(0.9, 0.85, 0.6), 0.3))
 
 static var _bough_mesh: ArrayMesh
-## Изогнутая лапа: провисает и чуть загибает кончик, в поперечнике «домиком».
 func _bough() -> ArrayMesh:
 	if _bough_mesh:
 		return _bough_mesh
@@ -361,13 +919,6 @@ func _bough() -> ArrayMesh:
 	st.generate_tangents()
 	_bough_mesh = st.commit()
 	return _bough_mesh
-
-func garage(p: Vector3) -> void:
-	for i in 3:
-		var q := p + Vector3(0, 0, -i * 3.4)
-		box(q + Vector3(0, 1.25, 0), Vector3(4, 2.5, 3.3), mat("brick", 0.6), true)
-		box(q + Vector3(2.02, 1.05, 0), Vector3(0.08, 2.1, 2.6), mat("metal", 0.6, Color(0.6, 0.35, 0.3) if i != 1 else Color(0.4, 0.5, 0.6)))
-		box(q + Vector3(0, 2.6, 0), Vector3(4.2, 0.2, 3.35), mat("snow", 0.4))
 
 func swing(p: Vector3) -> void:
 	var m := mat("metal", 1.0, Color(0.9, 0.4, 0.3))
@@ -409,386 +960,15 @@ func kiosk(p: Vector3) -> void:
 func bus_stop(p: Vector3) -> void:
 	box(p + Vector3(-0.8, 1.2, 0), Vector3(0.1, 2.4, 4), mat("concrete", 0.6, Color(0.7, 0.85, 1)), true)
 	box(p + Vector3(0, 2.45, 0), Vector3(1.9, 0.12, 4.2), mat("metal"))
-	label("ост. «Улица Тихая»\nавт. 31, 49", p + Vector3(-0.72, 1.6, 0), 40, Color(0.1, 0.1, 0.15), null, PI / 2)
+	label("ост. «Бухта Тихая»\nавт. 31, 49", p + Vector3(-0.72, 1.6, 0), 40, Color(0.1, 0.1, 0.15), null, PI / 2)
 	bench(p + Vector3(-0.35, 0, 0), PI / 2)
 
-func bay(p: Vector3) -> void:
-	# море и корабли справа от дороги
-	box(p + Vector3(85, 0.02, -10), Vector3(110, 0.02, 90), flat(Color(0.03, 0.06, 0.1), 0.08, 0.0, 0.7))
-	for i in 3:
-		var q := p + Vector3(45 + i * 22, 0, -30 + i * 24)
-		box(q + Vector3(0, 1.5, 0), Vector3(5, 3, 18), flat(Color(0.12, 0.08, 0.08)))
-		box(q + Vector3(0, 4.5, 5), Vector3(4, 3, 4), flat(Color(0.6, 0.62, 0.65)))
-		box(q + Vector3(0, 7, -3), Vector3(0.25, 8, 0.25), flat(Color(0.3, 0.3, 0.3)))
-		for k in 5:
-			box(q + Vector3(-2.6, 2.2, -6 + k * 3), Vector3(0.1, 0.25, 0.4), flat(Color(1, 0.8, 0.4), 1, 3))
-	for i in 24:   # перила набережной
-		box(p + Vector3(24, 0.55, -30 + i * 2.0), Vector3(0.08, 1.1, 0.08), mat("metal"))
-
-## Заброшенное общежитие (прообраз — Борисенко, 102а в районе Тихой):
-## пятиэтажка из белого кирпича с обрушенным углом.
-func school() -> void:
-	var c := Vector3(0, 0, -171)
-	var br := mat("silicate", 0.4, Color(0.82, 0.8, 0.76))
-	var wood := mat("wood", 1.0, Color(0.4, 0.33, 0.27))
-	var black := flat(Color(0.006, 0.007, 0.01), 1.0)
-	var glass := flat(Color(0.03, 0.045, 0.07), 0.05, 0.0, 0.8)
-	seed(102)
-	box(c + Vector3(4, 7.3, 0), Vector3(26, 14.6, 10), br, true)
-	box(c + Vector3(4, 14.7, 0), Vector3(26.4, 0.25, 10.4), mat("concrete", 0.5))
-	box(c + Vector3(4, 14.9, 0), Vector3(26.2, 0.18, 10.2), mat("snow", 0.3))
-	box(c + Vector3(4, 0.4, 0), Vector3(26.2, 0.8, 10.2), mat("concrete", 0.5, Color(0.55, 0.52, 0.5)))
-	for f in 5:
-		for i in range(1, 11):
-			var x := -9.0 + i * 2.5
-			var y := 2.2 + f * 2.8
-			if f == 0 and (i == 3 or i == 8):
-				continue
-			var kind := randi() % 6
-			box(c + Vector3(x, y, 5.03), Vector3(1.4, 1.65, 0.06), wood)
-			box(c + Vector3(x, y, 5.07), Vector3(1.22, 1.47, 0.04), glass if kind == 5 else black)
-			box(c + Vector3(x, y - 0.9, 5.12), Vector3(1.6, 0.09, 0.22), mat("concrete", 1.0))
-			if kind != 2:   # остатки переплёта
-				var v := box(c + Vector3(x - 0.1, y - (0.0 if kind > 2 else 0.35), 5.11), Vector3(0.07, 1.47 if kind > 2 else 0.8, 0.03), wood)
-				v.rotation.z = 0.0 if kind > 2 else randf_range(-0.4, 0.4)
-				box(c + Vector3(x, y + 0.3, 5.11), Vector3(1.22, 0.06, 0.03), wood)
-			if kind == 1:
-				for k in 2:
-					var bd := box(c + Vector3(x, y - 0.3 + k * 0.55, 5.15), Vector3(1.55, 0.2, 0.05), mat("wood", 1.5))
-					bd.rotation.z = randf_range(-0.35, 0.35)
-			if (i * 3 + f) % 7 == 2 and f > 0:   # ржавые балконы
-				box(c + Vector3(x, y - 1.05, 5.6), Vector3(1.9, 0.14, 1.1), mat("concrete", 0.8))
-				for k in 9:
-					box(c + Vector3(x - 0.9 + k * 0.225, y - 0.55, 6.1), Vector3(0.035, 0.9, 0.035), mat("metal", 1.5, Color(0.8, 0.5, 0.35)))
-				box(c + Vector3(x, y - 0.1, 6.1), Vector3(1.9, 0.06, 0.06), mat("metal", 1.5, Color(0.8, 0.5, 0.35)))
-	_collapse(c)
-	# трещины от обрушенного угла
-	for crack in [[-8.4, 13.8, 16], [-6.2, 11.0, 12], [-7.8, 6.5, 10]]:
-		var q := Vector2(crack[0], crack[1])
-		for k in int(crack[2]):
-			var to := q + Vector2(randf_range(-0.15, 0.55), -randf_range(0.2, 0.7))
-			var seg := box(c + Vector3((q.x + to.x) / 2, (q.y + to.y) / 2, 5.025), Vector3(q.distance_to(to), 0.035, 0.012), black)
-			seg.rotation.z = (to - q).angle()
-			q = to
-	# крыльцо и дверь
-	box(c + Vector3(-1, 1.4, 5.1), Vector3(2.4, 2.8, 0.12), mat("wood", 0.8, Color(0.5, 0.4, 0.35)))
-	box(c + Vector3(-1, 3.1, 5.9), Vector3(3.6, 0.18, 1.8), mat("concrete", 0.7))
-	box(c + Vector3(-1, 3.25, 5.9), Vector3(3.5, 0.14, 1.7), mat("snow", 0.6))
-	for k in 5:
-		box(c + Vector3(-1, 0.5 + k * 0.5, 5.22), Vector3(2.3, 0.07, 0.05), mat("metal"))
-	label("ОБЩЕЖИТИЕ № 7", c + Vector3(-1, 3.75, 5.2), 88, Color(0.16, 0.14, 0.13))
-	box(c + Vector3(1.75, 2.0, 5.05), Vector3(1.5, 0.55, 0.05), flat(Color(0.08, 0.16, 0.45)))
-	label("ул. Борисенко\n102а", c + Vector3(1.75, 2.0, 5.09), 34, Color.WHITE)
-	# низкое окно, через которое лезут
-	box(c + Vector3(11.5, 1.9, 5.07), Vector3(1.5, 1.4, 0.05), flat(Color(0.0, 0.0, 0.0), 1.0))
-	window_board = box(c + Vector3(11.5, 1.25, 5.2), Vector3(1.7, 0.1, 0.25), mat("wood", 1.0))
-	for i in 46:   # потёки и плесень
-		var big := randf_range(1.2, 3.2)
-		quad(c + Vector3(randf_range(-7.5, 15.5), randf_range(0.8, 13.0), 5.012 + i * 0.0002), Vector2(big, big * randf_range(1.0, 1.9)), decal_mat("stain" if i % 3 else "mold", Color(1, 1, 1, 0.8)))
-	for p in [Vector3(5, 0, 6.6), Vector3(15, 0, 7.5), Vector3(1.8, 0, 6.6)]:
-		_heap(c + p, 22, 0.9)
-	label("НЕ ХОДИ", c + Vector3(-5.2, 1.5, 5.2), 130, Color(0.55, 0.06, 0.04)).rotation.z = 0.08
-	label("6:07", c + Vector3(6.2, 3.55, 5.2), 150, Color(0.6, 0.07, 0.04)).rotation.z = -0.1
-	randomize()
-	omni(c + Vector3(-1, 4.5, 8), Color(0.45, 0.55, 0.8), 1.0, 14)
-	omni(c + Vector3(-13, 6.0, 9), Color(0.5, 0.6, 0.85), 1.2, 14)
-
-## Обрушенный угол: видны комнаты с обоями, свисающие плиты, арматура и завал.
-func _collapse(c: Vector3) -> void:
-	var br := mat("silicate", 0.4, Color(0.78, 0.76, 0.72))
-	var slab := mat("concrete", 0.6, Color(0.75, 0.72, 0.68))
-	var rust := mat("metal", 2.0, Color(0.75, 0.45, 0.3))
-	box(c + Vector3(-13, 7.0, -4.8), Vector3(8, 14.0, 0.4), mat("wall_green", 0.35, Color(0.65, 0.62, 0.55)), true)
-	box(c + Vector3(-13, 7.0, -5.1), Vector3(8.2, 14.1, 0.25), br)
-	var reach_x := [8.0, 5.6, 4.4, 2.6, 1.8]
-	for f in 5:
-		var y := 2.9 + f * 2.8
-		var w: float = reach_x[f]
-		box(c + Vector3(-9 - w / 2, y, -0.2), Vector3(w, 0.24, 9.4), slab)
-		box(c + Vector3(-9.06, y - 1.4, -0.2), Vector3(0.12, 2.6, 9.4), mat("wall_blue" if f % 2 else "wall_green", 0.35, Color(0.7, 0.66, 0.6)))
-		var hang := box(c + Vector3(-9 - w - 0.5, y - 0.55, randf_range(-1, 2)), Vector3(1.5, 0.18, randf_range(2.5, 5.0)), slab)
-		hang.rotation.z = randf_range(0.6, 1.0)
-		for k in 9:   # арматура
-			var rod := box(c + Vector3(-9 - w - randf_range(0.1, 0.5), y - randf_range(0.0, 0.4), -4.0 + k * 1.05), Vector3(randf_range(0.5, 1.2), 0.035, 0.035), rust)
-			rod.rotation = Vector3(0, randf_range(-0.4, 0.4), randf_range(0.2, 1.1))
-		for k in 7:   # рваный край стены
-			var bx := -9.0 - randf_range(0.0, 0.9)
-			box(c + Vector3(bx, y - 2.6 + k * 0.38, 4.85), Vector3(randf_range(0.3, 1.2), 0.3, 0.32), br)
-		if f in [1, 2]:   # мебель, оставшаяся в комнатах
-			box(c + Vector3(-10.4, y + 0.45, -3.0), Vector3(1.6, 0.5, 0.8), mat("fabric", 2.0, Color(0.35, 0.2, 0.18)))
-			box(c + Vector3(-9.6, y + 1.0, -4.0), Vector3(0.9, 1.8, 0.5), mat("wood", 1.5))
-	_heap(c + Vector3(-12.5, 0, 2.0), 260, 2.6)
-	_heap(c + Vector3(-15.5, 0, 5.0), 60, 1.2)
-	for k in 5:
-		var big := box(c + Vector3(randf_range(-16, -10), randf_range(0.5, 1.8), randf_range(0.5, 5.0)), Vector3(randf_range(1.6, 3.4), 0.25, randf_range(1.2, 2.4)), slab)
-		big.rotation = Vector3(randf_range(-0.5, 0.5), randf() * TAU, randf_range(-0.6, 0.6))
-	var n := Node3D.new()
-	n.position = c
-	add_child(n)
-	collide(n, Vector3(7.5, 3, 9), Vector3(-13, 1.5, 1.0))
-
-func _heap(at: Vector3, count: int, spread: float) -> void:
-	var brick_mat := mat("silicate", 1.2, Color(0.72, 0.68, 0.64))
-	var wood := mat("wood", 1.5, Color(0.5, 0.42, 0.36))
-	for k in count:
-		var off := Vector3(randfn(0, spread), 0, randfn(0, spread * 0.6))
-		var top := maxf(0.0, 1.0 - Vector2(off.x, off.z).length() / (spread * 2.2)) * spread * 0.75
-		var m := box(at + off + Vector3(0, randf_range(0.05, 0.1 + top), 0),
-			Vector3(randf_range(0.2, 0.8), randf_range(0.12, 0.26), randf_range(0.15, 0.45)), wood if k % 6 == 0 else brick_mat)
-		m.rotation = Vector3(randf_range(-0.6, 0.6), randf() * TAU, randf_range(-0.6, 0.6))
-
-## ТЭЦ-2 — её полосатые трубы видно со всей Тихой.
-func chimneys() -> void:
-	for a in [[-52.0, -250.0, 62.0], [-34.0, -268.0, 70.0], [62.0, -262.0, 55.0]]:
-		for k in 7:
-			var cm := CylinderMesh.new()
-			cm.top_radius = 2.0 - (k + 1) * 0.11
-			cm.bottom_radius = 2.0 - k * 0.11
-			cm.height = a[2] / 7
-			mesh(cm, Vector3(a[0], a[2] / 14 + k * a[2] / 7, a[1]), far_mat(Color(0.45, 0.07, 0.06) if k % 2 == 0 else Color(0.5, 0.5, 0.55)))
-		box(Vector3(a[0], a[2] + 0.4, a[1]), Vector3(0.6, 0.6, 0.6), flat(Color(1, 0.1, 0.05), 1.0, 5.0))
-		for k in 9:   # дым по ветру
-			var sm := SphereMesh.new()
-			sm.radius = 2.2 + k * 0.8
-			sm.height = sm.radius * 1.5
-			sm.radial_segments = 12
-			sm.rings = 6
-			mesh(sm, Vector3(a[0] + k * 4.5, a[2] + 2 + k * 2.2, a[1]), far_mat(Color(0.3, 0.3, 0.38, 0.5 - k * 0.045)))
-
-func far_mat(col: Color) -> StandardMaterial3D:
-	var key := "far|%s" % col
-	if not _mats.has(key):
-		var m := flat(col, 1.0).duplicate() as StandardMaterial3D
-		m.disable_fog = true
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.albedo_color = col.darkened(0.35)
-		m.albedo_color.a = col.a
-		_mats[key] = m
-	return _mats[key]
-
-func make_crate(p: Vector3) -> Node3D:
-	var r := Node3D.new()
-	r.position = p
-	add_child(r)
-	box(Vector3(0, 0.35, 0), Vector3(0.75, 0.7, 0.75), mat("wood", 1.4), false, r)
-	for y in [0.04, 0.66]:
-		box(Vector3(0, y, 0), Vector3(0.8, 0.08, 0.8), mat("wood", 2.0, Color(0.7, 0.6, 0.5)), false, r)
-	return r
-
-# ── наполнение города
-func city() -> void:
-	for h in [[-42, 20, 24, 9, "panel", PI / 2], [-42, -14, 30, 5, "panel3", PI / 2], [-42, -52, 24, 9, "panel2", PI / 2],
-			[-42, -88, 30, 5, "panel", PI / 2], [-42, -125, 26, 9, "panel3", PI / 2], [-26, 40, 20, 5, "panel2", PI],
-			[24, 40, 18, 9, "panel", PI], [39, 12, 30, 9, "panel2", -PI / 2], [39, -24, 24, 5, "panel3", -PI / 2]]:
-		house(Vector3(h[0], 0, h[1]), h[2], h[3], h[4], h[5], true)
-	# машины во дворах и вдоль домов
-	var paint := [Color(0.55, 0.1, 0.08), Color(0.85, 0.86, 0.88), Color(0.1, 0.2, 0.4), Color(0.2, 0.33, 0.22), Color(0.75, 0.65, 0.4), Color(0.05, 0.05, 0.06)]
-	var spots := [[-33, 12], [-33, 3], [-34, -20], [-33, -47], [-34, -58], [-33, -95], [-34, -122], [-12, -44], [-12, -68], [12, -96], [13, -128], [14, 24], [-14, 30]]
-	for i in spots.size():
-		car(["zhiguli", "japan", "volga", "japan", "buhanka"][i % 5], Vector3(spots[i][0], 0, spots[i][1]), (PI / 2 if i % 3 else 0.1), paint[i % paint.size()])
-	# гаражи-ракушки и помойки
-	for z in [-68, -72, -76, -80]:
-		box(Vector3(-31, 1.0, z), Vector3(3.6, 2.0, 3.4), mat("metal", 0.5, Color(0.55, 0.5, 0.45)), true)
-		box(Vector3(-31, 2.1, z), Vector3(3.8, 0.18, 3.5), mat("snow", 0.4))
-	for p in [Vector3(-14, 0, -18), Vector3(-34, 0, -36), Vector3(14, 0, -76), Vector3(-34, 0, 30), Vector3(14, 0, -132)]:
-		dumpster(p)
-	# теплотрасса — владивостокские трубы
-	for z in range(-140, -22, 8):
-		box(Vector3(-24.5, 1.0, z), Vector3(0.4, 2.0, 0.4), mat("concrete", 1.0), false)
-		for o in [-0.35, 0.35]:
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.28
-			cm.bottom_radius = 0.28
-			cm.height = 8.0
-			if z > -70 and z < -55 or z < -118:
-				continue
-			mesh(cm, Vector3(-24.5 + o, 2.2, z), mat("metal", 0.8, Color(0.75, 0.72, 0.66)), null, Vector3(PI / 2, 0, 0))
-	# столбы с проводами
-	for i in 11:
-		var z := 16.0 - i * 15
-		box(Vector3(-11.5, 4, z), Vector3(0.22, 8, 0.22), mat("wood", 1.0, Color(0.5, 0.45, 0.4)), true)
-		box(Vector3(-11.5, 7.7, z), Vector3(1.4, 0.1, 0.1), mat("wood", 1.0))
-		for o in [-0.6, 0.0, 0.6]:
-			box(Vector3(-11.5 + o, 7.6, z - 7.5), Vector3(0.015, 0.015, 15), flat(Color(0.02, 0.02, 0.02)))
-	# берёзы и кусты
-	seed(1997)
-	for i in 70:
-		var x := randf_range(-50, -14) if i % 3 else randf_range(11, 27)
-		var z := randf_range(-140, 32)
-		var c := Vector2i(roundi(x), roundi(z))
-		if astar.region.has_point(c) and not astar.is_point_solid(c) and not (x > -9 and x < 9) and not (x > 22 and z < -30 and z > -140):
-			birch(Vector3(x, 0, z))
-	randomize()
-	# магазин, телефон, детская площадка, выбивалка, снеговик
-	box(Vector3(-17, 1.7, -58), Vector3(5, 3.4, 10), mat("brick", 0.6, Color(1, 0.9, 0.8)), true)
-	box(Vector3(-17, 3.5, -58), Vector3(5.4, 0.2, 10.4), mat("snow", 0.3))
-	for z in [-61, -58, -55]:
-		box(Vector3(-14.48, 1.6, z), Vector3(0.06, 1.5, 2.2), flat(Color(1.0, 0.82, 0.5), 0.3, 0.9))
-		for k in 3:
-			box(Vector3(-14.42, 1.6, z - 0.7 + k * 0.7), Vector3(0.05, 1.5, 0.06), flat(Color(0.25, 0.18, 0.12)))
-	label("ПРОДУКТЫ", Vector3(-14.4, 2.9, -58), 120, Color(1.0, 0.25, 0.2), null, PI / 2)
-	label("С НОВЫМ 1997 ГОДОМ!", Vector3(-14.4, 2.45, -58), 52, Color(1.0, 0.9, 0.4), null, PI / 2)
-	omni(Vector3(-13, 2.5, -58), Color(1, 0.75, 0.45), 2.0, 9)
-	box(Vector3(11, 1.1, -30), Vector3(0.9, 2.2, 0.9), mat("metal", 1.0, Color(0.3, 0.55, 0.9)), true)
-	label("ТЕЛЕФОН", Vector3(10.53, 2.0, -30), 30, Color.WHITE, null, -PI / 2)
-	swing(Vector3(-33, 0, 22))
-	sandbox(Vector3(-30, 0, 16))
-	for p in [Vector3(-16, 0, 22), Vector3(-33, 0, -108)]:   # горка
-		for k in 8:
-			box(p + Vector3(0, 0.15 + k * 0.2, k * 0.35), Vector3(1.0, 0.1, 0.4), mat("metal", 1.0, Color(0.9, 0.35, 0.2)))
-		for k in 7:
-			box(p + Vector3(0, 0.25 + k * 0.22, 4.2 - k * 0.2), Vector3(0.7, 0.06, 0.12), mat("metal"))
-		var n := Node3D.new()
-		n.position = p
-		add_child(n)
-		collide(n, Vector3(1.1, 1.6, 4.4), Vector3(0, 0.8, 2.1))
-	for x in [15.0, 18.0]:
-		box(Vector3(x, 1.0, 8), Vector3(0.1, 2.0, 0.1), mat("metal"), true)
-	box(Vector3(16.5, 2.0, 8), Vector3(3.0, 0.08, 0.08), mat("metal"))
-	box(Vector3(16.5, 1.45, 8.05), Vector3(2.2, 1.1, 0.05), mat("fabric", 2.0, Color(0.5, 0.12, 0.1)))
-	var snowman := Vector3(-6, 0, 21)
-	for b in [[0.5, 0.45], [0.35, 1.12], [0.24, 1.62]]:
-		var sm := SphereMesh.new()
-		sm.radius = b[0]
-		sm.height = b[0] * 2
-		mesh(sm, snowman + Vector3(0, b[1], 0), mat("snow", 0.8))
-	box(snowman + Vector3(0, 1.62, -0.3), Vector3(0.06, 0.06, 0.22), flat(Color(0.95, 0.45, 0.05)))
-	box(snowman + Vector3(0, 1.92, 0), Vector3(0.34, 0.24, 0.34), flat(Color(0.5, 0.52, 0.55), 0.3, 0, 0.9))
-	# конфетти и гильзы от хлопушек после праздника
-	var bits := [[], [], []]
-	for i in 900:
-		var centre: Vector3 = [Vector3(0, 0, 14), Vector3(-10, 0, -58), Vector3(-33, 0, 12), Vector3(6, 0, -46)][i % 4]
-		var q := centre + Vector3(randfn(0, 2.6), 0.02, randfn(0, 2.6))
-		bits[i % 3].append(Transform3D(Basis(Vector3.UP, randf() * TAU), q))
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.06, 0.006, 0.035)
-	for c in 3:
-		scatter(bm, flat([Color(0.9, 0.1, 0.2), Color(1, 0.8, 0.1), Color(0.1, 0.7, 0.4)][c], 0.8), bits[c])
-	# салют над сопками
-	for f in [[-70, 48, -260, Color(1, 0.3, 0.3)], [40, 62, -280, Color(0.4, 0.8, 1)], [110, 40, -250, Color(1, 0.85, 0.3)]]:
-		var rays: Array = []
-		for i in 90:
-			var d := Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 0.4)).normalized()
-			rays.append(Transform3D(Basis(), Vector3(f[0], f[1], f[2]) + d * randf_range(5, 11)))
-		var dot := BoxMesh.new()
-		dot.size = Vector3.ONE * 0.45
-		scatter(dot, flat(f[3], 1.0, 3.0), rays)
-	# прохожие после праздника
-	for a in [["woman", -12.5, -55.0, 1.6, "idle"], ["man", -12.6, -61.0, 1.5, "wave"], ["man", 7.0, -27.0, -1.6, "idle"], ["woman", -29.0, 10.0, 1.2, "walk"]]:
-		var who := Person.make(a[0])
-		who.position = Vector3(a[1], 0, a[2])
-		who.rotation.y = a[3]
-		add_child(who)
-		who.play("idle" if a[4] == "walk" else a[4])
-
-func dumpster(p: Vector3) -> void:
-	for i in 2:
-		var q := p + Vector3(0, 0, i * 1.5)
-		box(q + Vector3(0, 0.65, 0), Vector3(1.1, 1.1, 1.3), mat("metal", 1.0, Color(0.35, 0.5, 0.35)), true)
-		for k in 7:
-			var sm := SphereMesh.new()
-			sm.radius = randf_range(0.14, 0.3)
-			sm.height = sm.radius * 1.6
-			mesh(sm, q + Vector3(randf_range(-0.35, 0.35), 1.2, randf_range(-0.45, 0.45)), flat([Color(0.05, 0.05, 0.06), Color(0.4, 0.35, 0.25), Color(0.25, 0.3, 0.4)][k % 3], 0.6))
-	for k in 16:
-		var m := box(p + Vector3(randf_range(-1.6, 1.6), 0.05, randf_range(-1.2, 2.6)), Vector3(randf_range(0.08, 0.4), 0.06, randf_range(0.08, 0.3)), mat("wood", 2.0, Color(0.8, 0.7, 0.55)))
-		m.rotation.y = randf() * TAU
-
-func birch(p: Vector3) -> void:
-	var h := randf_range(4.0, 7.0)
-	box(p + Vector3(0, h / 2, 0), Vector3(0.18, h, 0.18), flat(Color(0.72, 0.72, 0.7), 0.9))
-	for k in 7:
-		box(p + Vector3(0, randf_range(0.4, h - 0.5), 0), Vector3(0.19, 0.07, 0.19), flat(Color(0.05, 0.05, 0.05)))
-	for k in 12:
-		var y := randf_range(h * 0.45, h)
-		var a := randf() * TAU
-		var l := randf_range(0.7, 1.8)
-		var d := Vector3(cos(a), randf_range(0.4, 1.2), sin(a)).normalized()
-		var m := box(p + Vector3(0, y, 0) + d * l / 2, Vector3(0.035, 0.035, l), flat(Color(0.16, 0.13, 0.11)))
-		m.basis = Basis.looking_at(d)
-	var n := Node3D.new()
-	n.position = p
-	add_child(n)
-	collide(n, Vector3(0.3, 1.6, 0.3), Vector3(0, 0.8, 0))
-
-## Проезжая часть с колеями, тротуары, бордюры, переход, ограды, гирлянды через дорогу.
-func street() -> void:
-	var asphalt := mat("road", 1.0)
-	var road := decal_mat_road()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(8, 16)
-	for i in 10:
-		mesh(pm, Vector3(0, 0.012, 2.0 - i * 16.0), road)
-	var curb := mat("concrete", 1.0, Color(0.8, 0.82, 0.88))
-	for sx in [-1, 1]:
-		for i in 20:
-			var z := 6.0 - i * 8.0
-			if z < -4.0:
-				box(Vector3(sx * 4.15, 0.07, z), Vector3(0.26, 0.14, 7.9), curb)
-				box(Vector3(sx * 5.9, 0.018, z), Vector3(3.2, 0.012, 8.0), mat("walk", 0.4))
-		# сугробы за бордюром: длинные, неровные
-		var z := -10.0
-		while z > -140.0:
-			if not (z < -42 and z > -64) and not (z < -18 and z > -40 and randf() < 0.3):
-				var sm := SphereMesh.new()
-				sm.radius = 0.5
-				sm.height = 1.0
-				sm.radial_segments = 14
-				sm.rings = 7
-				var m := mesh(sm, Vector3(sx * 4.75, 0.0, z), mat("snow", 0.35))
-				m.scale = Vector3(randf_range(0.8, 1.3), randf_range(0.35, 0.75), randf_range(2.2, 4.0))
-			z -= randf_range(1.8, 3.0)
-	for i in 7:   # пешеходный переход у остановки
-		box(Vector3(-3.0 + i * 1.0, 0.02, -53), Vector3(0.5, 0.008, 3.0), flat(Color(0.72, 0.72, 0.68)))
-	# низкие крашеные оградки
-	var green := mat("metal", 1.0, Color(0.45, 0.7, 0.55))
-	for seg in [[-7.9, -8, -40], [7.9, -8, -40], [-7.9, -66, -96], [7.9, -50, -96]]:
-		var z: float = seg[1]
-		while z > seg[2]:
-			box(Vector3(seg[0], 0.35, z), Vector3(0.06, 0.7, 0.06), green)
-			for k in 3:
-				box(Vector3(seg[0], 0.3, z - 0.5 - k * 0.5), Vector3(0.04, 0.5, 0.04), green)
-			box(Vector3(seg[0], 0.62, z - 1.0), Vector3(0.05, 0.05, 2.0), green)
-			z -= 2.0
-	# гирлянды через улицу
-	var cols := [Color(1, 0.25, 0.2), Color(1, 0.8, 0.2), Color(0.3, 1, 0.5), Color(0.3, 0.7, 1)]
-	var bulbs: Array = [[], [], [], []]
-	for z in [-20.0, -48.0, -76.0, -104.0]:
-		box(Vector3(0, 5.0, z), Vector3(10, 0.015, 0.015), flat(Color(0.02, 0.02, 0.02)))
-		for i in 34:
-			var x := -5.0 + i * 0.3
-			bulbs[i % 4].append(Transform3D(Basis(), Vector3(x, 4.95 - 0.45 * (1.0 - pow(x / 5.0, 2)), z)))
-		box(Vector3(0, 4.55, z), Vector3(10, 0.012, 0.012), flat(Color(0.02, 0.02, 0.02)))
-	var bulb := SphereMesh.new()
-	bulb.radius = 0.06
-	bulb.height = 0.12
-	bulb.radial_segments = 6
-	bulb.rings = 3
-	for c in 4:
-		scatter(bulb, flat(cols[c], 1.0, 3.0), bulbs[c])
-	# дорожные знаки
-	for a in [[4.5, -50.0, "ПЕРЕХОД"], [-4.5, -8.0, "40"], [4.5, -130.0, "ТУПИК"]]:
-		box(Vector3(a[0], 1.2, a[1]), Vector3(0.08, 2.4, 0.08), mat("metal"), true)
-		box(Vector3(a[0], 2.5, a[1]), Vector3(0.8, 0.7, 0.05), flat(Color(0.1, 0.25, 0.75), 0.4, 0.15))
-		label(a[2], Vector3(a[0], 2.5, a[1] + 0.035), 40, Color.WHITE)
-	bus(Vector3(-2.2, 0, -84), PI)
-
-func decal_mat_road() -> StandardMaterial3D:
-	if not _mats.has("road_uv"):
-		var m := mat("road", 1.0).duplicate() as StandardMaterial3D
-		m.uv1_triplanar = false
-		m.uv1_world_triplanar = false
-		m.uv1_scale = Vector3(1, 2, 1)
-		_mats["road_uv"] = m
-	return _mats["road_uv"]
-
-## Рейсовый автобус № 31 с тёплым светом в салоне.
-func bus(p: Vector3, yaw: float) -> void:
+func bus(p: Vector3, yaw: float, title := "31  УЛ. БОРИСЕНКО", body := Color(0.78, 0.5, 0.08)) -> void:
 	var r := Node3D.new()
 	r.position = p
 	r.rotation.y = yaw
 	add_child(r)
-	var paint := flat(Color(0.78, 0.5, 0.08), 0.35, 0.0, 0.3)
+	var paint := flat(body, 0.35, 0.0, 0.3)
 	var cream := flat(Color(0.82, 0.78, 0.65), 0.4)
 	box(Vector3(0, 0.95, 0), Vector3(2.4, 1.0, 8.6), paint, false, r)
 	box(Vector3(0, 2.8, 0), Vector3(2.4, 0.35, 8.6), cream, false, r)
@@ -806,14 +986,170 @@ func bus(p: Vector3, yaw: float) -> void:
 			mesh(t, Vector3(x, 0.48, z), flat(Color(0.03, 0.03, 0.03), 0.95), r, Vector3(0, 0, PI / 2))
 		box(Vector3(x * 0.75, 0.75, 4.32), Vector3(0.32, 0.18, 0.04), flat(Color(1, 0.95, 0.8), 0.1, 1.5), false, r)
 		box(Vector3(x * 0.8, 0.8, -4.32), Vector3(0.25, 0.16, 0.04), flat(Color(0.8, 0.05, 0.02), 0.2, 1.2), false, r)
-	label("31  УЛ. ТИХАЯ", Vector3(0, 2.8, 4.32), 44, Color(0.1, 0.1, 0.1), r)
+	label(title, Vector3(0, 2.8, 4.32), 44, Color(0.1, 0.1, 0.1), r)
 	collide(r, Vector3(2.4, 2.8, 8.6), Vector3(0, 1.4, 0))
 
-## Таблички «ул. Тихая» на домах и столбах.
-func signs() -> void:
-	var blue := flat(Color(0.07, 0.14, 0.42), 0.5, 0.25)
-	for a in [[-6.4, -2.0], [6.4, -34.0], [-6.4, -72.0], [6.4, -100.0], [-6.4, -138.0]]:
-		box(Vector3(a[0], 1.25, a[1]), Vector3(0.08, 2.5, 0.08), mat("metal"), true)
-		box(Vector3(a[0], 2.65, a[1]), Vector3(1.3, 0.42, 0.06), blue)
-		label("ул. Тихая", Vector3(a[0], 2.65, a[1] + 0.035), 52, Color.WHITE)
-		label("ул. Тихая", Vector3(a[0], 2.65, a[1] - 0.035), 52, Color.WHITE, null, PI)
+func dumpster(p: Vector3) -> void:
+	for i in 2:
+		var q := p + Vector3(0, 0, i * 1.5)
+		box(q + Vector3(0, 0.65, 0), Vector3(1.1, 1.1, 1.3), mat("metal", 1.0, Color(0.35, 0.5, 0.35)), true)
+		for k in 7:
+			var sm := SphereMesh.new()
+			sm.radius = randf_range(0.14, 0.3)
+			sm.height = sm.radius * 1.6
+			mesh(sm, q + Vector3(randf_range(-0.35, 0.35), 1.2, randf_range(-0.45, 0.45)), flat([Color(0.05, 0.05, 0.06), Color(0.4, 0.35, 0.25), Color(0.25, 0.3, 0.4)][k % 3], 0.6))
+	for k in 16:
+		var m := box(p + Vector3(randf_range(-1.6, 1.6), 0.05, randf_range(-1.2, 2.6)), Vector3(randf_range(0.08, 0.4), 0.06, randf_range(0.08, 0.3)), mat("wood", 2.0, Color(0.8, 0.7, 0.55)))
+		m.rotation.y = randf() * TAU
+
+func chimneys() -> void:
+	for a in [[-640.0, -600.0, 150.0], [-590.0, -650.0, 170.0], [-700.0, -560.0, 130.0]]:
+		for k in 7:
+			var cm := CylinderMesh.new()
+			cm.top_radius = 5.0 - (k + 1) * 0.28
+			cm.bottom_radius = 5.0 - k * 0.28
+			cm.height = a[2] / 7
+			mesh(cm, Vector3(a[0], a[2] / 14 + k * a[2] / 7, a[1]), far_mat(Color(0.45, 0.07, 0.06) if k % 2 == 0 else Color(0.5, 0.5, 0.55)))
+		box(Vector3(a[0], a[2] + 0.4, a[1]), Vector3(1.6, 1.6, 1.6), flat(Color(1, 0.1, 0.05), 1.0, 5.0))
+		for k in 9:   # дым по ветру
+			var sm := SphereMesh.new()
+			sm.radius = 5.0 + k * 2.0
+			sm.height = sm.radius * 1.5
+			sm.radial_segments = 12
+			sm.rings = 6
+			mesh(sm, Vector3(a[0] + k * 11.0, a[2] + 4 + k * 5.0, a[1]), far_mat(Color(0.3, 0.3, 0.38, 0.5 - k * 0.045)))
+
+func far_mat(col: Color) -> StandardMaterial3D:
+	var key := "far|%s" % col
+	if not _mats.has(key):
+		var m := flat(col, 1.0).duplicate() as StandardMaterial3D
+		m.disable_fog = true
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = col.darkened(0.35)
+		m.albedo_color.a = col.a
+		_mats[key] = m
+	return _mats[key]
+
+func _heap(at: Vector3, count: int, spread: float) -> void:
+	var brick_mat := mat("silicate", 1.2, Color(0.72, 0.68, 0.64))
+	var wood := mat("wood", 1.5, Color(0.5, 0.42, 0.36))
+	for k in count:
+		var off := Vector3(randfn(0, spread), 0, randfn(0, spread * 0.6))
+		var top := maxf(0.0, 1.0 - Vector2(off.x, off.z).length() / (spread * 2.2)) * spread * 0.75
+		var m := box(at + off + Vector3(0, randf_range(0.05, 0.1 + top), 0),
+			Vector3(randf_range(0.2, 0.8), randf_range(0.12, 0.26), randf_range(0.15, 0.45)), wood if k % 6 == 0 else brick_mat)
+		m.rotation = Vector3(randf_range(-0.6, 0.6), randf() * TAU, randf_range(-0.6, 0.6))
+
+func make_crate(p: Vector3) -> Node3D:
+	var r := Node3D.new()
+	r.position = p
+	add_child(r)
+	box(Vector3(0, 0.35, 0), Vector3(0.75, 0.7, 0.75), mat("wood", 1.4), false, r)
+	for y in [0.04, 0.66]:
+		box(Vector3(0, y, 0), Vector3(0.8, 0.08, 0.8), mat("wood", 2.0, Color(0.7, 0.6, 0.5)), false, r)
+	return r
+
+# ── наполнение города
+
+func school() -> void:
+	var c := Vector3.ZERO
+	var br := mat("silicate", 0.4, Color(0.82, 0.8, 0.76))
+	var wood := mat("wood", 1.0, Color(0.4, 0.33, 0.27))
+	var black := flat(Color(0.006, 0.007, 0.01), 1.0)
+	var glass := flat(Color(0.03, 0.045, 0.07), 0.05, 0.0, 0.8)
+	seed(102)
+	box(c + Vector3(5, 7.3, 0), Vector3(68, 14.6, 15), br, true)
+	box(c + Vector3(5, 14.7, 0), Vector3(68.4, 0.25, 15.4), mat("concrete", 0.5))
+	box(c + Vector3(5, 14.9, 0), Vector3(68.2, 0.18, 15.2), mat("snow", 0.3))
+	box(c + Vector3(5, 0.4, 0), Vector3(68.2, 0.8, 15.2), mat("concrete", 0.5, Color(0.55, 0.52, 0.5)))
+	for f in 5:
+		for i in 26:
+			var x := -27.5 + i * 2.6
+			var y := 2.2 + f * 2.8
+			if f == 0 and (absf(x) < 2.2 or i == 15):
+				continue
+			var kind := randi() % 6
+			box(c + Vector3(x, y, 7.53), Vector3(1.4, 1.65, 0.06), wood)
+			box(c + Vector3(x, y, 7.57), Vector3(1.22, 1.47, 0.04), glass if kind == 5 else black)
+			box(c + Vector3(x, y - 0.9, 7.62), Vector3(1.6, 0.09, 0.22), mat("concrete", 1.0))
+			if kind != 2:   # остатки переплёта
+				var v := box(c + Vector3(x - 0.1, y - (0.0 if kind > 2 else 0.35), 7.61), Vector3(0.07, 1.47 if kind > 2 else 0.8, 0.03), wood)
+				v.rotation.z = 0.0 if kind > 2 else randf_range(-0.4, 0.4)
+				box(c + Vector3(x, y + 0.3, 7.61), Vector3(1.22, 0.06, 0.03), wood)
+			if kind == 1:
+				for k in 2:
+					var bd := box(c + Vector3(x, y - 0.3 + k * 0.55, 7.65), Vector3(1.55, 0.2, 0.05), mat("wood", 1.5))
+					bd.rotation.z = randf_range(-0.35, 0.35)
+			if (i * 3 + f) % 7 == 2 and f > 0:   # ржавые балконы
+				box(c + Vector3(x, y - 1.05, 8.1), Vector3(1.9, 0.14, 1.1), mat("concrete", 0.8))
+				for k in 9:
+					box(c + Vector3(x - 0.9 + k * 0.225, y - 0.55, 8.6), Vector3(0.035, 0.9, 0.035), mat("metal", 1.5, Color(0.8, 0.5, 0.35)))
+				box(c + Vector3(x, y - 0.1, 8.6), Vector3(1.9, 0.06, 0.06), mat("metal", 1.5, Color(0.8, 0.5, 0.35)))
+	_collapse(c + Vector3(-20, 0, 0))
+	# трещины от обрушенного угла
+	for crack in [[-28.4, 13.8, 16], [-26.2, 11.0, 12], [-27.8, 6.5, 10]]:
+		var q := Vector2(crack[0], crack[1])
+		for k in int(crack[2]):
+			var to := q + Vector2(randf_range(-0.15, 0.55), -randf_range(0.2, 0.7))
+			var seg := box(c + Vector3((q.x + to.x) / 2, (q.y + to.y) / 2, 5.025), Vector3(q.distance_to(to), 0.035, 0.012), black)
+			seg.rotation.z = (to - q).angle()
+			q = to
+	# крыльцо и дверь
+	box(c + Vector3(0, 1.4, 7.6), Vector3(2.4, 2.8, 0.12), mat("wood", 0.8, Color(0.5, 0.4, 0.35)))
+	box(c + Vector3(0, 3.1, 8.4), Vector3(3.6, 0.18, 1.8), mat("concrete", 0.7))
+	box(c + Vector3(0, 3.25, 8.4), Vector3(3.5, 0.14, 1.7), mat("snow", 0.6))
+	for k in 5:
+		box(c + Vector3(0, 0.5 + k * 0.5, 7.72), Vector3(2.3, 0.07, 0.05), mat("metal"))
+	label("ОБЩЕЖИТИЕ № 7", c + Vector3(0, 3.75, 7.7), 88, Color(0.16, 0.14, 0.13))
+	box(c + Vector3(2.75, 2.0, 7.55), Vector3(1.5, 0.55, 0.05), flat(Color(0.08, 0.16, 0.45)))
+	label("ул. Борисенко\n102а", c + Vector3(2.75, 2.0, 7.59), 34, Color.WHITE)
+	# низкое окно, через которое лезут
+	box(c + Vector3(11.5, 1.9, 7.57), Vector3(1.5, 1.4, 0.05), flat(Color(0.0, 0.0, 0.0), 1.0))
+	window_board = box(c + Vector3(11.5, 1.25, 7.7), Vector3(1.7, 0.1, 0.25), mat("wood", 1.0))
+	for i in 90:   # потёки и плесень
+		var big := randf_range(1.2, 3.2)
+		quad(c + Vector3(randf_range(-27.5, 37.5), randf_range(0.8, 13.0), 7.512 + i * 0.0002), Vector2(big, big * randf_range(1.0, 1.9)), decal_mat("stain" if i % 3 else "mold", Color(1, 1, 1, 0.8)))
+	for p in [Vector3(5, 0, 9.1), Vector3(22, 0, 10.0), Vector3(-6, 0, 9.1), Vector3(33, 0, 9.4)]:
+		_heap(c + p, 22, 0.9)
+	label("НЕ ХОДИ", c + Vector3(-7.5, 1.5, 7.7), 130, Color(0.55, 0.06, 0.04)).rotation.z = 0.08
+	label("6:07", c + Vector3(6.2, 3.55, 7.7), 150, Color(0.6, 0.07, 0.04)).rotation.z = -0.1
+	randomize()
+	omni(c + Vector3(0, 4.5, 11), Color(0.45, 0.55, 0.8), 1.0, 14)
+	omni(c + Vector3(-34, 6.0, 12), Color(0.5, 0.6, 0.85), 1.2, 14)
+	for f in 5:
+		for i in 26:
+			box(c + Vector3(-27.5 + i * 2.6, 2.2 + f * 2.8, -7.53), Vector3(1.3, 1.55, 0.06), black)
+	label("ТИХАЯ\nНЕ СПИТ", c + Vector3(-33, 8.2, -7.0), 190, Color(0.85, 0.35, 0.2))
+
+func _collapse(c: Vector3) -> void:
+	var br := mat("silicate", 0.4, Color(0.78, 0.76, 0.72))
+	var slab := mat("concrete", 0.6, Color(0.75, 0.72, 0.68))
+	var rust := mat("metal", 2.0, Color(0.75, 0.45, 0.3))
+	box(c + Vector3(-13, 7.0, -7.3), Vector3(8, 14.0, 0.4), mat("wall_green", 0.35, Color(0.65, 0.62, 0.55)), true)
+	box(c + Vector3(-13, 7.0, -7.6), Vector3(8.2, 14.1, 0.25), br)
+	var reach_x := [8.0, 5.6, 4.4, 2.6, 1.8]
+	for f in 5:
+		var y := 2.9 + f * 2.8
+		var w: float = reach_x[f]
+		box(c + Vector3(-9 - w / 2, y, -0.2), Vector3(w, 0.24, 14.4), slab)
+		box(c + Vector3(-9.06, y - 1.4, -0.2), Vector3(0.12, 2.6, 14.4), mat("wall_blue" if f % 2 else "wall_green", 0.35, Color(0.7, 0.66, 0.6)))
+		var hang := box(c + Vector3(-9 - w - 0.5, y - 0.55, randf_range(-1, 2)), Vector3(1.5, 0.18, randf_range(2.5, 5.0)), slab)
+		hang.rotation.z = randf_range(0.6, 1.0)
+		for k in 9:   # арматура
+			var rod := box(c + Vector3(-9 - w - randf_range(0.1, 0.5), y - randf_range(0.0, 0.4), -6.0 + k * 1.6), Vector3(randf_range(0.5, 1.2), 0.035, 0.035), rust)
+			rod.rotation = Vector3(0, randf_range(-0.4, 0.4), randf_range(0.2, 1.1))
+		for k in 7:   # рваный край стены
+			var bx := -9.0 - randf_range(0.0, 0.9)
+			box(c + Vector3(bx, y - 2.6 + k * 0.38, 7.35), Vector3(randf_range(0.3, 1.2), 0.3, 0.32), br)
+		if f in [1, 2]:   # мебель, оставшаяся в комнатах
+			box(c + Vector3(-10.4, y + 0.45, -3.0), Vector3(1.6, 0.5, 0.8), mat("fabric", 2.0, Color(0.35, 0.2, 0.18)))
+			box(c + Vector3(-9.6, y + 1.0, -4.0), Vector3(0.9, 1.8, 0.5), mat("wood", 1.5))
+	_heap(c + Vector3(-13.0, 0, 3.0), 300, 2.6)
+	_heap(c + Vector3(-15.5, 0, 5.0), 60, 1.2)
+	for k in 5:
+		var big := box(c + Vector3(randf_range(-16, -10), randf_range(0.5, 1.8), randf_range(0.5, 5.0)), Vector3(randf_range(1.6, 3.4), 0.25, randf_range(1.2, 2.4)), slab)
+		big.rotation = Vector3(randf_range(-0.5, 0.5), randf() * TAU, randf_range(-0.6, 0.6))
+	var n := Node3D.new()
+	n.position = c
+	add_child(n)
+	collide(n, Vector3(7.5, 3, 9), Vector3(-13, 1.5, 1.0))

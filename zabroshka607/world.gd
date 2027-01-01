@@ -4,6 +4,8 @@ extends Node3D
 var astar := AStarGrid2D.new()
 var cell := 1.0
 var things := {}          # id -> {pos, prompt, node, radius}
+var cur: Node3D          # куда добавлять детали (по умолчанию в сам уровень)
+var no_block := false    # не отмечать препятствия (отмечаются отдельно по контуру)
 static var _mats := {}
 
 static func mat(tex: String, scale := 0.5, tint := Color.WHITE) -> StandardMaterial3D:
@@ -51,7 +53,7 @@ func mesh(m: Mesh, pos: Vector3, material: Material, parent: Node3D = null, rot 
 	mi.material_override = material
 	mi.position = pos
 	mi.rotation = rot
-	(parent if parent else self).add_child(mi)
+	(parent if parent else (cur if cur else self)).add_child(mi)
 	return mi
 
 ## Брусок: pos — центр. solid = коллизия и препятствие для путей.
@@ -75,6 +77,8 @@ func collide(n: Node3D, size: Vector3, offset := Vector3.ZERO) -> void:
 	block(n, size, offset, true)
 
 func block(n: Node3D, size: Vector3, offset: Vector3, solid: bool) -> void:
+	if no_block:
+		return
 	var t := global_of(n)
 	var c := t * offset
 	if c.y - size.y * 0.5 > 1.4 or c.y + size.y * 0.5 < 0.25:
@@ -143,7 +147,7 @@ func label(text: String, pos: Vector3, size := 48, color := Color.WHITE, parent:
 	l.double_sided = false
 	l.position = pos
 	l.rotation.y = yaw
-	(parent if parent else self).add_child(l)
+	(parent if parent else (cur if cur else self)).add_child(l)
 	return l
 
 func omni(pos: Vector3, color: Color, energy: float, rng: float, parent: Node3D = null) -> OmniLight3D:
@@ -152,7 +156,7 @@ func omni(pos: Vector3, color: Color, energy: float, rng: float, parent: Node3D 
 	l.light_color = color
 	l.light_energy = energy
 	l.omni_range = rng
-	(parent if parent else self).add_child(l)
+	(parent if parent else (cur if cur else self)).add_child(l)
 	return l
 
 ## Плоская картинка с прозрачностью (паутина, потёки, ветки).
@@ -187,7 +191,7 @@ func scatter(m: Mesh, material: Material, xforms: Array, parent: Node3D = null) 
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.material_override = material
-	(parent if parent else self).add_child(mi)
+	(parent if parent else (cur if cur else self)).add_child(mi)
 
 ## Склеивает неподвижные детали в крупные куски: по одному на материал и участок.
 ## Это в десятки раз меньше вызовов отрисовки.

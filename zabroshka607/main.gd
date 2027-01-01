@@ -106,7 +106,7 @@ func _atmo(kind: String) -> void:
 	else:
 		env.background_mode = Environment.BG_COLOR
 	env.fog_light_color = {"night": Color(0.08, 0.1, 0.17), "morning": Color(0.6, 0.5, 0.52), "menu": Color(0.08, 0.1, 0.17), "cellar": Color(0.03, 0.02, 0.015)}.get(kind, Color(0.012, 0.016, 0.022))
-	env.fog_density = {"night": 0.018, "morning": 0.012, "menu": 0.018, "cellar": 0.055}.get(kind, 0.035)
+	env.fog_density = {"night": 0.0075, "morning": 0.006, "menu": 0.0075, "cellar": 0.055}.get(kind, 0.035)
 	sounds.wind.stop()
 	sounds.drone.stop()
 	sounds["wind" if out else "drone"].play()
@@ -122,6 +122,7 @@ func _apply_quality() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	if player:
 		player.light.shadow_enabled = not low
+		player.cam.far = 280 if low else 1500
 
 func _toggle_quality(b: Button) -> void:
 	low = not low
@@ -199,7 +200,8 @@ func _build_ui() -> void:
 	fade.color = Color(0, 0, 0, 0)
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(fade)
-	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ui.move_child(fade, 0)      # затемнение под текстом, чтобы реплики были видны
 
 func _button(parent: Node, text: String, f: Callable) -> Button:
 	var b := Button.new()
@@ -218,7 +220,7 @@ func _panel(title: String, subtitle: String, alpha: float) -> Array:
 	var root := ColorRect.new()
 	root.color = Color(0, 0, 0, alpha)
 	ui.add_child(root)
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
 	root.add_child(v)
@@ -237,15 +239,16 @@ func _show_menu() -> void:
 	level = Town.new()
 	add_child(level)
 	level.build()
-	level.bake([level.window_board])
+	level.finish()
 	_cache_lights()
 	var cam := Camera3D.new()
 	level.add_child(cam)
-	cam.position = Vector3(3, 2.2, -136)
-	cam.look_at(Vector3(-2, 6.5, -171))
+	cam.position = level.dw(Vector3(12, 2.4, 34))
+	cam.look_at(level.dw(Vector3(-16, 7.0, 0)))
+	cam.far = 1500
 	cam.current = true
 	_snow(cam)
-	var p := _panel("ЗАБРОШКА 6:07", "Владивосток, улица Тихая. 1 января 1997 года.", 0.35)
+	var p := _panel("ЗАБРОШКА 6:07", "Владивосток, бухта Тихая. 1 января 2027 года.", 0.35)
 	menu = p[0]
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE) == OK:
@@ -254,7 +257,7 @@ func _show_menu() -> void:
 	_quality_button(p[1])
 	_button(p[1], "Выход", func(): get_tree().quit())
 	var help := Label.new()
-	help.text = "\nWASD — идти    Shift — бежать    C — присесть    F — фонарик\nE — действие    Пробел — дальше    Tab — куда идти\nEsc — пауза    F11 — весь экран"
+	help.text = "\nWASD — идти    Shift — бежать    C — присесть    F — фонарик\nE — действие    Пробел — дальше    Tab — куда идти    M — карта\nEsc — пауза    F11 — весь экран\n\nКарта: © участники OpenStreetMap"
 	help.add_theme_font_size_override("font_size", 18)
 	p[1].add_child(help)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -301,12 +304,66 @@ func _snow(parent: Node3D) -> void:
 	snow.position = Vector3(0, 5, 0)
 	parent.add_child(snow)
 
+# ───────────────────────── карта района (M)
+var map_view: Control
+
+func _toggle_map() -> void:
+	if map_view:
+		map_view.queue_free()
+		map_view = null
+		return
+	if not level is Town:
+		return
+	map_view = ColorRect.new()
+	map_view.color = Color(0.03, 0.05, 0.09, 0.93)
+	ui.add_child(map_view)
+	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var canvas := Control.new()
+	map_view.add_child(canvas)
+	canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var t: Town = level
+	canvas.draw.connect(func():
+		var size := canvas.size
+		var k := minf(size.x / 1100.0, size.y / 760.0)
+		var mid := Vector2(-160, -80)
+		var to := func(x: float, z: float) -> Vector2: return size / 2 + (Vector2(x, z) - mid) * k
+		for bl in t.data.buildings:
+			var pts := PackedVector2Array()
+			for q in bl.p:
+				pts.append(to.call(q[0], q[1]))
+			if not Geometry2D.triangulate_polygon(pts).is_empty():
+				canvas.draw_colored_polygon(pts, Color(0.25, 0.29, 0.38))
+		var done := {}
+		for r in t.data.roads:
+			if r.w < 3.0:
+				continue
+			for i in range(1, r.p.size()):
+				canvas.draw_line(to.call(r.p[i - 1][0], r.p[i - 1][1]), to.call(r.p[i][0], r.p[i][1]), Color(0.75, 0.75, 0.7) if r.n != "" else Color(0.45, 0.45, 0.45), maxf(1.0, r.w * k * 0.6))
+		for r in t.data.roads:
+			if r.n != "" and not done.has(r.n):
+				var q: Array = r.p[r.p.size() / 2]
+				var at: Vector2 = to.call(q[0], q[1])
+				if Rect2(Vector2(20, 20), size - Vector2(220, 40)).has_point(at):
+					done[r.n] = true
+					canvas.draw_string(ThemeDB.fallback_font, at, r.n.replace("улица ", "ул. ").replace(" улица", " ул."), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 0.9, 0.5))
+		var d: Vector3 = Town.DORM
+		canvas.draw_circle(to.call(d.x, d.z), 8, Color(1, 0.2, 0.2))
+		canvas.draw_string(ThemeDB.fallback_font, to.call(d.x, d.z) + Vector2(12, 5), "общежитие", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 0.5, 0.5))
+		if t.things.has(beacon):
+			var g: Vector3 = t.things[beacon].pos
+			canvas.draw_arc(to.call(g.x, g.z), 11, 0, TAU, 24, Color(0.4, 1, 0.5), 3)
+		canvas.draw_circle(to.call(player.position.x, player.position.z), 6, Color(0.4, 0.8, 1))
+		canvas.draw_string(ThemeDB.fallback_font, Vector2(24, size.y - 20), "M — закрыть     © участники OpenStreetMap", HORIZONTAL_ALIGNMENT_LEFT, -1, 16))
+
 # ───────────────────────── управление уровнями
 func _clear() -> void:
 	if level:
 		level.queue_free()
 		remove_child(level)
 	level = null
+	if map_view:
+		map_view.queue_free()
+		map_view = null
 	player = null
 	monster = null
 	friends = {}
@@ -330,7 +387,7 @@ func load_level(kind: String, at: Vector3, yaw: float) -> void:
 		level = Town.new()
 		add_child(level)
 		level.build(kind == "morning")
-		level.bake([level.window_board])
+		level.finish()
 		_atmo(kind)
 	else:
 		level = School.new()
@@ -347,6 +404,7 @@ func load_level(kind: String, at: Vector3, yaw: float) -> void:
 	_cache_lights()
 	player = Player.new()
 	level.add_child(player)
+	player.cam.far = 280 if low else 1500
 	player.light.shadow_enabled = not low
 	player.position = at
 	player.rotation.y = yaw
@@ -581,7 +639,11 @@ func _process(_dt: float) -> void:
 	var b := "Фонарик %d%%" % int(player.battery * 100)
 	if player.stamina < 0.98:
 		b += "\nСилы %d%%" % int(player.stamina * 100)
-	if Input.is_physical_key_pressed(KEY_TAB) and level.things.has(beacon):
+	if level is Town:
+		var here: String = level.street_at(player.position)
+		if here != "":
+			b += "\n" + here
+	if (level is Town or Input.is_physical_key_pressed(KEY_TAB)) and level.things.has(beacon):
 		var d: Vector3 = player.to_local(level.things[beacon].pos)
 		var a := atan2(d.x, -d.z)
 		b += "\nЦель: %s, %d м" % ["впереди" if absf(a) < 0.5 else ("сзади" if absf(a) > 2.4 else ("справа" if a > 0 else "слева")), int(Vector2(d.x, d.z).length())]
@@ -688,6 +750,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	match k:
 		KEY_E: _interact()
+		KEY_M: _toggle_map()
 		KEY_SPACE: advance.emit()
 		KEY_F:
 			player.light.visible = not player.light.visible
@@ -695,13 +758,14 @@ func _unhandled_input(e: InputEvent) -> void:
 
 # ═════════════════════════ СЮЖЕТ ═════════════════════════
 func ch_yard() -> void:
-	load_level("night", Vector3(-9.5, 0.1, 10.5), -PI / 2)
+	load_level("night", Town.START + Vector3(0, 0.1, 0), -2.2)
 	var t: Town = level
+	var sp: Dictionary = t.spots
 	var lv := level
-	friend("Д", Vector3(-6, 0, 2), false)
-	friend("К", Vector3(7, 0, 5), false)
-	friend("Л", Vector3(1.5, 0, 17), false)
-	card("1 января 1997 года.\nВладивосток, улица Тихая.\n6:07 утра.\n\nВзрослые только что легли спать.")
+	friend("Д", sp["dima"], false)
+	friend("К", sp["katya"], false)
+	friend("Л", sp["lera"], false)
+	card("1 января 2027 года.\nВладивосток, бухта Тихая.\n6:07 утра.\n\nВзрослые только что легли спать.")
 	await sleep(3.0)
 	await say([["Я", "Тихо закрыл дверь… Мама даже не проснулась."], ["Я", "Договаривались: все выходим в шесть ноль семь. Димка должен ждать у гаражей."]])
 	spot("dima", friends["Д"].position, "поговорить с Димкой")
@@ -719,43 +783,43 @@ func ch_yard() -> void:
 	level.take("lera")
 	await say([["Л", "Смотрите, что я нашла у деда. Старый значок: «Интернат № 7»."], ["Я", "Твой дед там работал?"], ["Л", "Сторожем. Он не любит про это говорить. Только однажды сказал: «Часы там всегда стоят»."], ["Д", "Жуть. Всё, берём батарейки и вперёд. Ларёк дальше по улице."]])
 	friends["Л"].set_meta("follow", true)
-	spot("kiosk", Vector3(6.0, 0, -46), "купить батарейки", 2.6)
-	await goal("kiosk", "Купите батарейки в киоске «Океан» (дальше по дороге)")
+	spot("kiosk", sp["kiosk"] + Vector3(-2.2, 0, 0), "купить батарейки", 2.6)
+	await goal("kiosk", "Купите батарейки в киоске «Океан» (M — карта)")
 	level.take("kiosk")
 	snd("pickup")
 	player.light.visible = true
-	await say([["", "Сонная продавщица молча кладёт на прилавок четыре батарейки и жвачку."], ["Я", "Есть свет! (F — включить и выключить фонарик)"], ["Д", "Гляди, японка стоит, правый руль. Батя такую из Находки гнал."]])
-	spot("stop", Vector3(-6, 0, -58), "передохнуть на остановке", 2.6)
-	await goal("stop", "Идите по Тихой к остановке")
+	await say([["", "Сонная продавщица молча кладёт на прилавок четыре батарейки и жвачку."], ["Я", "Есть свет! (F — включить и выключить фонарик)"], ["Д", "Гляди, японка стоит, правый руль. Батя такую с Зелёного угла пригнал."]])
+	spot("stop", sp["stop"], "передохнуть на остановке", 2.6)
+	await goal("stop", "Идите к остановке «Бухта Тихая»")
 	level.take("stop")
-	await say([["К", "Смотрите, корабли в бухте. И гирлянды на одном."], ["Л", "Папа в рейсе. Обещал вернуться к Рождеству."], ["Д", "А я хочу приставку. «Денди». И картридж «9999 в одном»."], ["Я", "Там всего четыре игры, остальные повторяются."], ["Д", "Не порть праздник!"]])
-	await reach(Vector3(0, 0, -100), "Идите дальше по дороге", 5.0)
+	await say([["К", "Смотрите, корабли в бухте. И гирлянды на одном."], ["Л", "Папа в рейсе. Обещал вернуться к Рождеству."], ["Д", "А я хочу новую приставку."], ["Я", "Тебе же телефон подарили. Вчера."], ["Д", "Не порть праздник!"]])
+	await reach(sp["walk"], "Идите дальше к общежитию", 6.0)
 	var yard := Person.make("man")
 	level.add_child(yard)
-	yard.position = Vector3(-3.5, 0, -110)
-	yard.face(Vector3(0, 0, -100))
+	yard.position = sp["yardman"]
+	yard.face(sp["walk"])
 	spot("yardman", yard.position, "подойти к дворнику")
 	await goal("yardman", "Там кто-то стоит…")
 	level.take("yardman")
-	await say([["С", "Куда в такую рань, шпана?"], ["Я", "Гуляем. С Новым годом!"], ["С", "Гуляют они… К седьмой общаге не суйтесь."], ["С", "Там по утрам в окне свет. А электричество отрезали десять лет назад."], ["К", "…Может, домой?"], ["Д", "Он специально пугает. Идём."]])
-	await reach(Vector3(7.6, 0, -149), "Найдите дыру в заборе (правее дороги)", 2.0)
+	await say([["С", "Куда в такую рань, шпана?"], ["Я", "Гуляем. С Новым годом!"], ["С", "Гуляют они… К седьмой общаге не суйтесь."], ["С", "Там по утрам в окне свет. А последние жильцы съехали ещё в двадцать третьем."], ["К", "…Может, домой?"], ["Д", "Он специально пугает. Идём."]])
+	await reach(sp["gate"], "Найдите дыру в заборе со стороны улицы Борисенко", 3.5)
 	await say([["Д", "Вот она. Целый угол обвалился…"], ["Л", "Главные двери заколочены и на цепи."], ["Я", "Значит, ищем окно."]])
-	spot("window", Vector3(11.5, 0, -164.9), "осмотреть низкое окно", 2.4)
-	await goal("window", "Найдите вход: осмотрите окна справа")
+	spot("window", sp["window"], "осмотреть низкое окно", 2.4)
+	await goal("window", "Найдите вход: осмотрите окно правее двери")
 	level.take("window")
-	await say([["Я", "Стекла нет. Но высоко — не залезть."], ["К", "Нужно что-нибудь подставить. За левым крылом был какой-то хлам."]])
-	var crate := t.make_crate(Vector3(-20.5, 0, -163))
+	await say([["Я", "Стекла нет. Но высоко — не залезть."], ["К", "Нужно что-нибудь подставить. За обрушенным углом был какой-то хлам."]])
+	var crate := t.make_crate(sp["crate"])
 	level.thing("crate", crate.position, "взять ящик", crate)
-	await goal("crate", "Найдите ящик у левого крыла")
+	await goal("crate", "Найдите ящик за обрушенным углом")
 	level.take("crate")
 	snd("creak")
 	await say([["Д", "Тяжёлый! Взяли вдвоём."], ["", "В окне второго этажа на миг загорается огонёк. Никто, кроме тебя, этого не видит."]])
-	spot("put", Vector3(11.5, 0, -164.9), "поставить ящик под окно", 2.4)
+	spot("put", sp["window"], "поставить ящик под окно", 2.4)
 	await goal("put", "Отнесите ящик к окну")
 	level.take("put")
-	t.make_crate(Vector3(11.5, 0, -165.4))
+	t.make_crate(sp["sill"])
 	snd("slam")
-	spot("climb", Vector3(11.5, 0, -164.9), "залезть в окно", 2.4)
+	spot("climb", sp["window"], "залезть в окно", 2.4)
 	await goal("climb", "Лезьте внутрь")
 	await say([["Я", "Я первый. Посвети мне."]])
 	if level != lv:
@@ -995,11 +1059,15 @@ func ch_escape() -> void:
 	ending()
 
 func ending() -> void:
-	load_level("morning", Vector3(0, 0.1, -156), PI)
+	load_level("morning", Vector3(0, 0.1, 0), 0.0)
 	var t: Town = level
+	player.position = t.spots["end"]
+	var ghost_at: Vector3 = t.spots["ghost"]
+	player.look_at(Vector3(ghost_at.x, player.position.y, ghost_at.z))
+	var face_yaw := player.rotation.y
 	player.light.visible = false
 	for i in 3:
-		friend(["Д", "К", "Л"][i], Vector3(-1.5 + i * 1.5, 0, -153), false)
+		friend(["Д", "К", "Л"][i], t.dw(Vector3(1.0 + i * 1.6, 0, 14.5)), false)
 		friends[["Д", "К", "Л"][i]].face(player.position)
 	player.frozen = true
 	obj.text = ""
@@ -1007,11 +1075,12 @@ func ending() -> void:
 	await say([["Д", "Уже утро… Сколько мы там были?"], ["К", "У меня часы стоят. На шести ноль семи."], ["Л", "Дед стоит у забора. Он искал нас."], ["", "Старый сторож долго смотрит на окна. Потом снимает шапку."], ["Я", "Мы никому не расскажем. Всё равно не поверят."]])
 	var ghost := Person.make("boy1")
 	t.add_child(ghost)
-	ghost.position = Vector3(3.5, 3.9, -165.7)
+	ghost.position = ghost_at
+	ghost.rotation.y = Town.DORM_YAW
 	ghost.play("wave")
-	t.omni(Vector3(3.5, 5.5, -164.8), Color(1, 0.8, 0.5), 2.5, 4)
+	t.omni(ghost_at + Vector3(-0.9, 1.6, -0.3), Color(1, 0.8, 0.5), 2.5, 4)
 	var tw := create_tween()
-	tw.tween_property(player, "rotation:y", 0.0, 2.0)
+	tw.tween_property(player, "rotation:y", face_yaw, 2.0)
 	tw.parallel().tween_property(player.cam, "rotation:x", 0.24, 2.0)
 	player.cam.fov = 45
 	await say([["", "В окне второго этажа стоит мальчик. Он машет рукой."]])
@@ -1020,7 +1089,7 @@ func ending() -> void:
 	var l := _lbl(ui, 40, Control.PRESET_FULL_RECT)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l.text = "ЗАБРОШКА 6:07\n\nКонец.\n\nМодели людей: Microsoft Rocketbox (MIT)\nВетка ели и кора: ez-tree, Daniel Greenheck (MIT)\nДвижок: Godot Engine (MIT)"
+	l.text = "ЗАБРОШКА 6:07\n\nКонец.\n\nКарта: © участники OpenStreetMap (ODbL)\nМодели людей: Microsoft Rocketbox (MIT)\nВетка ели и кора: ez-tree, Daniel Greenheck (MIT)\nДвижок: Godot Engine (MIT)"
 	DirAccess.remove_absolute(SAVE)
 	sub.text = ""
 	if bot:
