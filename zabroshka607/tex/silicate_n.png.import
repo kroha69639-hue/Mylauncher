@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c0m272x15swfq"
-path="res://.godot/imported/branch.png-baeb7e94f670792b7eb9096d65459434.ctex"
+uid="uid://dd3awkn47w2tq"
+path="res://.godot/imported/silicate_n.png-e171fcd0cb92097683f6ad43688b30ad.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tex/branch.png"
-dest_files=["res://.godot/imported/branch.png-baeb7e94f670792b7eb9096d65459434.ctex"]
+source_file="res://tex/silicate_n.png"
+dest_files=["res://.godot/imported/silicate_n.png-e171fcd0cb92097683f6ad43688b30ad.ctex"]
 
 [params]
 

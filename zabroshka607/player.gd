@@ -70,6 +70,11 @@ func _physics_process(dt: float) -> void:
 		bob += dt * moving * 2.4
 		if floor(old / PI) != floor(bob / PI):
 			step.emit()
-	var amp := 0.045 if running else 0.015
-	cam.h_offset = lerpf(cam.h_offset, cos(bob) * amp * 0.6 if moving > 0.3 else 0.0, dt * 10)
-	cam.v_offset = lerpf(cam.v_offset, absf(sin(bob)) * amp if moving > 0.3 else 0.0, dt * 10)
+	var on := moving > 0.3
+	var run := running and on
+	var amp_y := 0.085 if run else 0.022
+	var amp_x := 0.055 if run else 0.012
+	cam.h_offset = lerpf(cam.h_offset, cos(bob) * amp_x if on else 0.0, dt * 14)
+	cam.v_offset = lerpf(cam.v_offset, (absf(sin(bob)) - 0.5) * amp_y if on else 0.0, dt * 14)
+	cam.rotation.z = lerpf(cam.rotation.z, cos(bob) * (0.022 if run else 0.004) if on else 0.0, dt * 12)
+	cam.fov = lerpf(cam.fov, 78.0 if run else 72.0, dt * 5)
