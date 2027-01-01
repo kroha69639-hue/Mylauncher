@@ -6,18 +6,22 @@ var crate: Node3D
 var ghost_window: Vector3 = Vector3(3.5, 4.6, -165.9)
 
 func build(morning := false) -> void:
-	setup_grid(-40, -172, 81, 200)
+	setup_grid(-56, -184, 113, 240)
 	var snow := mat("snow", 0.2)
 	var g := PlaneMesh.new()
-	g.size = Vector2(160, 240)
-	mesh(g, Vector3(0, 0, -75), snow)
+	g.size = Vector2(30, 30)
+	g.subdivide_width = 4
+	g.subdivide_depth = 4
+	for i in range(-3, 3):   # снег плитками, чтобы фонари освещали каждую
+		for j in range(-7, 3):
+			mesh(g, Vector3(i * 30 + 15, 0, j * 30 + 15), snow)
 	var floor_body := Node3D.new()
 	floor_body.position = Vector3(0, -0.5, -75)
 	add_child(floor_body)
 	var b := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
-	bs.size = Vector3(200, 1, 260)
+	bs.size = Vector3(220, 1, 300)
 	cs.shape = bs
 	b.add_child(cs)
 	floor_body.add_child(b)
@@ -37,7 +41,7 @@ func build(morning := false) -> void:
 	# ── двор
 	house(Vector3(-19, 0, 10), 24, 5, "panel", PI / 2, true)
 	house(Vector3(19, 0, 10), 24, 5, "panel2", -PI / 2, true)
-	house(Vector3(0, 0, 30), 30, 9, "panel3", PI, true)
+	house(Vector3(0, 0, 38), 30, 9, "panel3", PI, true)
 	house(Vector3(-20, 0, -30), 30, 5, "panel3", PI / 2)
 	house(Vector3(20, 0, -20), 20, 9, "panel", -PI / 2)
 	house(Vector3(-20, 0, -80), 24, 9, "panel2", PI / 2)
@@ -49,6 +53,7 @@ func build(morning := false) -> void:
 	bench(Vector3(-9, 0, 14), PI / 2)
 	bench(Vector3(-9, 0, 18), PI / 2)
 	fir(Vector3(0, 0, 14), true)
+	city()
 	car("zhiguli", Vector3(-9, 0, 6), 0.15, Color(0.5, 0.08, 0.07))
 	car("japan", Vector3(9.5, 0, -1), PI - 0.1, Color(0.85, 0.86, 0.88))
 	car("volga", Vector3(-10, 0, 23), PI / 2, Color(0.06, 0.07, 0.09))
@@ -66,17 +71,17 @@ func build(morning := false) -> void:
 		fir(p, false)
 	bay(Vector3(0, 0, -82))
 	# ── забор и интернат
-	for i in range(-30, 31):
+	for i in range(-65, 37):
 		if i == 9 or i == 10:
 			continue     # дыра в заборе
 		box(Vector3(i * 0.8, 0.9, -146), Vector3(0.72, 1.8 + 0.1 * (i % 3), 0.06), mat("wood", 0.7), true)
-	box(Vector3(0, 1.5, -145.93), Vector3(48, 0.12, 0.06), mat("wood", 0.7))
+	box(Vector3(-11.2, 1.5, -145.93), Vector3(82, 0.12, 0.06), mat("wood", 0.7))
 	label("СТОЙ! ОПАСНАЯ ЗОНА", Vector3(-2, 1.4, -145.9), 60, Color(0.8, 0.1, 0.1))
 	school()
 	# границы
-	wall(Vector3(-25, 2, -75), Vector3(1, 4, 220))
-	wall(Vector3(25, 2, -75), Vector3(1, 4, 220))
-	wall(Vector3(0, 2, 26.5), Vector3(50, 4, 1))
+	wall(Vector3(-52, 2, -65), Vector3(1, 4, 240))
+	wall(Vector3(29, 2, -65), Vector3(1, 4, 240))
+	wall(Vector3(-11, 2, 43), Vector3(84, 4, 1))
 	for i in 11:   # сопки с огоньками
 		var s := SphereMesh.new()
 		s.radius = 60
@@ -235,28 +240,86 @@ func lamp(p: Vector3) -> void:
 	box(p + Vector3(dx * 2, 5.08, 0), Vector3(0.35, 0.14, 0.25), flat(Color(1.0, 0.7, 0.35), 1, 3.0))
 	omni(p + Vector3(dx * 2, 4.8, 0), Color(1.0, 0.68, 0.35), 2.2, 11)
 
-func fir(p: Vector3, garland: bool) -> void:
-	box(p + Vector3(0, 0.5, 0), Vector3(0.3, 1.0, 0.3), mat("wood"), true)
-	for i in 5:
-		var c := CylinderMesh.new()
-		c.top_radius = 0.02
-		c.bottom_radius = 1.7 - i * 0.27
-		c.height = 1.3
-		c.radial_segments = 11
-		mesh(c, p + Vector3(0, 1.3 + i * 0.62, 0), mat("fabric", 1.5, Color(0.09, 0.22, 0.14)), null, Vector3(0, i * 0.4, 0))
-		var s := CylinderMesh.new()
-		s.top_radius = 0.02
-		s.bottom_radius = (1.7 - i * 0.27) * 0.6
-		s.height = 0.75
-		s.radial_segments = 11
-		mesh(s, p + Vector3(0, 1.62 + i * 0.62, 0), mat("snow", 0.6))
-		if garland:
-			for k in 10:
-				var a := k * TAU / 10 + i
-				var rr := (1.7 - i * 0.27) * 0.78
-				box(p + Vector3(cos(a) * rr, 1.0 + i * 0.62, sin(a) * rr), Vector3.ONE * 0.09, flat([Color.RED, Color.GOLD, Color.CYAN, Color.MAGENTA][(k + i) % 4], 1, 3.0))
-	if garland:
-		omni(p + Vector3(0, 2.5, 1.5), Color(1, 0.55, 0.4), 1.5, 8)
+## Ель из веток с иголками. festive — новогодняя: игрушки, гирлянда, звезда, подарки.
+func fir(p: Vector3, festive: bool) -> void:
+	var h := 6.2 if festive else randf_range(3.4, 5.4)
+	var base := h * 0.14
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.03
+	trunk.bottom_radius = h * 0.04
+	trunk.height = h * 0.92
+	mesh(trunk, p + Vector3(0, h * 0.46, 0), mat("wood", 1.5, Color(0.5, 0.38, 0.3)))
+	var n := Node3D.new()
+	n.position = p
+	add_child(n)
+	collide(n, Vector3(0.5, 1.6, 0.5), Vector3(0, 0.8, 0))
+	var green: Array = []
+	var white: Array = []
+	var tiers := 17 if festive else 12
+	for t in tiers:
+		var f := float(t) / (tiers - 1)
+		var y := base + f * (h - base - 0.25)
+		var ln := lerpf(h * 0.36, 0.3, f)
+		var count := int(lerpf(13, 7, f))
+		for i in count:
+			var a := i * TAU / count + t * 0.7 + randf() * 0.25
+			var droop := randf_range(0.18, 0.42)
+			var l := ln * randf_range(0.85, 1.1)
+			var dir := Vector3(cos(a), -sin(droop), sin(a)).normalized()
+			var side := dir.cross(Vector3.UP).normalized()
+			var up := side.cross(dir)
+			for roll in [-0.5, 0.5]:   # две скрещённые плоскости — ветка объёмная
+				var w := side.rotated(dir, roll)
+				green.append(Transform3D(Basis(dir * l, w * l * 0.75, w.cross(dir).normalized()), p + Vector3(0, y, 0) + dir * l * 0.5))
+			if randf() < 0.3:
+				var d2 := Vector3(dir.x, dir.y * 0.8, dir.z)
+				white.append(Transform3D(Basis(d2 * l * 0.65, side * l * 0.4, up), p + Vector3(0, y + 0.07, 0) + d2 * l * 0.55))
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	scatter(q, decal_mat("branch", Color(0.85, 0.95, 0.9), true), green)
+	scatter(q, decal_mat("branch", Color(3.5, 2.4, 3.2), true), white)
+	if not festive:
+		return
+	var cols := [Color(0.9, 0.05, 0.08), Color(1.0, 0.72, 0.15), Color(0.15, 0.4, 1.0), Color(0.85, 0.85, 0.9)]
+	var balls: Array = [[], [], [], []]
+	var bulbs: Array = [[], [], [], []]
+	for i in 90:
+		var f := pow(randf(), 1.3) * 0.9
+		var a := randf() * TAU
+		var r := lerpf(h * 0.36, 0.3, f) * 0.86
+		balls[i % 4].append(Transform3D(Basis(), p + Vector3(cos(a) * r, base + f * (h - base) - 0.2, sin(a) * r)))
+	for i in 260:   # гирлянда спиралью
+		var f := i / 260.0
+		var a := f * TAU * 7.0
+		var r := lerpf(h * 0.37, 0.2, f)
+		bulbs[i % 4].append(Transform3D(Basis(), p + Vector3(cos(a) * r, base + f * (h - base - 0.3) - 0.12 + 0.05 * sin(i * 0.9), sin(a) * r)))
+	var ball := SphereMesh.new()
+	ball.radius = 0.11
+	ball.height = 0.22
+	var bulb := SphereMesh.new()
+	bulb.radius = 0.035
+	bulb.height = 0.07
+	bulb.radial_segments = 6
+	bulb.rings = 3
+	for c in 4:
+		scatter(ball, flat(cols[c], 0.12, 0.35, 0.75), balls[c])
+		scatter(bulb, flat(cols[c], 1.0, 3.5), bulbs[c])
+	for i in 10:   # красная звезда
+		var ray := PrismMesh.new()
+		ray.size = Vector3(0.22, 0.42, 0.1)
+		if i < 5:
+			var a := i * TAU / 5
+			mesh(ray, p + Vector3(-sin(a) * 0.24, h + 0.12 + cos(a) * 0.24, 0), flat(Color(1.0, 0.1, 0.08), 0.3, 2.5), null, Vector3(0, 0, a))
+	omni(p + Vector3(0, h + 0.3, 0.5), Color(1, 0.3, 0.2), 1.5, 5)
+	for a in [0.4, 2.5, 4.4]:
+		omni(p + Vector3(cos(a) * 2.6, 2.2, sin(a) * 2.6), [Color(1, 0.65, 0.35), Color(0.5, 0.7, 1), Color(1, 0.5, 0.6)][int(a) % 3], 1.3, 7)
+	for i in 7:   # подарки
+		var a := i * 0.95 + 0.3
+		var sz := Vector3(randf_range(0.3, 0.55), randf_range(0.22, 0.4), randf_range(0.3, 0.5))
+		var q2 := p + Vector3(cos(a) * 1.55, sz.y / 2, sin(a) * 1.55)
+		box(q2, sz, flat(cols[i % 4].darkened(0.25), 0.4))
+		box(q2, Vector3(sz.x + 0.01, sz.y + 0.01, 0.07), flat(Color(0.9, 0.85, 0.6), 0.3))
+		box(q2, Vector3(0.07, sz.y + 0.012, sz.z + 0.01), flat(Color(0.9, 0.85, 0.6), 0.3))
 
 func garage(p: Vector3) -> void:
 	for i in 3:
@@ -340,6 +403,21 @@ func school() -> void:
 	box(c + Vector3(-1, 1.4, 5.1), Vector3(2.4, 2.8, 0.12), mat("wood", 0.8, Color(0.5, 0.4, 0.35)))
 	for k in 5:
 		box(c + Vector3(-1, 0.5 + k * 0.5, 5.22), Vector3(2.3, 0.07, 0.05), mat("metal"))
+	seed(13)
+	for i in 34:
+		var big := randf_range(1.5, 3.6)
+		quad(c + Vector3(randf_range(-9, 15), randf_range(0.8, 9.0), 5.135 + i * 0.0006), Vector2(big, big * randf_range(0.9, 1.6)), decal_mat("stain" if i % 3 else "mold"))
+	for p in [Vector3(-9, 0, 7), Vector3(5, 0, 6.4), Vector3(15, 0, 7.5), Vector3(-17, 0, 9), Vector3(1.8, 0, 6.2)]:
+		for k in 22:
+			var m := box(c + p + Vector3(randfn(0, 0.9), randf_range(0.05, 0.3), randfn(0, 0.5)), Vector3(randf_range(0.12, 0.8), randf_range(0.08, 0.2), randf_range(0.1, 0.35)),
+				mat("brick", 1.0, Color(0.7, 0.6, 0.6)) if k % 2 else mat("wood", 1.5, Color(0.6, 0.55, 0.5)))
+			m.rotation = Vector3(randf_range(-0.6, 0.6), randf() * TAU, randf_range(-0.6, 0.6))
+	for i in 5:
+		var tx: float = [-7.0, -3.5, 2.0, 6.0, 9.0][i]
+		box(c + Vector3(tx, 10.9, 4.6), Vector3(0.12, randf_range(1.0, 2.2), 0.12), mat("wood", 2.0, Color(0.3, 0.25, 0.2))).rotation.z = randf_range(-0.5, 0.5)
+	label("НЕ ХОДИ", c + Vector3(-6.2, 1.5, 5.2), 130, Color(0.55, 0.06, 0.04)).rotation.z = 0.08
+	label("6:07", c + Vector3(6.2, 2.6, 5.2), 170, Color(0.6, 0.07, 0.04)).rotation.z = -0.1
+	randomize()
 	label("ШКОЛА-ИНТЕРНАТ № 7", c + Vector3(-1, 3.45, 5.2), 90, Color(0.75, 0.7, 0.6))
 	# низкое окно, через которое лезут
 	box(c + Vector3(11.5, 1.9, 5.12), Vector3(1.5, 1.4, 0.05), flat(Color(0.0, 0.0, 0.0), 1.0))
@@ -354,3 +432,139 @@ func make_crate(p: Vector3) -> Node3D:
 	for y in [0.04, 0.66]:
 		box(Vector3(0, y, 0), Vector3(0.8, 0.08, 0.8), mat("wood", 2.0, Color(0.7, 0.6, 0.5)), false, r)
 	return r
+
+# ── наполнение города
+func city() -> void:
+	for h in [[-42, 20, 24, 9, "panel", PI / 2], [-42, -14, 30, 5, "panel3", PI / 2], [-42, -52, 24, 9, "panel2", PI / 2],
+			[-42, -88, 30, 5, "panel", PI / 2], [-42, -125, 26, 9, "panel3", PI / 2], [-26, 40, 20, 5, "panel2", PI],
+			[24, 40, 18, 9, "panel", PI], [39, 12, 30, 9, "panel2", -PI / 2], [39, -24, 24, 5, "panel3", -PI / 2]]:
+		house(Vector3(h[0], 0, h[1]), h[2], h[3], h[4], h[5], true)
+	# машины во дворах и вдоль домов
+	var paint := [Color(0.55, 0.1, 0.08), Color(0.85, 0.86, 0.88), Color(0.1, 0.2, 0.4), Color(0.2, 0.33, 0.22), Color(0.75, 0.65, 0.4), Color(0.05, 0.05, 0.06)]
+	var spots := [[-33, 12], [-33, 3], [-34, -20], [-33, -47], [-34, -58], [-33, -95], [-34, -122], [-12, -44], [-12, -68], [12, -96], [13, -128], [14, 24], [-14, 30]]
+	for i in spots.size():
+		car(["zhiguli", "japan", "volga", "japan", "buhanka"][i % 5], Vector3(spots[i][0], 0, spots[i][1]), (PI / 2 if i % 3 else 0.1), paint[i % paint.size()])
+	# гаражи-ракушки и помойки
+	for z in [-68, -72, -76, -80]:
+		box(Vector3(-31, 1.0, z), Vector3(3.6, 2.0, 3.4), mat("metal", 0.5, Color(0.55, 0.5, 0.45)), true)
+		box(Vector3(-31, 2.1, z), Vector3(3.8, 0.18, 3.5), mat("snow", 0.4))
+	for p in [Vector3(-14, 0, -18), Vector3(-34, 0, -36), Vector3(14, 0, -76), Vector3(-34, 0, 30), Vector3(14, 0, -132)]:
+		dumpster(p)
+	# теплотрасса — владивостокские трубы
+	for z in range(-140, -22, 8):
+		box(Vector3(-24.5, 1.0, z), Vector3(0.4, 2.0, 0.4), mat("concrete", 1.0), false)
+		for o in [-0.35, 0.35]:
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.28
+			cm.bottom_radius = 0.28
+			cm.height = 8.0
+			if z > -70 and z < -55 or z < -118:
+				continue
+			mesh(cm, Vector3(-24.5 + o, 2.2, z), mat("metal", 0.8, Color(0.75, 0.72, 0.66)), null, Vector3(PI / 2, 0, 0))
+	# столбы с проводами
+	for i in 11:
+		var z := 16.0 - i * 15
+		box(Vector3(-11.5, 4, z), Vector3(0.22, 8, 0.22), mat("wood", 1.0, Color(0.5, 0.45, 0.4)), true)
+		box(Vector3(-11.5, 7.7, z), Vector3(1.4, 0.1, 0.1), mat("wood", 1.0))
+		for o in [-0.6, 0.0, 0.6]:
+			box(Vector3(-11.5 + o, 7.6, z - 7.5), Vector3(0.015, 0.015, 15), flat(Color(0.02, 0.02, 0.02)))
+	# берёзы и кусты
+	seed(1997)
+	for i in 70:
+		var x := randf_range(-50, -14) if i % 3 else randf_range(11, 27)
+		var z := randf_range(-140, 32)
+		var c := Vector2i(roundi(x), roundi(z))
+		if astar.region.has_point(c) and not astar.is_point_solid(c) and not (x > -9 and x < 9) and not (x > 22 and z < -30 and z > -140):
+			birch(Vector3(x, 0, z))
+	randomize()
+	# магазин, телефон, детская площадка, выбивалка, снеговик
+	box(Vector3(-17, 1.7, -58), Vector3(5, 3.4, 10), mat("brick", 0.6, Color(1, 0.9, 0.8)), true)
+	box(Vector3(-17, 3.5, -58), Vector3(5.4, 0.2, 10.4), mat("snow", 0.3))
+	for z in [-61, -58, -55]:
+		box(Vector3(-14.48, 1.6, z), Vector3(0.06, 1.5, 2.2), flat(Color(1.0, 0.82, 0.5), 0.3, 0.9))
+		for k in 3:
+			box(Vector3(-14.42, 1.6, z - 0.7 + k * 0.7), Vector3(0.05, 1.5, 0.06), flat(Color(0.25, 0.18, 0.12)))
+	label("ПРОДУКТЫ", Vector3(-14.4, 2.9, -58), 120, Color(1.0, 0.25, 0.2), null, PI / 2)
+	label("С НОВЫМ 1997 ГОДОМ!", Vector3(-14.4, 2.45, -58), 52, Color(1.0, 0.9, 0.4), null, PI / 2)
+	omni(Vector3(-13, 2.5, -58), Color(1, 0.75, 0.45), 2.0, 9)
+	box(Vector3(11, 1.1, -30), Vector3(0.9, 2.2, 0.9), mat("metal", 1.0, Color(0.3, 0.55, 0.9)), true)
+	label("ТЕЛЕФОН", Vector3(10.53, 2.0, -30), 30, Color.WHITE, null, -PI / 2)
+	swing(Vector3(-33, 0, 22))
+	sandbox(Vector3(-30, 0, 16))
+	for p in [Vector3(-16, 0, 22), Vector3(-33, 0, -108)]:   # горка
+		for k in 8:
+			box(p + Vector3(0, 0.15 + k * 0.2, k * 0.35), Vector3(1.0, 0.1, 0.4), mat("metal", 1.0, Color(0.9, 0.35, 0.2)))
+		for k in 7:
+			box(p + Vector3(0, 0.25 + k * 0.22, 4.2 - k * 0.2), Vector3(0.7, 0.06, 0.12), mat("metal"))
+		var n := Node3D.new()
+		n.position = p
+		add_child(n)
+		collide(n, Vector3(1.1, 1.6, 4.4), Vector3(0, 0.8, 2.1))
+	for x in [15.0, 18.0]:
+		box(Vector3(x, 1.0, 8), Vector3(0.1, 2.0, 0.1), mat("metal"), true)
+	box(Vector3(16.5, 2.0, 8), Vector3(3.0, 0.08, 0.08), mat("metal"))
+	box(Vector3(16.5, 1.45, 8.05), Vector3(2.2, 1.1, 0.05), mat("fabric", 2.0, Color(0.5, 0.12, 0.1)))
+	var snowman := Vector3(-6, 0, 21)
+	for b in [[0.5, 0.45], [0.35, 1.12], [0.24, 1.62]]:
+		var sm := SphereMesh.new()
+		sm.radius = b[0]
+		sm.height = b[0] * 2
+		mesh(sm, snowman + Vector3(0, b[1], 0), mat("snow", 0.8))
+	box(snowman + Vector3(0, 1.62, -0.3), Vector3(0.06, 0.06, 0.22), flat(Color(0.95, 0.45, 0.05)))
+	box(snowman + Vector3(0, 1.92, 0), Vector3(0.34, 0.24, 0.34), flat(Color(0.5, 0.52, 0.55), 0.3, 0, 0.9))
+	# конфетти и гильзы от хлопушек после праздника
+	var bits := [[], [], []]
+	for i in 900:
+		var centre: Vector3 = [Vector3(0, 0, 14), Vector3(-10, 0, -58), Vector3(-33, 0, 12), Vector3(6, 0, -46)][i % 4]
+		var q := centre + Vector3(randfn(0, 2.6), 0.02, randfn(0, 2.6))
+		bits[i % 3].append(Transform3D(Basis(Vector3.UP, randf() * TAU), q))
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.06, 0.006, 0.035)
+	for c in 3:
+		scatter(bm, flat([Color(0.9, 0.1, 0.2), Color(1, 0.8, 0.1), Color(0.1, 0.7, 0.4)][c], 0.8), bits[c])
+	# салют над сопками
+	for f in [[-70, 48, -260, Color(1, 0.3, 0.3)], [40, 62, -280, Color(0.4, 0.8, 1)], [110, 40, -250, Color(1, 0.85, 0.3)]]:
+		var rays: Array = []
+		for i in 90:
+			var d := Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 0.4)).normalized()
+			rays.append(Transform3D(Basis(), Vector3(f[0], f[1], f[2]) + d * randf_range(5, 11)))
+		var dot := BoxMesh.new()
+		dot.size = Vector3.ONE * 0.45
+		scatter(dot, flat(f[3], 1.0, 3.0), rays)
+	# прохожие после праздника
+	for a in [["woman", -12.5, -55.0, 1.6, "idle"], ["man", -12.6, -61.0, 1.5, "wave"], ["man", 7.0, -27.0, -1.6, "idle"], ["woman", -29.0, 10.0, 1.2, "walk"]]:
+		var who := Person.make(a[0])
+		who.position = Vector3(a[1], 0, a[2])
+		who.rotation.y = a[3]
+		add_child(who)
+		who.play("idle" if a[4] == "walk" else a[4])
+
+func dumpster(p: Vector3) -> void:
+	for i in 2:
+		var q := p + Vector3(0, 0, i * 1.5)
+		box(q + Vector3(0, 0.65, 0), Vector3(1.1, 1.1, 1.3), mat("metal", 1.0, Color(0.35, 0.5, 0.35)), true)
+		for k in 7:
+			var sm := SphereMesh.new()
+			sm.radius = randf_range(0.14, 0.3)
+			sm.height = sm.radius * 1.6
+			mesh(sm, q + Vector3(randf_range(-0.35, 0.35), 1.2, randf_range(-0.45, 0.45)), flat([Color(0.05, 0.05, 0.06), Color(0.4, 0.35, 0.25), Color(0.25, 0.3, 0.4)][k % 3], 0.6))
+	for k in 16:
+		var m := box(p + Vector3(randf_range(-1.6, 1.6), 0.05, randf_range(-1.2, 2.6)), Vector3(randf_range(0.08, 0.4), 0.06, randf_range(0.08, 0.3)), mat("wood", 2.0, Color(0.8, 0.7, 0.55)))
+		m.rotation.y = randf() * TAU
+
+func birch(p: Vector3) -> void:
+	var h := randf_range(4.0, 7.0)
+	box(p + Vector3(0, h / 2, 0), Vector3(0.18, h, 0.18), flat(Color(0.72, 0.72, 0.7), 0.9))
+	for k in 7:
+		box(p + Vector3(0, randf_range(0.4, h - 0.5), 0), Vector3(0.19, 0.07, 0.19), flat(Color(0.05, 0.05, 0.05)))
+	for k in 12:
+		var y := randf_range(h * 0.45, h)
+		var a := randf() * TAU
+		var l := randf_range(0.7, 1.8)
+		var d := Vector3(cos(a), randf_range(0.4, 1.2), sin(a)).normalized()
+		var m := box(p + Vector3(0, y, 0) + d * l / 2, Vector3(0.035, 0.035, l), flat(Color(0.16, 0.13, 0.11)))
+		m.basis = Basis.looking_at(d)
+	var n := Node3D.new()
+	n.position = p
+	add_child(n)
+	collide(n, Vector3(0.3, 1.6, 0.3), Vector3(0, 0.8, 0))

@@ -65,7 +65,7 @@ func build(kind: String) -> void:
 	var h := plan.size()
 	setup_grid(-w, -h, w * 2 + 1, h * 2 + 1)
 	var cellar := kind == "cellar"
-	var wm := mat("brick", 0.6, Color(0.7, 0.65, 0.65)) if cellar else mat("wall_green" if kind == "floor1" else "wall_blue", 0.3125)
+	var wm := mat("brick", 0.6, Color(0.55, 0.5, 0.5)) if cellar else mat("wall_green" if kind == "floor1" else "wall_blue", 0.3125, Color(0.74, 0.7, 0.62))
 	var fm := mat("concrete", 0.35, Color(0.6, 0.6, 0.6)) if cellar else mat("floor" if kind == "floor1" else "wood", 0.4)
 	box(Vector3(-1, -0.25, -1), Vector3(w * 2, 0.5, h * 2), fm, false)
 	var fb := Node3D.new()
@@ -92,7 +92,84 @@ func build(kind: String) -> void:
 				continue
 			_cell(plan[r][c], pos(c, r), c, r, cellar)
 			c += 1
+	dirt(cellar)
 	randomize()
+
+## Завалы, мусор, паутина, потёки и надписи — без коллизий, чтобы не запирать проходы.
+func dirt(cellar: bool) -> void:
+	var litter := {"brick": [], "plank": [], "paper": [], "news": [], "glass": [], "dust": []}
+	var scrawl := ["НЕ ШУМИ", "6:07", "ОН СЛЫШИТ", "МИША", "ОТБОЙ", "МАМА ЗАБЕРИ", "ПРЯЧЬСЯ", "НЕ СПИ"]
+	var walls := 0
+	var high := H - 0.02
+	for r in plan.size():
+		for c in plan[r].length():
+			if plan[r][c] == "#":
+				continue
+			var p := pos(c, r)
+			for i in 12:
+				var k: String = ["brick", "paper", "plank", "news", "glass", "dust", "dust", "brick"][randi() % 8]
+				var y: float = {"brick": 0.04, "plank": 0.03, "paper": 0.008, "news": 0.014, "glass": 0.01, "dust": 0.02}[k]
+				var b := Basis(Vector3.UP, randf() * TAU)
+				if k == "news":
+					b = b * Basis(Vector3.RIGHT, -PI / 2)
+				litter[k].append(Transform3D(b.scaled_local(Vector3.ONE * randf_range(0.6, 1.4)), p + Vector3(randf_range(-1, 1), y + randf() * 0.006, randf_range(-1, 1))))
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var cc: int = c + d.x
+				var rr: int = r + d.y
+				if rr < 0 or rr >= plan.size() or cc < 0 or cc >= plan[0].length() or plan[rr][cc] != "#":
+					continue
+				var n := Vector3(d.x, 0, d.y)
+				var t := Vector3(d.y, 0, d.x)
+				var yaw := atan2(-n.x, -n.z)
+				walls += 1
+				if randf() < 0.5:   # потёки и плесень
+					var sz := randf_range(1.0, 2.2)
+					quad(p + n * (0.988 - randf() * 0.004) + t * randf_range(-0.4, 0.4) + Vector3(0, randf_range(0.7, H - sz * 0.4), 0),
+						Vector2(sz, sz), decal_mat("stain" if randf() < 0.6 else "mold"), Vector3(0, yaw, 0))
+				if walls % 13 == 5:
+					label(scrawl[(walls / 13) % scrawl.size()], p + n * 0.975 + Vector3(0, randf_range(1.2, 2.0), 0), 72, Color(0.5, 0.05, 0.03) if not cellar else Color(0.7, 0.68, 0.6), null, yaw).rotation.z = randf_range(-0.2, 0.2)
+				if randf() < 0.24:   # куча обломков у стены
+					var base := p + n * 0.72 + t * randf_range(-0.6, 0.6)
+					for i in 16:
+						var k := "brick" if i % 3 else "plank"
+						var out := randf()
+						var q := base + t * randfn(0, 0.35) - n * (out * 0.35 - 0.1)
+						q.y = maxf(0.05, (1.0 - out) * randf() * 0.5)
+						var b := Basis.from_euler(Vector3(randf_range(-0.6, 0.6), randf() * TAU, randf_range(-0.6, 0.6)))
+						litter[k].append(Transform3D(b.scaled_local(Vector3.ONE * randf_range(1.2, 2.4)), q))
+				if randf() < 0.07:   # рухнувшая балка, прислонённая к стене
+					var beam := box(p + n * 0.6 + Vector3(0, 1.2, 0), Vector3(0.16, 2.7, 0.14), mat("wood", 1.2, Color(0.35, 0.28, 0.22)))
+					beam.basis = Basis(t, randf_range(0.25, 0.45) * (1 if t.cross(Vector3.UP).dot(n) > 0 else -1))
+			# паутина по углам
+			for d in [Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+				if plan[r][clampi(c + d.x, 0, plan[0].length() - 1)] == "#" and plan[clampi(r + d.y, 0, plan.size() - 1)][c] == "#" and randf() < 0.65:
+					var corner := p + Vector3(d.x * 0.62, high - 0.5, d.y * 0.62)
+					var q := quad(corner, Vector2(1.1, 1.0), decal_mat("web"))
+					q.basis = Basis.looking_at(Vector3(-d.x, 0, -d.y))
+			if randf() < 0.09:   # оборванные провода и куски потолка
+				var q := p + Vector3(randf_range(-0.7, 0.7), 0, randf_range(-0.7, 0.7))
+				var l := randf_range(0.4, 1.1)
+				box(q + Vector3(0, H - l / 2, 0), Vector3(0.015, l, 0.015), flat(Color(0.02, 0.02, 0.02))).rotation.z = randf_range(-0.3, 0.3)
+				box(q + Vector3(0.2, H - 0.18, 0), Vector3(0.9, 0.04, 0.5), mat("concrete", 0.8, Color(0.5, 0.48, 0.45))).rotation.z = randf_range(0.2, 0.6)
+			if cellar and randf() < 0.07:   # цепи
+				for i in 14:
+					var ring := TorusMesh.new()
+					ring.inner_radius = 0.022
+					ring.outer_radius = 0.038
+					mesh(ring, p + Vector3(0.6, H - i * 0.06, 0.4), flat(Color(0.22, 0.2, 0.18), 0.4, 0, 0.8), null, Vector3(PI / 2, (i % 2) * PI / 2, 0))
+	var shapes := {"brick": Vector3(0.2, 0.08, 0.11), "plank": Vector3(0.6, 0.035, 0.09), "paper": Vector3(0.2, 0.003, 0.28), "glass": Vector3(0.07, 0.008, 0.04), "dust": Vector3(0.07, 0.045, 0.06)}
+	var mats := {"brick": mat("brick", 1.5, Color(0.65, 0.55, 0.52)), "plank": mat("wood", 1.5, Color(0.5, 0.42, 0.36)), "paper": flat(Color(0.5, 0.47, 0.37)),
+		"glass": flat(Color(0.5, 0.7, 0.7, 0.55), 0.05, 0.0, 0.8), "dust": mat("concrete", 2.0, Color(0.55, 0.52, 0.5))}
+	for k in shapes:
+		var bm := BoxMesh.new()
+		bm.size = shapes[k]
+		scatter(bm, mats[k], litter[k])
+	var sheet := QuadMesh.new()
+	sheet.size = Vector2(0.3, 0.42)
+	scatter(sheet, mat_news(), litter.news)
+
+func mat_news() -> StandardMaterial3D:
+	return decal_mat("news", Color(0.8, 0.8, 0.75))
 
 func _cell(ch: String, p: Vector3, c: int, r: int, cellar: bool) -> void:
 	if not spots.has(ch):

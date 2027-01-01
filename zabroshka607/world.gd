@@ -154,3 +154,37 @@ func omni(pos: Vector3, color: Color, energy: float, rng: float, parent: Node3D 
 	l.omni_range = rng
 	(parent if parent else self).add_child(l)
 	return l
+
+## Плоская картинка с прозрачностью (паутина, потёки, ветки).
+static func decal_mat(tex: String, tint := Color.WHITE, cut := false) -> StandardMaterial3D:
+	var key := "d|%s|%s|%s" % [tex, tint, cut]
+	if not _mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load("res://tex/%s.png" % tex)
+		m.albedo_color = tint
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR if cut else BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.alpha_scissor_threshold = 0.4
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.roughness = 1.0
+		_mats[key] = m
+	return _mats[key]
+
+func quad(pos: Vector3, size: Vector2, material: Material, rot := Vector3.ZERO, parent: Node3D = null) -> MeshInstance3D:
+	var q := QuadMesh.new()
+	q.size = size
+	return mesh(q, pos, material, parent, rot)
+
+## Много одинаковых мелочей одним вызовом отрисовки.
+func scatter(m: Mesh, material: Material, xforms: Array, parent: Node3D = null) -> void:
+	if xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = m
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = material
+	(parent if parent else self).add_child(mi)
