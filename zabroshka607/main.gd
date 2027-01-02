@@ -257,7 +257,7 @@ func _show_menu() -> void:
 	_quality_button(p[1])
 	_button(p[1], "Выход", func(): get_tree().quit())
 	var help := Label.new()
-	help.text = "\nWASD — идти    Shift — бежать    C — присесть    F — фонарик\nE — действие    Пробел — дальше    Tab — куда идти    M — карта\nEsc — пауза    F11 — весь экран\n\nКарта: © участники OpenStreetMap"
+	help.text = "\nWASD — идти    Shift — бежать    C — присесть    F — фонарик\nE — действие    Пробел — дальше    H — подсказка    M — карта\nEsc — пауза    F11 — весь экран\n\nКарта: © участники OpenStreetMap"
 	help.add_theme_font_size_override("font_size", 18)
 	p[1].add_child(help)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -357,6 +357,8 @@ func _toggle_map() -> void:
 
 # ───────────────────────── управление уровнями
 func _clear() -> void:
+	_hide_help()
+	waiting = []
 	if level:
 		level.queue_free()
 		remove_child(level)
@@ -529,8 +531,138 @@ func spot(id: String, at: Vector3, prompt: String, radius := 2.2) -> void:
 	level.thing(id, at, prompt, null, radius)
 
 ## Ждём, пока игрок не использует один из предметов.
+# ───────────────────────── подсказки (H)
+var waiting: Array = []      # что сейчас нужно найти
+var help_box: Label
+var trail: MultiMeshInstance3D
+var trail_t := 0.0
+const HELP := {
+	"dima": "Димка ждёт у кирпичных гаражей во дворе, недалеко от того места, где ты вышел.",
+	"katya": "Катя стоит у красных качелей, с другой стороны двора.",
+	"lera": "Лера ждёт возле новогодней ёлки.",
+	"kiosk": "Магазин «Каскад» на первом этаже дома. Подойди к светящемуся окну и нажми E.",
+	"stop": "Остановка «Борисенко, 104» стоит у дороги. Названия улиц видны справа сверху.",
+	"_reach": "Просто дойди до отмеченного места. Shift — бежать.",
+	"yardman": "Подойди к человеку на дороге и нажми E.",
+	"window": "Низкое окно справа от заколоченной двери общежития.",
+	"crate": "Ящик лежит снаружи, за обрушенным углом здания (слева от двери).",
+	"put": "Вернись к низкому окну и поставь ящик под него.",
+	"climb": "Нажми E у окна, чтобы залезть.",
+	"maindoor": "Главная дверь на южной стороне, в середине этажа.",
+	"album": "Кладовая в левом верхнем углу этажа. Там альбом на полу.",
+	"fuse1": "Пробки лежат в комнатах первого этажа. Заглядывай в каждую.",
+	"fuse2": "Пробки лежат в комнатах первого этажа. Заглядывай в каждую.",
+	"fuse3": "Пробки лежат в комнатах первого этажа. Заглядывай в каждую.",
+	"panel": "Щиток висит на стене в коридоре.",
+	"piano": "Актовый зал слева внизу. Иди на звук пианино.",
+	"stairs": "Лестница в комнате справа внизу.",
+	"lock": "Кабинет директора в правом конце этажа, на двери кодовый замок.",
+	"code": "Код — это время, когда встали часы. Все выходили тоже в это время: 0607.",
+	"key": "Связка ключей лежит в кабинете директора.",
+	"down": "Возвращайся к лестнице, по которой поднялся.",
+	"p1": "Записи лежат в классах и спальнях. Если идёт Воспитатель — прячься в шкафчик (E).",
+	"p2": "Записи лежат в классах и спальнях. Если идёт Воспитатель — прячься в шкафчик (E).",
+	"p3": "Записи лежат в классах и спальнях. Если идёт Воспитатель — прячься в шкафчик (E).",
+	"p4": "Записи лежат в классах и спальнях. Если идёт Воспитатель — прячься в шкафчик (E).",
+	"p5": "Записи лежат в классах и спальнях. Если идёт Воспитатель — прячься в шкафчик (E).",
+	"bear": "Вещи Миши лежат на полу в разных углах подвала. C — красться, тогда он тебя хуже слышит.",
+	"car": "Вещи Миши лежат на полу в разных углах подвала. C — красться, тогда он тебя хуже слышит.",
+	"mitten": "Вещи Миши лежат на полу в разных углах подвала. C — красться, тогда он тебя хуже слышит.",
+	"card": "Вещи Миши лежат на полу в разных углах подвала. C — красться, тогда он тебя хуже слышит.",
+	"vr": "Краны по порядку: красный, синий, жёлтый. Сначала найди красный.",
+	"vb": "Краны по порядку: красный, синий, жёлтый. Теперь нужен синий.",
+	"vy": "Краны по порядку: красный, синий, жёлтый. Остался жёлтый.",
+	"girls": "Катя и Лера в котельной.",
+	"up": "Беги к лестнице, по которой спустился. Shift — бежать.",
+	"unlock": "Главная дверь на первом этаже. Ключи у тебя.",
+}
+
+func _help_target() -> String:
+	var best := ""
+	var dist := 1e9
+	for id in waiting:
+		if level and level.things.has(id):
+			if id in ["vr", "vb", "vy"]:
+				return id
+			var d: float = player.position.distance_to(level.things[id].pos)
+			if d < dist:
+				dist = d
+				best = id
+	return best
+
+func _toggle_help() -> void:
+	if help_box and help_box.visible:
+		_hide_help()
+		return
+	if help_box == null:
+		help_box = _lbl(ui, 22, Control.PRESET_TOP_LEFT, Color(0.75, 1.0, 0.8))
+		help_box.position = Vector2(24, 84)
+		help_box.custom_minimum_size.x = 620
+		help_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var id := _help_target()
+	var text: String = HELP.get(id, "Сейчас просто слушай, что говорят. Пробел — дальше.")
+	if code_mode:
+		text = HELP.code
+	help_box.text = "ПОДСКАЗКА\n" + text + "\n\nE — действие · F — фонарик · Shift — бежать · C — красться" + ("\nM — карта района" if level is Town else "") + "\nH — убрать подсказку"
+	help_box.visible = true
+	trail_t = 25.0
+	_draw_trail()
+
+func _hide_help() -> void:
+	if help_box:
+		help_box.visible = false
+	if is_instance_valid(trail):
+		trail.queue_free()
+	trail = null
+	trail_t = 0.0
+
+## Зелёные стрелки на земле от игрока к цели.
+func _draw_trail() -> void:
+	if is_instance_valid(trail):
+		trail.queue_free()
+	trail = null
+	var id := _help_target()
+	if id == "":
+		return
+	var goal_at: Vector3 = level.things[id].pos
+	var way: Array = level.path(player.position, goal_at)
+	var xf: Array = []
+	var carry := 1.2
+	for i in range(1, way.size()):
+		var a: Vector3 = way[i - 1]
+		var b: Vector3 = way[i]
+		var len := a.distance_to(b)
+		if len < 0.01:
+			continue
+		var d := (b - a) / len
+		while carry < len and xf.size() < 60:
+			var p := a + d * carry
+			xf.append(Transform3D(Basis(Vector3.UP, atan2(d.x, d.z)) * Basis(Vector3.RIGHT, PI / 2), Vector3(p.x, 0.14, p.z)))
+			carry += 1.6
+		carry -= len
+	if xf.is_empty():
+		return
+	var arrow := PrismMesh.new()
+	arrow.size = Vector3(0.32, 0.4, 0.02)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = arrow
+	mm.instance_count = xf.size()
+	for i in xf.size():
+		mm.set_instance_transform(i, xf[i])
+	trail = MultiMeshInstance3D.new()
+	trail.multimesh = mm
+	var mat_ := StandardMaterial3D.new()
+	mat_.albedo_color = Color(0.3, 1.0, 0.5)
+	mat_.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_.cull_mode = BaseMaterial3D.CULL_DISABLED
+	trail.material_override = mat_
+	level.add_child(trail)
+
 func wait_any(ids: Array, text: String) -> String:
-	obj.text = "▶ " + text
+	_hide_help()
+	waiting = ids
+	obj.text = "▶ " + text + "   [H — подсказка]"
 	beacon = ids[0]
 	stats[chapter] = stats.get(chapter, 0) + 1
 	var lv := level
@@ -540,6 +672,8 @@ func wait_any(ids: Array, text: String) -> String:
 		var id: String = await used
 		if level == lv and id in ids:
 			beacon = ""
+			waiting = []
+			_hide_help()
 			return id
 	return ""
 
@@ -561,7 +695,9 @@ func collect(ids: Array, text: String, each: Callable) -> void:
 
 ## Добежать до точки.
 func reach(at: Vector3, text: String, r := 3.0) -> void:
-	obj.text = "▶ " + text
+	_hide_help()
+	waiting = ["_reach"]
+	obj.text = "▶ " + text + "   [H — подсказка]"
 	level.thing("_reach", at, "", null, r)
 	beacon = "_reach"
 	var lv := level
@@ -572,6 +708,8 @@ func reach(at: Vector3, text: String, r := 3.0) -> void:
 	if level == lv:
 		level.things.erase("_reach")
 		beacon = ""
+		waiting = []
+		_hide_help()
 
 func _bot_go(id: String) -> void:
 	var lv := level
@@ -615,6 +753,13 @@ func _process(_dt: float) -> void:
 		return
 	for k in friends:
 		_follow(friends[k], k, _dt)
+	if trail_t > 0.0:      # стрелки обновляются, пока подсказка на экране
+		var before := trail_t
+		trail_t -= _dt
+		if trail_t <= 0.0:
+			_hide_help()
+		elif int(before) != int(trail_t):
+			_draw_trail()
 	target_id = ""
 	var best := 99.0
 	var look := -player.cam.global_basis.z
@@ -717,6 +862,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	if not playing or not player:
 		return
+	if k == KEY_H and not get_tree().paused and not note_box.visible:
+		_toggle_help()
+		return
 	if code_mode:
 		if k == KEY_ESCAPE:
 			code_mode = false
@@ -771,7 +919,7 @@ func ch_yard() -> void:
 	spot("dima", friends["Д"].position, "поговорить с Димкой")
 	await goal("dima", "Найди Димку у гаражей")
 	level.take("dima")
-	await say([["Д", "Санёк! С Новым годом! Я думал, ты проспишь."], ["Я", "Сам не проспи. Фонарики взял?"], ["Д", "Два папиных. Только батарейки сели. У тебя в ларьке на мелочь хватит."], ["Д", "Пошли за девчонками. Катька у качелей мёрзнет."]])
+	await say([["Д", "Санёк! С Новым годом! Я думал, ты проспишь."], ["Я", "Сам не проспи. Фонарики взял?"], ["Д", "Два папиных. Только батарейки сели. В магазине на мелочь хватит."], ["Д", "Пошли за девчонками. Катька у качелей мёрзнет."]])
 	friends["Д"].set_meta("follow", true)
 	spot("katya", friends["К"].position, "поговорить с Катей")
 	await goal("katya", "Найди Катю у качелей")
@@ -781,18 +929,18 @@ func ch_yard() -> void:
 	spot("lera", friends["Л"].position, "поговорить с Лерой")
 	await goal("lera", "Лера ждёт у ёлки")
 	level.take("lera")
-	await say([["Л", "Смотрите, что я нашла у деда. Старый значок: «Интернат № 7»."], ["Я", "Твой дед там работал?"], ["Л", "Сторожем. Он не любит про это говорить. Только однажды сказал: «Часы там всегда стоят»."], ["Д", "Жуть. Всё, берём батарейки и вперёд. Ларёк дальше по улице."]])
+	await say([["Л", "Смотрите, что я нашла у деда. Старый значок: «Интернат № 7»."], ["Я", "Твой дед там работал?"], ["Л", "Сторожем. Он не любит про это говорить. Только однажды сказал: «Часы там всегда стоят»."], ["Д", "Жуть. Всё, берём батарейки и вперёд. «Каскад» дальше по улице."]])
 	friends["Л"].set_meta("follow", true)
-	spot("kiosk", sp["kiosk"] + Vector3(-2.2, 0, 0), "купить батарейки", 2.6)
-	await goal("kiosk", "Купите батарейки в киоске «Океан» (M — карта)")
+	spot("kiosk", sp["kiosk"], "купить батарейки", 2.6)
+	await goal("kiosk", "Купите батарейки в «Каскаде» (H — подсказка, M — карта)")
 	level.take("kiosk")
 	snd("pickup")
 	player.light.visible = true
 	await say([["", "Сонная продавщица молча кладёт на прилавок четыре батарейки и жвачку."], ["Я", "Есть свет! (F — включить и выключить фонарик)"], ["Д", "Гляди, японка стоит, правый руль. Батя такую с Зелёного угла пригнал."]])
 	spot("stop", sp["stop"], "передохнуть на остановке", 2.6)
-	await goal("stop", "Идите к остановке «Бухта Тихая»")
+	await goal("stop", "Идите к остановке «Борисенко, 104»")
 	level.take("stop")
-	await say([["К", "Смотрите, корабли в бухте. И гирлянды на одном."], ["Л", "Папа в рейсе. Обещал вернуться к Рождеству."], ["Д", "А я хочу новую приставку."], ["Я", "Тебе же телефон подарили. Вчера."], ["Д", "Не порть праздник!"]])
+	await say([["К", "С той горки бухту видно. На одном корабле гирлянды."], ["Л", "Папа в рейсе. Обещал вернуться к Рождеству."], ["Д", "А я хочу новую приставку."], ["Я", "Тебе же телефон подарили. Вчера."], ["Д", "Не порть праздник!"]])
 	await reach(sp["walk"], "Идите дальше к общежитию", 6.0)
 	var yard := Person.make("man")
 	level.add_child(yard)

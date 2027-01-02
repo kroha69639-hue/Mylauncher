@@ -33,14 +33,19 @@ func build(morning := false) -> void:
 	_buildings_block()
 	_fence_and_dorm()
 	spots["gate"] = dw(Vector3(9, 0, 25))
-	route = path(START, spots["gate"])
-	_plan_spots()
+	var extras := Extras.new(self)
+	extras.barriers()
+	_plan_spots(extras)
 	_buildings_mesh()
 	_roads()
 	_trams()
 	_lamps_and_signs()
 	_trees()
-	_yards()
+	extras.playgrounds()
+	extras.pois()
+	extras.specials()
+	extras.ground_details()
+	extras.wires()
 	_cars()
 	_start_yard()
 	_route_props()
@@ -209,6 +214,23 @@ func _facade(name: String) -> StandardMaterial3D:
 		_mats[key] = m
 	return _mats[key]
 
+func _tinted(name: String, tint: Color) -> StandardMaterial3D:
+	var key := "tint|%s|%s" % [name, tint]
+	if not _mats.has(key):
+		var m: StandardMaterial3D = _facade(name).duplicate()
+		m.albedo_color = tint
+		_mats[key] = m
+	return _mats[key]
+
+func _canopy(groups: Dictionary, k: String, poly: PackedVector2Array, h: float, roof: Material) -> void:
+	var rt := _tool(groups, k + "roof", roof)
+	for i in Geometry2D.triangulate_polygon(poly):
+		rt.set_normal(Vector3.UP)
+		rt.set_uv(poly[i] * 0.1)
+		rt.add_vertex(Vector3(poly[i].x, 3.0, poly[i].y))
+	for p in poly:
+		box(Vector3(p.x, 1.5, p.y), Vector3(0.14, 3.0, 0.14), mat("metal"))
+
 func _tool(groups: Dictionary, key: String, material: Material) -> SurfaceTool:
 	if not groups.has(key):
 		var st := SurfaceTool.new()
@@ -244,11 +266,30 @@ func _buildings_mesh() -> void:
 		if b.f <= 2:
 			style = "f_brick" if int(b.id) % 2 else "f_white"
 		var wall_mat: Material = _facade(style)
+		var sp: String = b.get("s", "")
+		if sp == "canopy" or sp == "site":      # навесы и стройки рисуются отдельно
+			if sp == "canopy":
+				_canopy(groups, k, poly, h, roof)
+			continue
+		var tag := ""
+		if sp in ["kinder", "school", "hospital", "church"]:
+			style = {"kinder": "f_white", "school": "f_brick", "hospital": "f_white", "church": "f_white"}[sp]
+			var tint: Color = {"kinder": Color(1.25, 0.95, 0.65), "school": Color(1.1, 0.95, 0.8), "hospital": Color(0.8, 1.05, 1.0), "church": Color(1.2, 1.15, 1.05)}[sp]
+			wall_mat = _tinted(style, tint)
+			tag = sp
+		elif b.f >= 9:      # новые высотки
+			var j := int(b.id) % 3
+			style = ["f_white", "f_beige", "f_gray"][j]
+			wall_mat = _tinted(style, [Color(0.75, 0.9, 1.2), Color(1.2, 0.85, 0.65), Color(1.05, 1.05, 1.1)][j])
+			tag = "tall%d" % j
+		if sp == "tp":
+			wall_mat = mat("brick", 0.5, Color(0.85, 0.7, 0.6))
+			tag = "tp"
 		if b.k == "garage":
 			wall_mat = shed
 		elif b.k == "ruin":
 			wall_mat = mat("silicate", 0.4, Color(0.55, 0.52, 0.5))
-		var st := _tool(groups, k + ("g" if b.k == "garage" else ("r" if b.k == "ruin" else style)), wall_mat)
+		var st := _tool(groups, k + ("g" if b.k == "garage" else ("r" if b.k == "ruin" else style)) + tag, wall_mat)
 		var area := 0.0
 		for i in poly.size():
 			area += poly[i - 1].cross(poly[i])
@@ -277,7 +318,7 @@ func _buildings_mesh() -> void:
 		for p in poly:
 			centre += p / poly.size()
 		var at := Vector3(centre.x, 0, centre.y)
-		if b.k == "house" and b.f > 2 and off_route(at) < 60.0 and near_done < 60:
+		if b.k == "house" and sp == "" and b.f > 2 and off_route(at) < 60.0 and near_done < 60:
 			near_done += 1
 			_entrances(poly, area, h, b.a)
 	var two: StandardMaterial3D = roof.duplicate()
@@ -395,12 +436,28 @@ func _fence_and_dorm() -> void:
 	spots["ghost"] = dw(Vector3(3.7, 3.9, 7.8))
 	spots["end"] = dw(Vector3(3.0, 0.1, 18))
 
-func _plan_spots() -> void:
+## Киоск и остановка из сюжета стоят там, где на карте настоящие.
+func _plan_spots(extras: Extras) -> void:
 	spots["start"] = START
-	spots["kiosk"] = beside(0.3, 4.0)
-	spots["stop"] = beside(0.52, 4.0)
-	spots["walk"] = on_route(0.64)
-	spots["yardman"] = beside(0.78, 2.0)
+	var shop := Vector2(-356, -228)
+	var stop := Vector2(-246, -250)
+	var door: Vector3 = extras.shopfront(shop, "ПРОДУКТЫ «КАСКАД»", Color(0.5, 0.07, 0.07))
+	data.poi = data.poi.filter(func(p): return p.n != "Каскад" and not (p.k == "stop" and Vector2(p.x, p.z).distance_to(stop) < 15.0))
+	spots["kiosk"] = _on_grid(door)
+	var pl: Array = extras.stop_place(stop)
+	extras.stop(stop, "Борисенко, 104")
+	spots["stop"] = _on_grid(Vector3(pl[0].x, 0, pl[0].y))
+	route = path(START, spots["kiosk"])
+	route.append_array(path(spots["kiosk"], spots["stop"]))
+	var from := route.size()
+	route.append_array(path(spots["stop"], spots["gate"]))
+	spots["walk"] = route[from + (route.size() - from) * 2 / 5]
+	var i := from + (route.size() - from) * 7 / 10
+	spots["yardman"] = _on_grid(route[i] + Vector3(2, 0, 2))
+
+func _on_grid(p: Vector3) -> Vector3:
+	var c := _free(Vector2i(roundi(p.x / cell), roundi(p.z / cell)))
+	return Vector3(c.x * cell, 0, c.y * cell)
 
 # ── дороги
 func _roads() -> void:
@@ -603,25 +660,6 @@ func _mid(poly: PackedVector2Array) -> Vector3:
 		c += p / poly.size()
 	return Vector3(c.x, 0, c.y)
 
-func _yards() -> void:
-	var n := 0
-	for a in data.areas:
-		var at := _mid(_poly(a))
-		if a.k == "playground" and off_route(at) < 130.0 and _is_free(at, 2) and n < 14:
-			n += 1
-			if n % 2:
-				swing(at)
-			else:
-				sandbox(at)
-				bench(at + Vector3(2.4, 0, 0), PI / 2)
-		elif a.k == "pitch" and off_route(at) < 200.0:
-			var poly := _poly(a)
-			for i in poly.size():
-				var p := Vector3(poly[i - 1].x, 0, poly[i - 1].y)
-				var q := Vector3(poly[i].x, 0, poly[i].y)
-				var board := box((p + q) / 2 + Vector3(0, 0.5, 0), Vector3(0.1, 1.0, p.distance_to(q)), mat("wood", 0.8, Color(0.8, 0.85, 1.0)))
-				board.rotation.y = atan2(q.x - p.x, q.z - p.z)
-
 func _cars() -> void:
 	var paint := [Color(0.85, 0.86, 0.88), Color(0.05, 0.05, 0.06), Color(0.45, 0.46, 0.5), Color(0.1, 0.2, 0.4), Color(0.5, 0.07, 0.08), Color(0.2, 0.3, 0.22)]
 	var list: Array = []
@@ -679,8 +717,6 @@ func _start_yard() -> void:
 		scatter(bm, flat([Color(0.9, 0.1, 0.2), Color(1, 0.8, 0.1), Color(0.1, 0.7, 0.4)][c], 0.8), bits[c])
 
 func _route_props() -> void:
-	kiosk(spots["kiosk"])
-	bus_stop(spots["stop"])
 	var b := beside(0.45, 5.0)
 	dumpster(b)
 	# гирлянды над путём
@@ -946,22 +982,6 @@ func bench(p: Vector3, yaw: float) -> void:
 	for x in [-0.7, 0.7]:
 		box(Vector3(x, 0.25, 0), Vector3(0.08, 0.5, 0.45), mat("concrete"), false, r)
 	collide(r, Vector3(1.7, 1, 0.6), Vector3(0, 0.5, 0))
-
-func kiosk(p: Vector3) -> void:
-	box(p + Vector3(0, 1.3, 0), Vector3(2.6, 2.6, 3.2), mat("metal", 0.7, Color(0.55, 0.7, 0.9)), true)
-	box(p + Vector3(-1.32, 1.5, 0), Vector3(0.06, 1.1, 2.4), flat(Color(1.0, 0.85, 0.55), 0.3, 0.8))
-	for i in 7:
-		for j in 2:
-			box(p + Vector3(-1.37, 1.15 + j * 0.45, -1.0 + i * 0.33), Vector3(0.08, 0.3, 0.13), flat(Color.from_hsv((randi() % 8) / 8.0, 0.7, 0.7), 0.2))
-	box(p + Vector3(-1.4, 0.92, 0), Vector3(0.25, 0.07, 2.6), mat("metal"))
-	label("КИОСК «ОКЕАН»\nкруглосуточно", p + Vector3(-1.34, 2.35, 0), 52, Color(1, 0.9, 0.3), null, -PI / 2)
-	omni(p + Vector3(-2, 1.9, 0), Color(1, 0.8, 0.5), 2.0, 7)
-
-func bus_stop(p: Vector3) -> void:
-	box(p + Vector3(-0.8, 1.2, 0), Vector3(0.1, 2.4, 4), mat("concrete", 0.6, Color(0.7, 0.85, 1)), true)
-	box(p + Vector3(0, 2.45, 0), Vector3(1.9, 0.12, 4.2), mat("metal"))
-	label("ост. «Бухта Тихая»\nавт. 31, 49", p + Vector3(-0.72, 1.6, 0), 40, Color(0.1, 0.1, 0.15), null, PI / 2)
-	bench(p + Vector3(-0.35, 0, 0), PI / 2)
 
 func bus(p: Vector3, yaw: float, title := "31  УЛ. БОРИСЕНКО", body := Color(0.78, 0.5, 0.08)) -> void:
 	var r := Node3D.new()
