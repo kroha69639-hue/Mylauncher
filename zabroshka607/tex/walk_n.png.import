@@ -3,19 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cyj4f774hlgfj"
-path="res://.godot/imported/walk_n.png-12208322ae4e8f787b3915c299028a3b.ctex"
+path.s3tc="res://.godot/imported/walk_n.png-12208322ae4e8f787b3915c299028a3b.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://tex/walk_n.png"
-dest_files=["res://.godot/imported/walk_n.png-12208322ae4e8f787b3915c299028a3b.ctex"]
+dest_files=["res://.godot/imported/walk_n.png-12208322ae4e8f787b3915c299028a3b.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -23,7 +24,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

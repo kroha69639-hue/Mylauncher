@@ -3,19 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bj4kg6d432rip"
-path="res://.godot/imported/snow_n.png-acdbbe281de2f601a57e220c322c7a5e.ctex"
+path.s3tc="res://.godot/imported/snow_n.png-acdbbe281de2f601a57e220c322c7a5e.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://tex/snow_n.png"
-dest_files=["res://.godot/imported/snow_n.png-acdbbe281de2f601a57e220c322c7a5e.ctex"]
+dest_files=["res://.godot/imported/snow_n.png-acdbbe281de2f601a57e220c322c7a5e.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -23,7 +24,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

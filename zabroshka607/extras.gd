@@ -7,6 +7,7 @@ var _roadh := {}     # клетка 40 м -> отрезки [a, b, полуши�
 var _edges := {}     # клетка 40 м -> стены домов [a, b, наружу]
 var _groups := {}
 var _signs: Array = []
+var _glass: StandardMaterial3D
 
 const KIND := {"convenience": "ПРОДУКТЫ", "supermarket": "СУПЕРМАРКЕТ", "pharmacy": "АПТЕКА", "hairdresser": "ПАРИКМАХЕРСКАЯ", "chemist": "ХОЗТОВАРЫ", "car_repair": "АВТОСЕРВИС",
 	"cafe": "КАФЕ", "fast_food": "ЗАКУСОЧНАЯ", "restaurant": "РЕСТОРАН", "bar": "БАР", "bank": "БАНК", "post_office": "ПОЧТА", "clothes": "ОДЕЖДА", "mobile_phone": "СВЯЗЬ",
@@ -310,6 +311,14 @@ func _sign(text: String, at: Vector3, yaw: float, size: int, back: Color) -> voi
 		l.width = 1150
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
+func _window_mat() -> StandardMaterial3D:
+	if _glass == null:
+		_glass = StandardMaterial3D.new()
+		_glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_glass.albedo_texture = load("res://tex/shop.png")
+		_glass.albedo_color = Color(0.92, 0.9, 0.86)
+	return _glass
+
 ## Магазин на ближайшей стене. Возвращает точку перед дверью.
 func shopfront(p: Vector2, title: String, color: Color) -> Vector3:
 	var e := _near(_edges, p, 30.0)
@@ -341,9 +350,7 @@ func shopfront(p: Vector2, title: String, color: Color) -> Vector3:
 		r.rotation.y = yaw
 		t.cur.add_child(r)
 		t.box(Vector3(-0.65, 1.15, 0), Vector3(0.9, 2.3, 0.07), Town.mat("metal", 0.7, Color(0.5, 0.4, 0.35)), false, r)
-		t.box(Vector3(0.6, 1.45, 0), Vector3(1.4, 1.3, 0.06), Town.flat(Color(1.0, 0.82, 0.5), 0.3, 0.9), false, r)
-		for i in 5:
-			t.box(Vector3(0.12 + i * 0.24, 1.05, 0.05), Vector3(0.12, 0.3 + (i % 3) * 0.07, 0.04), Town.flat(Color.from_hsv(fmod(q.x * 0.07 + i * 0.23, 1.0), 0.65, 0.55), 0.3), false, r)
+		t.quad(Vector3(0.6, 1.45, 0.02), Vector2(1.4, 1.3), _window_mat(), Vector3.ZERO, r)
 		var awning := t.box(Vector3(0, 2.45, 0.35), Vector3(2.8, 0.08, 0.75), Town.flat(color, 0.6), false, r)
 		awning.rotation.x = 0.25
 		if t.off_route(at) < 30.0:
