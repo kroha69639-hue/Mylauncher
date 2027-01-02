@@ -243,8 +243,9 @@ func _show_menu() -> void:
 	_cache_lights()
 	var cam := Camera3D.new()
 	level.add_child(cam)
-	cam.position = level.dw(Vector3(12, 2.4, 34))
-	cam.look_at(level.dw(Vector3(-16, 7.0, 0)))
+	var ground := Vector3(0, level.height(Town.DORM.x, Town.DORM.z), 0)
+	cam.position = level.on_ground(level.dw(Vector3(12, 0, 34)), 2.4)
+	cam.look_at(level.dw(Vector3(-16, 7.0, 0)) + ground)
 	cam.far = 1500
 	cam.current = true
 	_snow(cam)
@@ -408,6 +409,7 @@ func load_level(kind: String, at: Vector3, yaw: float) -> void:
 	level.add_child(player)
 	player.cam.far = 280 if low else 1500
 	player.light.shadow_enabled = not low
+	at.y += level.height(at.x, at.z)
 	player.position = at
 	player.rotation.y = yaw
 	safe_pos = at
@@ -637,7 +639,7 @@ func _draw_trail() -> void:
 		var d := (b - a) / len
 		while carry < len and xf.size() < 60:
 			var p := a + d * carry
-			xf.append(Transform3D(Basis(Vector3.UP, atan2(d.x, d.z)) * Basis(Vector3.RIGHT, PI / 2), Vector3(p.x, 0.14, p.z)))
+			xf.append(Transform3D(Basis(Vector3.UP, atan2(d.x, d.z)) * Basis(Vector3.RIGHT, PI / 2), Vector3(p.x, level.height(p.x, p.z) + 0.2, p.z)))
 			carry += 1.6
 		carry -= len
 	if xf.is_empty():
@@ -730,10 +732,14 @@ func _bot_go(id: String) -> void:
 		dist += Vector2(p.x - prev.x, p.z - prev.z).length()
 		prev = p
 	stats["walk"] = stats.get("walk", 0.0) + dist
-	player.position = Vector3(end.x, 0.05, end.z)
-	player.look_at(Vector3(at.x, 0.05, at.z) + Vector3(0.001, 0, 0))
+	var gy: float = level.height(end.x, end.z) + 0.05
+	player.position = Vector3(end.x, gy, end.z)
+	player.look_at(Vector3(at.x, gy, at.z) + Vector3(0.001, 0, 0))
 	for k in friends:
-		friends[k].position = player.position + player.basis.z * -1.8 + player.basis.x * (friends.keys().find(k) - 1) * 0.8
+		var fp: Vector3 = player.position + player.basis.z * -1.8 + player.basis.x * (friends.keys().find(k) - 1) * 0.8
+		if level is Town:
+			fp.y = level.height(fp.x, fp.z)
+		friends[k].position = fp
 	print("BOT ch", chapter, " ", id, " ", obj.text)
 	await sleep(0.6)
 	if OS.get_environment("SHOTS") != "":
@@ -806,6 +812,7 @@ func _follow(p: Person, _k: String, dt: float) -> void:
 	var d := p.position.distance_to(player.position)
 	if d > 14.0:
 		p.position = player.position + player.basis.z * (1.5 + i * 0.7)
+		p.position.y = level.height(p.position.x, p.position.z) if level is Town else player.position.y
 		p.set_meta("way", [])
 	var way: Array = p.get_meta("way")
 	if d > 2.2 + i * 0.8 and (way.is_empty() or randf() < 0.03):
@@ -815,6 +822,7 @@ func _follow(p: Person, _k: String, dt: float) -> void:
 		way.clear()
 	if way.size():
 		var t: Vector3 = way[0]
+		t.y = p.position.y
 		if p.position.distance_to(t) < 0.3:
 			way.pop_front()
 		else:
@@ -824,6 +832,7 @@ func _follow(p: Person, _k: String, dt: float) -> void:
 				if other != p and off.length() < 0.7 and off.length() > 0.01:
 					p.position += off.normalized() * dt
 			p.position = p.position.move_toward(t, (4.2 if fast else 2.4) * dt)
+			p.position.y = level.height(p.position.x, p.position.z)
 			p.face(t, dt * 8)
 			p.play("run" if fast else "walk", 1.0 if fast else 1.15)
 			return

@@ -84,6 +84,7 @@ func commit(range_end := 240.0) -> void:
 
 # ── заборы и стены (до прокладки маршрута: они влияют на проходы)
 func barriers() -> void:
+	t.drape = true
 	var bars := Town.decal_mat("fence", Color.WHITE, true)
 	var concrete := _two(Town.mat("concrete", 0.5, Color(0.62, 0.6, 0.58)))
 	var brick := _two(Town.mat("brick", 0.5, Color(0.8, 0.72, 0.68)))
@@ -119,7 +120,9 @@ func barriers() -> void:
 				var key := Vector2i(floori(m.x / 64.0), floori(m.y / 64.0))
 				if not faces.has(key):
 					faces[key] = PackedVector3Array()
-				faces[key].append_array(PackedVector3Array([_v3(p), _v3(q), _v3(q, h), _v3(p), _v3(q, h), _v3(p, h)]))
+				var gp := t.height(p.x, p.y)
+				var gq := t.height(q.x, q.y)
+				faces[key].append_array(PackedVector3Array([_v3(p, gp), _v3(q, gq), _v3(q, gq + h), _v3(p, gp), _v3(q, gq + h), _v3(p, gp + h)]))
 				for j in 4:
 					var c := p.lerp(q, j / 3.0)
 					var cell := Vector2i(roundi(c.x / t.cell), roundi(c.y / t.cell))
@@ -135,6 +138,7 @@ func barriers() -> void:
 		body.add_child(cs)
 		t.still.add_child(body)
 	commit(220.0)
+	t.drape = false
 
 static func _two(m: StandardMaterial3D) -> StandardMaterial3D:
 	var c: StandardMaterial3D = m.duplicate()
@@ -143,6 +147,8 @@ static func _two(m: StandardMaterial3D) -> StandardMaterial3D:
 
 # ── лестницы, откосы, переходы, провода
 func ground_details() -> void:
+	t.drape = true
+	surfaces()
 	var step := _two(Town.mat("concrete", 0.8, Color(0.55, 0.53, 0.52)))
 	var rail := _two(Town.mat("metal", 1.0, Color(0.75, 0.6, 0.3)))
 	var snow := _two(Town.mat("snow", 0.3, Color(0.9, 0.92, 1.0)))
@@ -160,8 +166,8 @@ func ground_details() -> void:
 			var x := 0.2
 			while x < len:
 				var p := a + d * x
-				t._quad(_st("step", p, step), [_v3(p - s, 0.07), _v3(p + s, 0.07), _v3(p + s + d * 0.28, 0.07), _v3(p - s + d * 0.28, 0.07)], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN], Vector3.UP)
-				_wall_quad(_st("step", p, step), p - s, p + s, 0.0, 0.07)
+				t._quad(_st("step", p, step), [_v3(p - s, 0.15), _v3(p + s, 0.15), _v3(p + s + d * 0.28, 0.15), _v3(p - s + d * 0.28, 0.15)], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN], Vector3.UP)
+				_wall_quad(_st("step", p, step), p - s, p + s, 0.0, 0.15)
 				x += 0.5
 			for side in [-1.0, 1.0]:
 				_wall_quad(_st("rail", a, rail), a + s * side, b + s * side, 0.88, 0.94)
@@ -189,9 +195,55 @@ func ground_details() -> void:
 		var x := -half + 0.3
 		while x < half - 0.5:
 			var o: Vector2 = road[1] + s * x
-			t._quad(_st("zebra", p, paint), [_v3(o - d * 1.5, 0.08), _v3(o + d * 1.5, 0.08), _v3(o + d * 1.5 + s * 0.45, 0.08), _v3(o - d * 1.5 + s * 0.45, 0.08)], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN], Vector3.UP)
+			t._quad(_st("zebra", p, paint), [_v3(o - d * 1.5, 0.14), _v3(o + d * 1.5, 0.14), _v3(o + d * 1.5 + s * 0.45, 0.14), _v3(o - d * 1.5 + s * 0.45, 0.14)], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN], Vector3.UP)
 			x += 0.9
 	commit(200.0)
+	t.drape = false
+
+## Асфальт парковок и спортплощадок, трубы теплотрассы, заброшенные рельсы.
+func surfaces() -> void:
+	var asphalt := _two(Town.mat("walk", 0.3, Color(0.5, 0.52, 0.6)))
+	var court := _two(Town.mat("walk", 0.3, Color(0.75, 0.55, 0.5)))
+	for a in t.data.areas:
+		if not a.k in ["parking", "pitch"]:
+			continue
+		var poly := t._poly(a)
+		var ids := Geometry2D.triangulate_polygon(poly)
+		var st := _st(a.k, poly[0], asphalt if a.k == "parking" else court)
+		for i in range(0, ids.size(), 3):
+			_tri(st, poly[ids[i]], poly[ids[i + 1]], poly[ids[i + 2]], 0.04)
+	var rust := _two(Town.mat("metal", 1.0, Color(0.55, 0.4, 0.32)))
+	for line in t.data.oldrail:
+		for i in range(1, line.size()):
+			var a := _v2(line[i - 1])
+			var b := _v2(line[i])
+			var side := (b - a).normalized().orthogonal()
+			for o in [-0.76, 0.76]:
+				t._quad(_st("rust", a, rust), [_v3(a + side * (o - 0.06), 0.13), _v3(b + side * (o - 0.06), 0.13), _v3(b + side * (o + 0.06), 0.13), _v3(a + side * (o + 0.06), 0.13)], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN], Vector3.UP)
+	var pipe := _two(Town.mat("metal", 0.6, Color(1.1, 1.15, 1.3)))
+	for line in t.data.pipes:
+		for i in range(1, line.size()):
+			var a := _v2(line[i - 1])
+			var b := _v2(line[i])
+			var side := (b - a).normalized().orthogonal() * 0.35
+			for y in [0.7, 1.15]:
+				_wall_quad(_st("pipe", a, pipe), a + side, b + side, y, y + 0.4)
+				_wall_quad(_st("pipe", a, pipe), a - side, b - side, y, y + 0.4)
+
+## Треугольник, разбитый на мелкие, чтобы лечь по склону.
+func _tri(st: SurfaceTool, a: Vector2, b: Vector2, c: Vector2, lift: float) -> void:
+	var longest := maxf(a.distance_to(b), maxf(b.distance_to(c), c.distance_to(a)))
+	if longest > 4.0:
+		var ab := (a + b) / 2
+		var bc := (b + c) / 2
+		var ca := (c + a) / 2
+		for tri in [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]:
+			_tri(st, tri[0], tri[1], tri[2], lift)
+		return
+	for p in [a, b, c]:
+		st.set_normal(Vector3.UP)
+		st.set_uv(p * 0.3)
+		st.add_vertex(Vector3(p.x, t.height(p.x, p.y) + lift, p.y))
 
 # ── площадки
 func playgrounds() -> void:
@@ -201,6 +253,7 @@ func playgrounds() -> void:
 		var mid := t._mid(poly)
 		if a.k == "playground" and t._is_free(mid, 1):
 			n += 1
+			t.group_at(mid)
 			match n % 4:
 				0: t.swing(mid)
 				1:
@@ -213,13 +266,15 @@ func playgrounds() -> void:
 				for x in [-0.6, 0.6]:
 					t.box(mid + Vector3(3.5 + x, 0.9, 2.5), Vector3(0.07, 1.8, 0.07), red)
 				t.box(mid + Vector3(3.5, 1.8, 2.5), Vector3(1.2, 0.06, 0.06), red)
+			t.cur = null
 		elif a.k == "pitch":
+			t.drape = true
+			var wood := _two(Town.mat("wood", 0.8, Color(0.8, 0.85, 1.0)))
 			for i in poly.size():
-				var p := _v3(poly[i - 1])
-				var q := _v3(poly[i])
-				if p.distance_to(q) > 0.5 and t.off_route(p) > 3.0:
-					var board := t.box((p + q) / 2 + Vector3(0, 0.5, 0), Vector3(0.1, 1.0, p.distance_to(q)), Town.mat("wood", 0.8, Color(0.8, 0.85, 1.0)))
-					board.rotation.y = atan2(q.x - p.x, q.z - p.z)
+				if poly[i - 1].distance_to(poly[i]) > 0.5 and t.off_route(_v3(poly[i])) > 3.0:
+					_wall_quad(_st("board", poly[i], wood), poly[i - 1], poly[i], 0.0, 1.0)
+			t.drape = false
+	commit(200.0)
 
 func slide(p: Vector3) -> void:
 	var blue := Town.mat("metal", 1.0, Color(0.5, 0.8, 1.6))
@@ -278,11 +333,13 @@ func shopfront(p: Vector2, title: String, color: Color) -> Vector3:
 	var n := _v3(n2)
 	var yaw := atan2(n.x, n.z)
 	var at := _v3(q) + n * 0.09
+	var out := q + n2 * 0.8
+	t.group(t.height(out.x, out.y))
 	if level == 0:
 		var r := Node3D.new()
 		r.position = at
 		r.rotation.y = yaw
-		t.add_child(r)
+		t.cur.add_child(r)
 		t.box(Vector3(-0.65, 1.15, 0), Vector3(0.9, 2.3, 0.07), Town.mat("metal", 0.7, Color(0.5, 0.4, 0.35)), false, r)
 		t.box(Vector3(0.6, 1.45, 0), Vector3(1.4, 1.3, 0.06), Town.flat(Color(1.0, 0.82, 0.5), 0.3, 0.9), false, r)
 		for i in 5:
@@ -292,6 +349,7 @@ func shopfront(p: Vector2, title: String, color: Color) -> Vector3:
 		if t.off_route(at) < 30.0:
 			t.omni(Vector3(0, 2.0, 1.0), Color(1, 0.8, 0.5), 1.4, 6, r)
 	_sign(title, at + n * 0.03 + Vector3(0, 2.85 + level * 0.52, 0), yaw, 52, color)
+	t.cur = null
 	return _v3(q + n2 * 1.8)
 
 func pois() -> void:
@@ -303,6 +361,8 @@ func pois() -> void:
 		var pos := _v3(at)
 		if _dorm_zone(at):
 			continue
+		if p.k != "shop" and p.k != "stop":
+			t.group_at(pos)
 		match p.k:
 			"shop":
 				if p.s in ["erotic", "funeral_directors", "alcohol"]:
@@ -325,6 +385,7 @@ func pois() -> void:
 			"liftgate": liftgate(at)
 			"tower": tower(pos)
 			"memorial": memorial(pos, p.n if p.n != "" else "ПАМЯТНИК")
+		t.cur = null
 
 func _face_road(at: Vector2) -> float:
 	var road := _near(_roadh, at, 30.0)
@@ -420,13 +481,15 @@ func beam(a: Vector3, b: Vector3, w: float, m: Material) -> void:
 
 func wires() -> void:
 	var m := Town.flat(Color(0.03, 0.03, 0.04))
+	t.group(0.0)
 	for line in t.data.power:
 		for i in range(1, line.size()):
-			var a := Vector3(line[i - 1][0], 27.5, line[i - 1][1])
-			var b := Vector3(line[i][0], 27.5, line[i][1])
+			var a := t.on_ground(Vector3(line[i - 1][0], 0, line[i - 1][1]), 27.5)
+			var b := t.on_ground(Vector3(line[i][0], 0, line[i][1]), 27.5)
 			var side := (b - a).normalized().cross(Vector3.UP)
 			for o in [-3.0, 3.0]:
 				beam(a + side * o, b + side * o, 0.06, m)
+	t.cur = null
 
 func memorial(p: Vector3, title: String) -> void:
 	var stone := Town.mat("concrete", 0.6, Color(0.8, 0.78, 0.75))
@@ -439,6 +502,35 @@ func memorial(p: Vector3, title: String) -> void:
 	var l := t.label(title, p + Vector3(0, 2.2, 0) + n * 0.47, 26, Color(0.1, 0.08, 0.06), null, yaw)
 	l.width = 170
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+# ── подъезды там, где они отмечены на карте
+func entrances() -> void:
+	var metal := _two(Town.mat("metal", 0.7, Color(0.55, 0.42, 0.35)))
+	var slab := _two(Town.mat("concrete", 0.6))
+	var lamp_mat := Town.flat(Color(1.0, 0.8, 0.45), 1.0, 2.5)
+	for e in t.data.entrances:
+		var at := _v2(e)
+		if _dorm_zone(at):
+			continue
+		var w := _near(_edges, at, 3.0)
+		if w.is_empty():
+			continue
+		var n2: Vector2 = w[2][2]
+		var q: Vector2 = w[1] + n2 * 0.06
+		var out := q + n2 * 0.8
+		t.group(t.height(out.x, out.y))
+		var r := Node3D.new()
+		r.position = _v3(q)
+		r.rotation.y = atan2(n2.x, n2.y)
+		t.cur.add_child(r)
+		t.box(Vector3(0, 1.1, 0.04), Vector3(1.4, 2.2, 0.1), metal, false, r)
+		t.box(Vector3(0, 2.45, 0.6), Vector3(2.2, 0.14, 1.3), slab, false, r)
+		t.box(Vector3(0, 2.57, 0.6), Vector3(2.15, 0.1, 1.25), Town.mat("snow", 0.8), false, r)
+		t.box(Vector3(0, 0.06, 0.7), Vector3(2.0, 0.12, 1.4), slab, false, r)
+		t.box(Vector3(0, 2.32, 0.14), Vector3(0.24, 0.1, 0.1), lamp_mat, false, r)
+		if t.off_route(r.position) < 30.0:
+			t.omni(Vector3(0, 2.2, 0.8), Color(1, 0.75, 0.4), 1.2, 6, r)
+		t.cur = null
 
 # ── особые здания
 func specials() -> void:
@@ -472,6 +564,7 @@ func specials() -> void:
 			if e.is_empty():
 				continue
 			var n2: Vector2 = e[2][2]
+			t.drape = true
 			var count := maxi(1, int(a.distance_to(c) / 3.4))
 			var d := (c - a).normalized()
 			for i in count:
@@ -480,18 +573,29 @@ func specials() -> void:
 				var w := minf(1.25, a.distance_to(c) / count / 2 - 0.15)
 				_wall_quad(_st("gd%d" % (gi % 2), m, _two(door if gi % 2 else door2)), m - d * w, m + d * w, 0.0, 2.15)
 				_wall_quad(_st("gl", m, _two(Town.flat(Color(0.04, 0.04, 0.04)))), m + n2 * 0.01, m + n2 * 0.01 + d * 0.06, 0.0, 2.15)
+			t.drape = false
 			continue
 		if s == "tp":
 			var e := _near(_edges, at, 30.0)
 			if not e.is_empty():
 				var q: Vector2 = e[1] + e[2][2] * 0.07
 				var d: Vector2 = (e[2][1] - e[2][0]).normalized()
+				t.drape = true
 				_wall_quad(_st("tpd", q, _two(door)), q - d * 0.6, q + d * 0.6, 0.0, 2.1)
 				_wall_quad(_st("tpw", q, _two(Town.flat(Color(0.95, 0.75, 0.05), 0.6, 0.2))), q - d * 0.22 + e[2][2] * 0.02, q + d * 0.22 + e[2][2] * 0.02, 1.35, 1.75)
+				t.drape = false
 		elif s == "church":
+			t.group(b.y)
 			church(mid, h)
+			t.cur = null
+		elif s == "kiosk":
+			var k := _near(_edges, at, 12.0)
+			if not k.is_empty():
+				shopfront(at, "КИОСК", Color(0.06, 0.25, 0.5))
 		elif s == "site":
+			t.group(b.y)
 			site(b, poly, mid, done.size() % 3 == 0)
+			t.cur = null
 			done["site%d" % done.size()] = true
 		var title: String = b.get("n", "")
 		if title == "":
@@ -519,7 +623,9 @@ func specials() -> void:
 		if e.is_empty():
 			continue
 		var n := _v3(e[2][2])
+		t.group(maxf(t.height(m.x + n.x, m.y + n.z), float(b.y) - 1.0))
 		_sign(title, _v3(m, minf(h - 0.4, 3.4)) + n * 0.15, atan2(n.x, n.z), 72, Color(0.08, 0.14, 0.35))
+		t.cur = null
 
 func church(p: Vector3, h: float) -> void:
 	var white := Town.flat(Color(0.86, 0.85, 0.82), 0.7)

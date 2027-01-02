@@ -20,6 +20,7 @@ func _ready() -> void:
 	cs.shape = sh
 	cs.position.y = 0.72
 	add_child(cs)
+	floor_snap_length = 0.6
 	cam = Camera3D.new()
 	cam.position.y = 1.35
 	cam.fov = 72

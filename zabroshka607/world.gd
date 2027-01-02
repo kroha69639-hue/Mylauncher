@@ -5,6 +5,7 @@ var astar := AStarGrid2D.new()
 var cell := 1.0
 var things := {}          # id -> {pos, prompt, node, radius}
 var cur: Node3D          # куда добавлять детали (по умолчанию в сам уровень)
+var drape_y := 0.0
 var no_block := false    # не отмечать препятствия (отмечаются отдельно по контуру)
 static var _mats := {}
 
@@ -39,6 +40,9 @@ static func flat(c: Color, rough := 0.8, glow := 0.0, metal := 0.0) -> StandardM
 			m.emission_energy_multiplier = glow
 		_mats[key] = m
 	return _mats[key]
+
+func height(_x: float, _z: float) -> float:   # высота земли
+	return 0.0
 
 func setup_grid(x0: int, z0: int, w: int, h: int, c := 1.0) -> void:
 	cell = c

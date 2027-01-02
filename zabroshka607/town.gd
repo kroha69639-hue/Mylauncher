@@ -6,6 +6,14 @@ const START := Vector3(-408, 0, -316)          # двор, откуда выхо
 const DORM := Vector3(-3.5, 0, 0.75)           # Борисенко, 102а
 const DORM_YAW := -1.920                       # фасадом на запад, к улице Борисенко
 const VIEW := 420.0
+var mapped: Array = []     # подъезды, отмеченные на карте
+const HX := -848.0      # сетка высот (SRTM)
+const HZ := -772.0
+const HC := 4.0
+const HNX := 465
+const HNZ := 401
+var drape := false       # _quad кладёт геометрию на рельеф
+static var _h := PackedFloat32Array()
 var window_board: Node3D
 var dorm: Node3D
 var spots := {}
@@ -19,17 +27,73 @@ static var _proto := {}
 func dw(local: Vector3) -> Vector3:      # из координат общежития в мировые
 	return DORM + local.rotated(Vector3.UP, DORM_YAW)
 
+static func _load_heights() -> void:
+	if _h.size():
+		return
+	var raw := FileAccess.get_file_as_bytes("res://heights.bin")
+	_h.resize(HNX * HNZ)
+	for i in HNX * HNZ:
+		_h[i] = raw.decode_s16(i * 2) / 100.0
+
+## Высота земли — ровно та же, что у треугольников грунта.
+func height(x: float, z: float) -> float:
+	var u := clampf((x - HX) / HC, 0.0, HNX - 1.001)
+	var v := clampf((z - HZ) / HC, 0.0, HNZ - 1.001)
+	var i := int(u)
+	var j := int(v)
+	var fx := u - i
+	var fz := v - j
+	var k := j * HNX + i
+	var a := _h[k]
+	var d := _h[k + HNX + 1]
+	if fx >= fz:
+		return a + (_h[k + 1] - a) * fx + (d - _h[k + 1]) * fz
+	return a + (_h[k + HNX] - a) * fz + (d - _h[k + HNX]) * fx
+
+func on_ground(p: Vector3, up := 0.0) -> Vector3:
+	return Vector3(p.x, height(p.x, p.z) + up, p.z)
+
+## Всё, что ставится дальше через box/label/omni, поднимается на y одним куском.
+func group(y: float) -> Node3D:
+	var g := Node3D.new()
+	g.set_meta("y", y)
+	add_child(g)
+	cur = g
+	return g
+
+func group_at(p: Vector3) -> Node3D:
+	return group(height(p.x, p.z))
+
+func _settle() -> void:
+	for c in get_children():
+		if c == still or not c is Node3D:
+			continue
+		if c.has_meta("y"):
+			c.position.y += float(c.get_meta("y"))
+		elif c is MultiMeshInstance3D and c.position == Vector3.ZERO:
+			var mm: MultiMesh = c.multimesh
+			for i in mm.instance_count:
+				var x := mm.get_instance_transform(i)
+				x.origin.y += height(x.origin.x, x.origin.z)
+				mm.set_instance_transform(i, x)
+		else:
+			c.position.y += height(c.position.x, c.position.z)
+	for k in spots:
+		spots[k].y += height(spots[k].x, spots[k].z)
+
 func v3(a: Array, y := 0.0) -> Vector3:
 	return Vector3(a[0], y, a[1])
 
 func build(morning := false) -> void:
 	seed(2027)
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://city.json"))
+	_load_heights()
 	setup_grid(-420, -378, 900, 780, 2.0)
 	still = Node3D.new()
 	add_child(still)
 	_ground()
 	_sea()
+	mapped = data.entrances.map(func(e): return Vector2(e[0], e[1]))
 	_buildings_block()
 	_fence_and_dorm()
 	spots["gate"] = dw(Vector3(9, 0, 25))
@@ -37,11 +101,14 @@ func build(morning := false) -> void:
 	extras.barriers()
 	_plan_spots(extras)
 	_buildings_mesh()
+	drape = true
 	_roads()
+	drape = false
 	_trams()
 	_lamps_and_signs()
 	_trees()
 	extras.playgrounds()
+	extras.entrances()
 	extras.pois()
 	extras.specials()
 	extras.ground_details()
@@ -50,11 +117,12 @@ func build(morning := false) -> void:
 	_start_yard()
 	_route_props()
 	chimneys()
+	_settle()
 	# границы карты
-	wall(Vector3(-842, 2, 20), Vector3(2, 4, 1600))
-	wall(Vector3(950, 2, 20), Vector3(2, 4, 1600))
-	wall(Vector3(55, 2, -765), Vector3(1800, 4, 2))
-	wall(Vector3(55, 2, 805), Vector3(1800, 4, 2))
+	wall(Vector3(-842, 100, 20), Vector3(2, 400, 1600))
+	wall(Vector3(950, 100, 20), Vector3(2, 400, 1600))
+	wall(Vector3(55, 100, -765), Vector3(1800, 400, 2))
+	wall(Vector3(55, 100, 805), Vector3(1800, 400, 2))
 	randomize()
 
 func finish() -> void:
@@ -107,22 +175,46 @@ func street_at(p: Vector3) -> String:
 
 # ── земля и море
 func _ground() -> void:
-	var snow := mat("snow", 0.2)
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(64, 64)
-	pm.subdivide_width = 1
-	pm.subdivide_depth = 1
-	for i in range(-14, 16):
-		for j in range(-13, 14):
-			mesh(pm, Vector3(i * 64 + 32, 0, j * 64 + 32), snow, still).visibility_range_end = VIEW
-	var b := StaticBody3D.new()
+	var snow: StandardMaterial3D = mat("snow", 0.2).duplicate()
+	snow.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var n := 16
+	for tz in 25:
+		for tx in 29:
+			var verts := PackedVector3Array()
+			var norms := PackedVector3Array()
+			var idx := PackedInt32Array()
+			for j in n + 1:
+				for i in n + 1:
+					var x := HX + (tx * n + i) * HC
+					var z := HZ + (tz * n + j) * HC
+					verts.append(Vector3(x, height(x, z), z))
+					norms.append(Vector3(height(x - HC, z) - height(x + HC, z), 2.0 * HC, height(x, z - HC) - height(x, z + HC)).normalized())
+			for j in n:
+				for i in n:
+					var k := j * (n + 1) + i
+					idx.append_array(PackedInt32Array([k, k + 1, k + n + 2, k, k + n + 2, k + n + 1]))
+			var arr := []
+			arr.resize(Mesh.ARRAY_MAX)
+			arr[Mesh.ARRAY_VERTEX] = verts
+			arr[Mesh.ARRAY_NORMAL] = norms
+			arr[Mesh.ARRAY_INDEX] = idx
+			var am := ArrayMesh.new()
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			mesh(am, Vector3.ZERO, snow, still).visibility_range_end = VIEW + 60.0
+			var faces := PackedVector3Array()
+			for i in idx:
+				faces.append(verts[i])
+			_solid(faces)
+
+func _solid(faces: PackedVector3Array) -> void:
+	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
-	var bs := BoxShape3D.new()
-	bs.size = Vector3(2000, 1, 1800)
-	cs.shape = bs
-	b.add_child(cs)
-	b.position = Vector3(60, -0.5, 20)
-	still.add_child(b)
+	var sh := ConcavePolygonShape3D.new()
+	sh.backface_collision = true
+	sh.set_faces(faces)
+	cs.shape = sh
+	body.add_child(cs)
+	still.add_child(body)
 
 func _sea() -> void:
 	var pts := PackedVector2Array()
@@ -173,14 +265,25 @@ func _buildings_block() -> void:
 	for b in data.buildings:
 		var poly := _poly(b)
 		block_poly(poly)
-		var h: float = _height(b)
+		var lo := 1e9
+		var hi := -1e9
+		for i in poly.size():
+			for k in 4:
+				var q := poly[i - 1].lerp(poly[i], k / 4.0)
+				var y := height(q.x, q.y)
+				lo = minf(lo, y)
+				hi = maxf(hi, y)
+		lo = maxf(lo, 0.0)
+		b["lo"] = lo - 0.4
+		b["y"] = hi if b.k == "garage" else maxf(lerpf(lo, hi, 0.5), 0.0)
+		var h: float = _height(b) + float(b.y)
 		var key := Vector2i(floori(poly[0].x / 64.0), floori(poly[0].y / 64.0))
 		if not faces.has(key):
 			faces[key] = PackedVector3Array()
 		for i in poly.size():
-			var a := Vector3(poly[i - 1].x, 0, poly[i - 1].y)
-			var c := Vector3(poly[i].x, 0, poly[i].y)
-			var up := Vector3(0, h, 0)
+			var a := Vector3(poly[i - 1].x, b.lo, poly[i - 1].y)
+			var c := Vector3(poly[i].x, b.lo, poly[i].y)
+			var up := Vector3(0, h - float(b.lo), 0)
 			faces[key].append_array(PackedVector3Array([a, c, c + up, a, c + up, a + up]))
 	for key in faces:
 		var body := StaticBody3D.new()
@@ -222,14 +325,79 @@ func _tinted(name: String, tint: Color) -> StandardMaterial3D:
 		_mats[key] = m
 	return _mats[key]
 
-func _canopy(groups: Dictionary, k: String, poly: PackedVector2Array, h: float, roof: Material) -> void:
+func _canopy(groups: Dictionary, k: String, poly: PackedVector2Array, base: float, roof: Material) -> void:
 	var rt := _tool(groups, k + "roof", roof)
 	for i in Geometry2D.triangulate_polygon(poly):
 		rt.set_normal(Vector3.UP)
 		rt.set_uv(poly[i] * 0.1)
-		rt.add_vertex(Vector3(poly[i].x, 3.0, poly[i].y))
+		rt.add_vertex(Vector3(poly[i].x, base + 3.0, poly[i].y))
+	group(0.0)
 	for p in poly:
-		box(Vector3(p.x, 1.5, p.y), Vector3(0.14, 3.0, 0.14), mat("metal"))
+		var y := height(p.x, p.y)
+		box(Vector3(p.x, (y + base + 3.0) / 2, p.y), Vector3(0.14, maxf(0.2, base + 3.0 - y), 0.14), mat("metal"))
+	cur = null
+
+const COLOURS := {"white": Color(1, 1, 1), "blue": Color(0.55, 0.75, 1.15), "pink": Color(1.2, 0.72, 0.78), "grey": Color(0.75, 0.75, 0.78), "gray": Color(0.75, 0.75, 0.78), "orange": Color(1.25, 0.72, 0.4), "yellow": Color(1.2, 1.05, 0.55), "brown": Color(0.75, 0.52, 0.4), "red": Color(1.1, 0.5, 0.45), "green": Color(0.65, 0.95, 0.65), "beige": Color(1.15, 1.02, 0.8)}
+
+## Лифтовые будки, вентиляция и антенны на крышах.
+func _rooftop(poly: PackedVector2Array, h: float, id: int) -> void:
+	var best := 0.0
+	var a := poly[0]
+	var c := poly[1]
+	for i in poly.size():
+		if poly[i - 1].distance_to(poly[i]) > best:
+			best = poly[i - 1].distance_to(poly[i])
+			a = poly[i - 1]
+			c = poly[i]
+	var centre := Vector2.ZERO
+	for p in poly:
+		centre += p / poly.size()
+	var d := (c - a).normalized()
+	var count := clampi(int(best / 18.0), 1, 5)
+	var g := group(0.0)
+	for i in count:
+		var q := centre + d * (i - (count - 1) / 2.0) * 16.0
+		if not Geometry2D.is_point_in_polygon(q, poly):
+			continue
+		var hut := box(Vector3(q.x, h + 1.1, q.y), Vector3(2.6, 2.2, 3.2), mat("concrete", 0.5, Color(0.6, 0.58, 0.56)))
+		hut.rotation.y = atan2(d.x, d.y)
+		box(Vector3(q.x, h + 2.28, q.y), Vector3(2.7, 0.14, 2.7), mat("snow", 0.6))
+		if (id + i) % 2:
+			box(Vector3(q.x, h + 3.6, q.y), Vector3(0.06, 2.6, 0.06), mat("metal"))
+			box(Vector3(q.x, h + 4.6, q.y), Vector3(0.9, 0.04, 0.04), mat("metal"))
+	cur = null
+
+## Двускатная или вальмовая крыша (там, где так отмечено на карте).
+func _pitched_roof(groups: Dictionary, k: String, poly: PackedVector2Array, h: float, b: Dictionary) -> void:
+	var best := 0.0
+	var d := Vector2.RIGHT
+	for i in poly.size():
+		if poly[i - 1].distance_to(poly[i]) > best:
+			best = poly[i - 1].distance_to(poly[i])
+			d = (poly[i] - poly[i - 1]).normalized()
+	var s := d.orthogonal()
+	var lo := Vector2(1e9, 1e9)
+	var hi := -lo
+	for p in poly:
+		var q := Vector2(p.dot(d), p.dot(s))
+		lo = lo.min(q)
+		hi = hi.max(q)
+	var mid := (lo.y + hi.y) / 2
+	var rise := minf((hi.y - lo.y) * 0.3, 3.5)
+	var cut := 0.0 if b.r == "gabled" else minf((hi.x - lo.x) * 0.3, (hi.y - lo.y) / 2)
+	var at := func(u: float, v: float, y: float) -> Vector3:
+		var p := d * u + s * v
+		return Vector3(p.x, y, p.y)
+	var col: Color = COLOURS.get(String(b.get("rc", "")), Color(0.6, 0.62, 0.68))
+	var st := _tool(groups, k + "pitch" + str(b.get("rc", "")), mat("metal", 0.4, col * 1.3))
+	var r0: Vector3 = at.call(lo.x + cut, mid, h + rise)
+	var r1: Vector3 = at.call(hi.x - cut, mid, h + rise)
+	var c := [at.call(lo.x, lo.y, h), at.call(hi.x, lo.y, h), at.call(hi.x, hi.y, h), at.call(lo.x, hi.y, h)]
+	var uv := [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]
+	_quad(st, [c[0], c[1], r1, r0], uv, Vector3.UP)
+	_quad(st, [c[2], c[3], r0, r1], uv, Vector3.UP)
+	_quad(st, [c[1], c[2], r1, r1], uv, Vector3.UP)
+	_quad(st, [c[3], c[0], r0, r0], uv, Vector3.UP)
 
 func _tool(groups: Dictionary, key: String, material: Material) -> SurfaceTool:
 	if not groups.has(key):
@@ -247,6 +415,27 @@ func _commit(groups: Dictionary, tangents := true) -> void:
 		mi.visibility_range_end = VIEW + 60.0
 
 func _quad(st: SurfaceTool, v: Array, uv: Array, n: Vector3) -> void:
+	if drape:
+		var flat_len := func(a: Vector3, b: Vector3) -> float: return Vector2(a.x - b.x, a.z - b.z).length()
+		var nu := maxi(1, ceili(maxf(flat_len.call(v[0], v[1]), flat_len.call(v[3], v[2])) / 2.5))
+		var nv := maxi(1, ceili(maxf(flat_len.call(v[0], v[3]), flat_len.call(v[1], v[2])) / 2.5))
+		for i in nu:
+			for j in nv:
+				var ring := [Vector2(i, j), Vector2(i + 1, j), Vector2(i + 1, j + 1), Vector2(i, j + 1)]
+				var pts: Array = []
+				var tex: Array = []
+				for r in ring:
+					var fu: float = r.x / nu
+					var fv: float = r.y / nv
+					var p: Vector3 = (v[0] as Vector3).lerp(v[1], fu).lerp((v[3] as Vector3).lerp(v[2], fu), fv)
+					p.y += height(p.x, p.z)
+					pts.append(p)
+					tex.append((uv[0] as Vector2).lerp(uv[1], fu).lerp((uv[3] as Vector2).lerp(uv[2], fu), fv))
+				for t in [0, 1, 2, 0, 2, 3]:
+					st.set_normal(n)
+					st.set_uv(tex[t])
+					st.add_vertex(pts[t])
+		return
 	for i in [0, 1, 2, 0, 2, 3]:
 		st.set_normal(n)
 		st.set_uv(uv[i])
@@ -260,7 +449,9 @@ func _buildings_mesh() -> void:
 	var near_done := 0
 	for b in data.buildings:
 		var poly := _poly(b)
-		var h := _height(b)
+		var base: float = b.y
+		var lo: float = b.lo
+		var h := _height(b) + base
 		var k := "%d,%d" % [floori(poly[0].x / 96.0), floori(poly[0].y / 96.0)]
 		var style: String = styles[int(b.id) % styles.size()]
 		if b.f <= 2:
@@ -269,7 +460,7 @@ func _buildings_mesh() -> void:
 		var sp: String = b.get("s", "")
 		if sp == "canopy" or sp == "site":      # навесы и стройки рисуются отдельно
 			if sp == "canopy":
-				_canopy(groups, k, poly, h, roof)
+				_canopy(groups, k, poly, base, roof)
 			continue
 		var tag := ""
 		if sp in ["kinder", "school", "hospital", "church"]:
@@ -285,6 +476,13 @@ func _buildings_mesh() -> void:
 		if sp == "tp":
 			wall_mat = mat("brick", 0.5, Color(0.85, 0.7, 0.6))
 			tag = "tp"
+		var colour := String(b.get("c", ""))
+		if colour != "" and b.k != "garage" and Color.html_is_valid(colour) or COLOURS.has(colour):
+			if b.k != "garage":
+				var c: Color = COLOURS.get(colour, Color.html(colour) if Color.html_is_valid(colour) else Color.WHITE)
+				style = "f_brick" if String(b.get("m", "")) == "brick" else "f_white"
+				wall_mat = _tinted(style, c.lerp(Color.WHITE, 0.25) * 1.15)
+				tag = "c" + colour
 		if b.k == "garage":
 			wall_mat = shed
 		elif b.k == "ruin":
@@ -304,9 +502,9 @@ func _buildings_mesh() -> void:
 			var n := Vector3(d.y, 0, -d.x) * (1.0 if area > 0 else -1.0)
 			var u := maxf(1.0, roundf(len / 3.0)) / 4.0 if len > 2.0 else len / 12.0
 			var vv := float(b.f) / 4.0
-			_quad(st, [Vector3(a.x, 0.6, a.y), Vector3(c.x, 0.6, c.y), Vector3(c.x, h, c.y), Vector3(a.x, h, a.y)],
+			_quad(st, [Vector3(a.x, base + 0.6, a.y), Vector3(c.x, base + 0.6, c.y), Vector3(c.x, h, c.y), Vector3(a.x, h, a.y)],
 				[Vector2(shift, vv), Vector2(shift + u, vv), Vector2(shift + u, 0), Vector2(shift, 0)], n)
-			_quad(_tool(groups, k + "base", mat("concrete", 0.5, Color(0.5, 0.48, 0.46))), [Vector3(a.x, 0, a.y), Vector3(c.x, 0, c.y), Vector3(c.x, 0.6, c.y), Vector3(a.x, 0.6, a.y)],
+			_quad(_tool(groups, k + "base", mat("concrete", 0.5, Color(0.5, 0.48, 0.46))), [Vector3(a.x, lo, a.y), Vector3(c.x, lo, c.y), Vector3(c.x, base + 0.6, c.y), Vector3(a.x, base + 0.6, a.y)],
 				[Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN], n)
 		var tris := Geometry2D.triangulate_polygon(poly)
 		var rt := _tool(groups, k + "roof", roof)
@@ -314,13 +512,17 @@ func _buildings_mesh() -> void:
 			rt.set_normal(Vector3.UP)
 			rt.set_uv(poly[i] * 0.1)
 			rt.add_vertex(Vector3(poly[i].x, h + 0.02, poly[i].y))
+		if String(b.get("r", "")) in ["gabled", "hipped"]:
+			_pitched_roof(groups, k, poly, h, b)
+		elif b.k == "house" and b.f >= 4:
+			_rooftop(poly, h, int(b.id))
 		var centre := Vector2.ZERO
 		for p in poly:
 			centre += p / poly.size()
 		var at := Vector3(centre.x, 0, centre.y)
 		if b.k == "house" and sp == "" and b.f > 2 and off_route(at) < 60.0 and near_done < 60:
 			near_done += 1
-			_entrances(poly, area, h, b.a)
+			_entrances(poly, area, h, b.a, base)
 	var two: StandardMaterial3D = roof.duplicate()
 	two.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for key in groups:
@@ -332,7 +534,7 @@ func _buildings_mesh() -> void:
 	_commit(groups)
 
 ## Подъезды, козырьки, свет и адрес на домах вдоль пути.
-func _entrances(poly: PackedVector2Array, area: float, h: float, addr: String) -> void:
+func _entrances(poly: PackedVector2Array, area: float, _h2: float, addr: String, _base: float) -> void:
 	var best := -1
 	var score := 1e9
 	for i in poly.size():
@@ -355,6 +557,8 @@ func _entrances(poly: PackedVector2Array, area: float, h: float, addr: String) -
 	var n := Vector3(n2.x, 0, n2.y)
 	var yaw := atan2(n.x, n.z)
 	var count := maxi(1, int(len / 18.0))
+	if mapped.any(func(e): return Geometry2D.get_closest_point_to_segment(e, a, c).distance_to(e) < 12.0):
+		count = 0
 	for i in count:
 		var q := a.lerp(c, (i + 0.5) / count)
 		var r := Node3D.new()
@@ -471,7 +675,7 @@ func _roads() -> void:
 	for r in data.roads:
 		var w: float = r.w
 		var big := w >= 6.0
-		var y := 0.015 + w * 0.0035
+		var y := 0.05 + w * 0.005
 		var m: Material = main_mat if big else (side_mat if w >= 3.0 else path_mat)
 		var run := 0.0
 		for i in range(1, r.p.size()):
@@ -505,6 +709,7 @@ func _roads() -> void:
 	_commit(groups)
 
 func _trams() -> void:
+	drape = true
 	var groups := {}
 	var rail := mat("metal", 1.0, Color(0.85, 0.85, 0.9))
 	var best := 1e9
@@ -512,8 +717,8 @@ func _trams() -> void:
 	var dir := Vector3.FORWARD
 	for line in data.trams:
 		for i in range(1, line.size()):
-			var a := v3(line[i - 1], 0.09)
-			var b := v3(line[i], 0.09)
+			var a := v3(line[i - 1], 0.13)
+			var b := v3(line[i], 0.13)
 			var len := a.distance_to(b)
 			if len < 0.1:
 				continue
@@ -527,6 +732,7 @@ func _trams() -> void:
 				spot = a.lerp(b, 0.5)
 				dir = d
 	_commit(groups)
+	drape = false
 	if best < 1e9:    # трамвай на путях
 		bus(Vector3(spot.x, 0, spot.z), atan2(dir.x, dir.z), "ТРАМВАЙ 7", Color(0.6, 0.08, 0.06))
 
@@ -555,7 +761,9 @@ func _lamps_and_signs() -> void:
 					var lit := off_route(p) < 22.0
 					if r.n != "" or lit:
 						lamps.append(p)
+						group_at(p)
 						lamp(p, lit, -s)
+						cur = null
 			run -= len
 			while run_sign < len:
 				var p: Vector3 = a + d * run_sign - s * (r.w / 2 + 1.2)
@@ -564,6 +772,7 @@ func _lamps_and_signs() -> void:
 					continue
 				signs.append(p)
 				var yaw := atan2(-d.z, d.x)
+				group_at(p)
 				box(p + Vector3(0, 1.3, 0), Vector3(0.08, 2.6, 0.08), mat("metal"))
 				var tx: String = r.n.replace("улица ", "ул. ").replace(" улица", " ул.")
 				var plate := box(p + Vector3(0, 2.75, 0), Vector3(clampf(tx.length() * 0.13, 1.2, 3.4), 0.44, 0.06), blue)
@@ -571,6 +780,7 @@ func _lamps_and_signs() -> void:
 				var n := Vector3(sin(yaw), 0, cos(yaw))
 				label(tx, p + Vector3(0, 2.75, 0) + n * 0.036, 44, Color.WHITE, null, yaw)
 				label(tx, p + Vector3(0, 2.75, 0) - n * 0.036, 44, Color.WHITE, null, yaw + PI)
+				cur = null
 			run_sign -= len
 
 # ── деревья
@@ -631,11 +841,11 @@ func _trees() -> void:
 					var key := [floori(q.x / 128.0), floori(q.y / 128.0), kind]
 					if not chunks.has(key):
 						chunks[key] = []
-					chunks[key].append(Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3.ONE * randf_range(0.7, 1.35)), at))
+					chunks[key].append(Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3.ONE * randf_range(0.7, 1.35)), on_ground(at)))
 				z += step
 			x += step
 	for key in chunks:
-		var centre := Vector3(key[0] * 128.0 + 64.0, 0, key[1] * 128.0 + 64.0)
+		var centre := on_ground(Vector3(key[0] * 128.0 + 64.0, 0, key[1] * 128.0 + 64.0))
 		var shifted: Array = []
 		for t in chunks[key]:
 			shifted.append(Transform3D(t.basis, t.origin - centre))
@@ -676,7 +886,7 @@ func _cars() -> void:
 			var count := clampi(int(best / 3.4), 1, 5)
 			for i in count:
 				var p := mid + Vector3(dir.x, 0, dir.y) * (i - (count - 1) / 2.0) * 3.0
-				if _is_free(p) and off_route(p) > 3.5:
+				if _is_free(p) and not route.any(func(q): return Vector2(q.x - p.x, q.z - p.z).length() < 4.0):
 					list.append([off_route(p), p, atan2(dir.x, dir.y) + PI / 2])
 	list.sort_custom(func(a, b): return a[0] < b[0])
 	for i in mini(list.size(), 130):
@@ -692,6 +902,7 @@ func _start_yard() -> void:
 	spots["dima"] = free.call(Vector3(-10, 0, -6))
 	spots["katya"] = free.call(Vector3(10, 0, -8))
 	spots["lera"] = spots["tree"] + Vector3(0, 0, 3.4)
+	group_at(START)
 	fir(spots["tree"], true)
 	for i in 3:
 		var q: Vector3 = spots["dima"] + Vector3(-4.0, 0, -3.4 + i * 3.4)
@@ -715,6 +926,7 @@ func _start_yard() -> void:
 	bm.size = Vector3(0.06, 0.006, 0.035)
 	for c in 3:
 		scatter(bm, flat([Color(0.9, 0.1, 0.2), Color(1, 0.8, 0.1), Color(0.1, 0.7, 0.4)][c], 0.8), bits[c])
+	cur = null
 
 func _route_props() -> void:
 	var b := beside(0.45, 5.0)
@@ -1024,6 +1236,7 @@ func dumpster(p: Vector3) -> void:
 
 func chimneys() -> void:
 	for a in [[-640.0, -600.0, 150.0], [-590.0, -650.0, 170.0], [-700.0, -560.0, 130.0]]:
+		group_at(Vector3(a[0], 0, a[1]))
 		for k in 7:
 			var cm := CylinderMesh.new()
 			cm.top_radius = 5.0 - (k + 1) * 0.28
@@ -1038,6 +1251,7 @@ func chimneys() -> void:
 			sm.radial_segments = 12
 			sm.rings = 6
 			mesh(sm, Vector3(a[0] + k * 11.0, a[2] + 4 + k * 5.0, a[1]), far_mat(Color(0.3, 0.3, 0.38, 0.5 - k * 0.045)))
+		cur = null
 
 func far_mat(col: Color) -> StandardMaterial3D:
 	var key := "far|%s" % col
@@ -1171,5 +1385,5 @@ func _collapse(c: Vector3) -> void:
 		big.rotation = Vector3(randf_range(-0.5, 0.5), randf() * TAU, randf_range(-0.6, 0.6))
 	var n := Node3D.new()
 	n.position = c
-	add_child(n)
+	(cur if cur else self).add_child(n)
 	collide(n, Vector3(7.5, 3, 9), Vector3(-13, 1.5, 1.0))

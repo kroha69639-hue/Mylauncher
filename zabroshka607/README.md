@@ -9,3 +9,4 @@
 
 Карта: © участники OpenStreetMap, лицензия ODbL (https://www.openstreetmap.org/copyright). Обработанные данные — city.json.
 Ветка ели и кора: ez-tree (MIT, LICENSE_eztree.txt).
+Рельеф: высоты SRTM (NASA) из набора Mapzen Terrain Tiles, квадрат N43E131. Обработанные данные — heights.bin.
